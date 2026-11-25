@@ -119,6 +119,23 @@ class FindNode(unittest.TestCase):
     def test_it_opens_empty(self):
         self.assertEqual('', self.box.text())
 
+    def test_the_slash_that_opened_it_is_left_out(self):
+        # Some hosts send the typed / after the hotkey opened the box.
+        QtTest.QTest.keyClick(self.box, QtCore.Qt.Key_Slash)
+        self.assertEqual('', self.box.text())
+        QtTest.QTest.keyClicks(self.box, 'arm')
+        self.assertEqual('arm', self.box.text())
+
+    def test_a_slash_typed_later_is_kept(self):
+        QtTest.QTest.keyClicks(self.box, 'rig')
+        QtTest.QTest.keyClick(self.box, QtCore.Qt.Key_Slash)
+        self.assertEqual('rig/', self.box.text())
+
+    def test_it_is_in_front_of_the_graph(self):
+        center = self.finder.mapTo(self.win, self.finder.rect().center())
+        top = self.win.childAt(center)
+        self.assertTrue(top is self.finder or self.finder.isAncestorOf(top))
+
     def test_matches_are_listed_as_you_type(self):
         self.type('ctrl')
         self.assertEqual(['/rig/arm_ctrl', '/rig/leg_ctrl'], self.box.matches)

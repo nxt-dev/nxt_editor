@@ -1329,8 +1329,10 @@ QCheckBox::indicator {
         from nxt_editor.preference_editor import PreferenceEditor
         dialog = PreferenceEditor(main_window=self)
         # Its window is made now too, which Qt otherwise does as it first
-        # shows.
-        dialog.winId()
+        # shows. Not with winId(), which also gives every child of the
+        # editor a native window of its own, and those draw over the
+        # boxes the graph opens, such as Find Node.
+        dialog.create()
         self.preference_editor = dialog
 
     def reset_layout(self):

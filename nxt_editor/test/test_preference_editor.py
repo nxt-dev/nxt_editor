@@ -467,6 +467,16 @@ class Prepared(Editing):
         # Opening it shows the one already made.
         self.assertIs(dialog, self.win.open_preferences())
         dialog.hide()
+
+    def test_built_ahead_without_native_children(self):
+        # A native child window draws over every widget that isn't, such
+        # as the Find Node box over the graph.
+        self.win.prepare_preferences()
+        self.assertTrue(self.win.preference_editor.internalWinId())
+        native = [w for w in self.win.findChildren(QtWidgets.QWidget)
+                  if w.testAttribute(QtCore.Qt.WA_NativeWindow) and
+                  not w.isWindow()]
+        self.assertEqual([], native)
     def test_nothing_opens_as_a_window_of_its_own(self):
         shown = []
 
