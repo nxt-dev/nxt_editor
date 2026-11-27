@@ -219,6 +219,9 @@ class MainWindow(QtWidgets.QMainWindow):
         # set style sheet
         self.stylesheet = nxt_editor.stylesheet()
         self.setStyleSheet(self.stylesheet)
+        if theme.LOOK == theme.LOOK_HOST and theme.HOST_DRAWS:
+            # The host draws the widgets, with the look's text colors.
+            self.setPalette(theme.text_palette(self.palette()))
         self._font_size = FONTS.DEFAULT_SIZE
         self.setFont(theme.font())
 

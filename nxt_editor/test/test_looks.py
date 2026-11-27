@@ -12,7 +12,7 @@ import unittest
 from unittest import mock
 
 # External
-from Qt import QtGui, QtWidgets
+from Qt import QtCore, QtGui, QtWidgets
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 
@@ -169,16 +169,20 @@ class Host(LookCase):
         palette.setColor(QtGui.QPalette.WindowText, QtGui.QColor('#c8c8c8'))
         palette.setColor(QtGui.QPalette.Base, QtGui.QColor('#2b2b2b'))
         palette.setColor(QtGui.QPalette.Highlight, QtGui.QColor('#5285a6'))
+        palette.setColor(QtGui.QPalette.Button, QtGui.QColor('#5d5d5d'))
         before = app.palette()
         self.addCleanup(app.setPalette, before)
         app.setPalette(palette)
         theme.use_look(theme.LOOK_HOST)
 
     def test_the_editor_styles_next_to_nothing_itself(self):
+        # Dock titles and tabs only; the host draws the rest.
         sheet = nxt_editor.stylesheet()
         self.assertEqual(theme.fill(theme.HOST_SHEET), sheet)
         self.assertNotIn('QPushButton', sheet)
-        self.assertNotIn('{', sheet.replace('title {', ''))
+        styled = set(line.split('::')[0] for line in sheet.splitlines()
+                     if line.endswith('{'))
+        self.assertEqual({'QDockWidget', 'QTabBar'}, styled)
 
     def test_text_is_the_size_the_host_uses(self):
         self.assertEqual(app.font().pointSizeF(), theme.font().pointSizeF())
@@ -193,8 +197,56 @@ class Host(LookCase):
     def test_colors_are_the_hosts(self):
         self.assertEqual('#444444', theme.BASE)
         self.assertEqual('#2b2b2b', theme.GRAPH)
-        self.assertEqual('#c8c8c8', theme.TEXT)
+        self.assertEqual('#5d5d5d', theme.BUTTON)
         self.assertEqual('#5285a6', theme.ACCENT)
+        # The host's grey text, lightened to read.
+        text = QtGui.QColor(theme.TEXT)
+        self.assertEqual(text.red(), text.blue())
+        self.assertGreater(text.red(), 0xc8)
+
+    def test_panels_are_darker_than_the_hosts_buttons(self):
+        # Its button grey filled whole panels, and their text did not read.
+        self.assertNotEqual(theme.BUTTON, theme.RAISED)
+        self.assertLess(theme.luminance(theme.RAISED),
+                        theme.luminance(theme.BASE))
+
+    def test_text_reads_on_every_panel(self):
+        wanted = ((theme.TEXT, theme.TEXT_CONTRAST),
+                  (theme.TEXT_DIM, theme.TEXT_DIM_CONTRAST),
+                  (theme.TEXT_FAINT, theme.TEXT_FAINT_CONTRAST))
+        for text, least in wanted:
+            for ground in (theme.BASE, theme.RAISED, theme.GRAPH):
+                self.assertGreaterEqual(theme.contrast(text, ground), least,
+                                        (text, ground))
+
+    def test_the_editor_window_has_the_looks_text(self):
+        palette = theme.text_palette(app.palette())
+        for role in (QtGui.QPalette.WindowText, QtGui.QPalette.Text):
+            self.assertEqual(theme.TEXT, palette.color(role).name())
+        self.assertEqual(theme.TEXT_FAINT, palette.color(
+            QtGui.QPalette.Disabled, QtGui.QPalette.WindowText).name())
+
+    def test_a_tab_shows_the_mouse_without_moving(self):
+        bar = QtWidgets.QTabBar()
+        self.addCleanup(bar.deleteLater)
+        bar.setStyleSheet(nxt_editor.stylesheet())
+        for title in ('Code Editor', 'Output Log', 'Build'):
+            bar.addTab(title)
+        bar.show()
+        app.processEvents()
+        rects = [bar.tabRect(i) for i in range(bar.count())]
+        point = rects[1].center()
+
+        def color_in_tab():
+            # Clear of the title, in the tab's own background.
+            return bar.grab().toImage().pixelColor(rects[1].left() + 2,
+                                                   rects[1].top() + 2)
+        before = color_in_tab()
+        app.sendEvent(bar, QtGui.QHoverEvent(
+            QtCore.QEvent.HoverMove, QtCore.QPointF(point),
+            QtCore.QPointF(-1, -1)))
+        self.assertNotEqual(before, color_in_tab())
+        self.assertEqual(rects, [bar.tabRect(i) for i in range(bar.count())])
 
     def test_text_is_in_the_hosts_font(self):
         self.assertEqual(app.font().family(), theme.font_family())

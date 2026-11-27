@@ -771,17 +771,13 @@ class Tab(QtWidgets.QWidget):
                             background-color: %s;
                         }
 
-                        QTabBar::tab:hover {
-                            padding-top: 2px;
-                        }
-
                         QTabBar::tab:!selected {
                             border: none;
                             background-color: {RAISED};
                         }
 
                         QTabBar::tab:!selected:hover {
-                            padding-top: 0px;
+                            background-color: {HOVER};
                         }
 
                         QWidget {

@@ -550,6 +550,15 @@ CLASSIC = {
 }
 
 
+# How far a host look's panels are from its window toward its fields.
+HOST_PANEL_STEP = 0.4
+# The least contrast a host look's text has on its panels: text to read,
+# dimmer text, and the faintest, for what can not be used.
+TEXT_CONTRAST = 7.0
+TEXT_DIM_CONTRAST = 4.5
+TEXT_FAINT_CONTRAST = 3.0
+
+
 def host_colors():
     """The host's own colors for the names above, from its palette.
 
@@ -577,20 +586,53 @@ def host_colors():
     if luminance(window) >= luminance(text):
         return {}
     button, highlight = name(role.Button), name(role.Highlight)
+    field = name(role.Base)
+    # The editor's panels, a step from the host's window toward its
+    # fields. A host's button grey is pitched for buttons, and as the
+    # ground of a whole panel its text did not read.
+    raised = mix(window, field, HOST_PANEL_STEP).name()
+    # The host's text, and dimmer text from it, as light as they need to
+    # be to read on every panel.
+    grounds = (window, raised, field)
+    text = lifted(text, grounds, TEXT_CONTRAST, '#ffffff').name()
+    dim = lifted(mix(text, window, 0.3), grounds, TEXT_DIM_CONTRAST,
+                 text).name()
+    faint = lifted(name(role.WindowText, role.Disabled), grounds,
+                   TEXT_FAINT_CONTRAST, text).name()
     return {
-        'GRAPH': name(role.Base), 'BASE': window, 'RAISED': button,
-        'HOVER': mix(button, text, 0.12).name(),
-        'PRESSED': mix(button, text, 0.22).name(),
+        'GRAPH': field, 'BASE': window, 'RAISED': raised,
+        'BUTTON': button, 'MENU': raised,
+        'HOVER': mix(raised, text, 0.12).name(),
+        'PRESSED': mix(raised, text, 0.22).name(),
         'BORDER': mix(window, text, 0.14).name(),
         'BORDER_STRONG': mix(window, text, 0.28).name(),
-        'TEXT': text, 'TEXT_DIM': mix(text, window, 0.3).name(),
-        'TEXT_FAINT': name(role.WindowText, role.Disabled),
+        'TEXT': text, 'TEXT_DIM': dim, 'TEXT_FAINT': faint,
         'ACCENT': highlight,
         'ACCENT_STRONG': mix(highlight, window, 0.35).name(),
         'ACCENT_DIM': mix(highlight, window, 0.6).name(),
-        'NODE_BODY': mix(window, name(role.Base), 0.5).name(),
+        'NODE_BODY': mix(window, field, 0.5).name(),
         'RADIUS': 2, 'NODE_RADIUS': 3,
     }
+
+
+def text_palette(palette):
+    """palette, with its text in the look's text colors.
+
+    Under a host look the host draws the editor's widgets in its own
+    palette. Given to the editor's windows, their text is as light as
+    the look's, where the host's own greys sat close to its panels.
+
+    :param palette: QtGui.QPalette to start from, such as a window's
+    :rtype: QtGui.QPalette
+    """
+    palette = QtGui.QPalette(palette)
+    role = QtGui.QPalette
+    for text_role in (role.WindowText, role.Text, role.ButtonText):
+        palette.setColor(role.Active, text_role, color(TEXT))
+        palette.setColor(role.Inactive, text_role, color(TEXT))
+        palette.setColor(role.Disabled, text_role, color(TEXT_FAINT))
+    palette.setColor(role.PlaceholderText, color(TEXT_FAINT))
+    return palette
 
 
 def font_family():
@@ -610,11 +652,28 @@ def font_family():
 
 # The little the host look does style, where a host's own drawing of a
 # plain Qt widget does not read: Maya draws a dock's title through its row
-# of grip dots.
+# of grip dots, and its tabs show nothing under the mouse. A tab is the
+# same size in every state, so nothing moves as the mouse goes over it.
 HOST_SHEET = '''
 QDockWidget::title {
     background: {RAISED};
     padding: 3px 6px;
+}
+QTabBar::tab {
+    background: {BASE};
+    color: {TEXT_DIM};
+    border: none;
+    border-bottom: 2px solid transparent;
+    padding: 4px 10px;
+}
+QTabBar::tab:hover {
+    background: {HOVER};
+    color: {TEXT};
+}
+QTabBar::tab:selected {
+    background: {RAISED};
+    color: {TEXT};
+    border-bottom: 2px solid {ACCENT};
 }
 '''
 
@@ -631,11 +690,23 @@ def readable_on(value, background, least=4.0):
     :param least: the contrast ratio to reach
     :rtype: QtGui.QColor
     """
+    return lifted(value, (background,), least, TEXT)
+
+
+def lifted(value, backgrounds, least, toward):
+    """A color moved toward another until it reads on every background.
+
+    :param value: the color to keep as much of as can be
+    :param backgrounds: what it is drawn on
+    :param least: the contrast ratio to reach on each
+    :param toward: the color to move to, white for light text
+    :rtype: QtGui.QColor
+    """
     result = QtGui.QColor(value)
-    for step in range(1, 11):
-        if contrast(result, background) >= least:
+    for step in range(1, 21):
+        if all(contrast(result, back) >= least for back in backgrounds):
             break
-        result = mix(value, TEXT, step / 10.0)
+        result = mix(value, toward, step / 20.0)
     return result
 
 
