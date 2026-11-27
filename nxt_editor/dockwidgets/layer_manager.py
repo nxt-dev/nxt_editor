@@ -41,9 +41,6 @@ class LayerManager(DockWidgetBase):
         self.layer_tree = LayerTreeView(self.main_window.layer_actions)
         self.layout.addWidget(self.layer_tree)
 
-        table_action = self.main_window.layer_actions.lay_manger_table_action
-        table_action.triggered.connect(self.layer_tree.refresh_indention)
-
     def set_stage_model(self, stage_model):
         super(LayerManager, self).set_stage_model(stage_model=stage_model)
         if not self.stage_model:
@@ -97,6 +94,7 @@ class LayerTreeView(QtWidgets.QTreeView):
         self.clicked.connect(self.on_item_clicked)
         self.doubleClicked.connect(self.on_item_dbl_clicked)
         self.refresh_indention()
+        user_dir.user_prefs.signals.changed.connect(self.take_preference)
 
     def setModel(self, model):
         """Sets up headers and expands tree.
@@ -112,6 +110,13 @@ class LayerTreeView(QtWidgets.QTreeView):
         self.expandAll()
         if self.model():
             self.model().modelReset.connect(self.expandAll)
+
+    def take_preference(self, key):
+        """Lay the layers out again as soon as the indent or the table
+        preference changes."""
+        if key in (user_dir.USER_PREF.LAYER_TABLE,
+                   user_dir.USER_PREF.TREE_INDENT):
+            self.refresh_indention()
 
     def refresh_indention(self):
         table_pref_key = user_dir.USER_PREF.LAYER_TABLE

@@ -168,8 +168,6 @@ class StageView(QtWidgets.QGraphicsView):
         self.frames = 0
         self.fps = 0
         self.once_sec_timer.setInterval(1000)
-        if user_prefs.get(USER_PREF.FPS, True):
-            self.once_sec_timer.start()
         self._animating = []
         # EXEC ACTIONS
         self.exec_actions = parent.execute_actions
@@ -350,8 +348,9 @@ class StageView(QtWidgets.QGraphicsView):
         self.fps_label = HUDItem(text='fps', fade_time=0)
         self.fps_label.setAlignment(QtCore.Qt.AlignRight |
                                     QtCore.Qt.AlignBottom)
-        if user_prefs.get(USER_PREF.FPS, True):
-            self.hud_layout.addWidget(self.fps_label, 1, 3)
+        self.hud_layout.addWidget(self.fps_label, 1, 3)
+        self.show_fps(user_prefs.get(USER_PREF.FPS, True))
+        user_prefs.signals.changed.connect(self.take_preference)
 
         # A word about something the editor did, or chose not to do, by
         # itself. See show_status.
@@ -478,6 +477,27 @@ class StageView(QtWidgets.QGraphicsView):
             self.redraw()
         if self._pending_draw:
             self._pending_timer.start()
+
+    def show_fps(self, state):
+        """Show how fast the graph draws, in its corner, or not."""
+        self.fps_label.setVisible(state)
+        if state:
+            self.once_sec_timer.start()
+        else:
+            self.once_sec_timer.stop()
+
+    def take_preference(self, key):
+        """Show a preference the graph uses as soon as it changes."""
+        if key == USER_PREF.FPS:
+            self.show_fps(user_prefs.get(key, True))
+        elif key == USER_PREF.ANIMATION:
+            self.set_animations(user_prefs.get(key, False))
+        elif key == USER_PREF.LOD:
+            # Each node keeps a picture of itself, drawn at the old detail.
+            for item in self.scene().items():
+                item.update()
+        elif key == USER_PREF.CONNECTION_STYLE and self._drawn:
+            self.draw_wires()
 
     def take_look(self):
         """Draw the graph again in the look just put in place."""

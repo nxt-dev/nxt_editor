@@ -12,7 +12,7 @@ from . import colors
 from nxt import nxt_path, nxt_node
 import nxt_editor
 from nxt_editor import user_dir, wires
-from nxt_editor.node_graphics_item import MIN_LOD
+from nxt_editor import node_graphics_item
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
 
@@ -420,9 +420,9 @@ class AttrConnectionGraphic(QtWidgets.QGraphicsPathItem):
         lod = QtWidgets.QStyleOptionGraphicsItem.levelOfDetailFromTransform(
             painter.worldTransform())
         if self.is_instance and len(self._anchors) > 1:
-            self.paint_instance(painter, lod > MIN_LOD)
+            self.paint_instance(painter, lod > node_graphics_item.MIN_LOD)
             return
-        if lod > MIN_LOD:
+        if lod > node_graphics_item.MIN_LOD:
             painter.setRenderHints(QtGui.QPainter.Antialiasing |
                                    QtGui.QPainter.SmoothPixmapTransform)
             thick_mult = 1
@@ -433,7 +433,7 @@ class AttrConnectionGraphic(QtWidgets.QGraphicsPathItem):
             thick_mult = 3
             pen_style = QtCore.Qt.PenStyle.SolidLine
         pen = QtGui.QPen(self.color, self.thickness * thick_mult, pen_style)
-        if self.dashes and lod > MIN_LOD:
+        if self.dashes and lod > node_graphics_item.MIN_LOD:
             pen.setDashPattern(self.dashes)
             pen.setCapStyle(QtCore.Qt.RoundCap)
         # if self.tgt_path in self.model.selection:

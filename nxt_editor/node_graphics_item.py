@@ -22,7 +22,18 @@ from .user_dir import USER_PREF, user_prefs
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
 
+#: Zoomed out past this, nodes and lines are drawn without their details.
+#: Kept here rather than read from the preferences on every paint.
 MIN_LOD = user_prefs.get(USER_PREF.LOD, .4)
+
+
+def _take_lod(key):
+    global MIN_LOD
+    if key == USER_PREF.LOD:
+        MIN_LOD = user_prefs.get(USER_PREF.LOD, .4)
+
+
+user_prefs.signals.changed.connect(_take_lod)
 
 
 #: NodeGraphicsPlug.boundingRect, by its radius and hover width.

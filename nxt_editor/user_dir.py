@@ -20,6 +20,9 @@ if sys.version_info[0] == 2:
 else:
     import pickle
 
+# External
+from Qt import QtCore
+
 # Internal
 from nxt.constants import USER_DIR
 from nxt_editor.constants import PREF_DIR, PREF_DIR_INT, PREF_DIR_NAME
@@ -266,6 +269,15 @@ class EDITOR_CACHE():
     HIDDEN_LAYERS = 'hidden_layers'
 
 
+class PrefSignals(QtCore.QObject):
+    #: A preference was given a new value, by its key. What uses one
+    #: takes it again, so a change shows at once.
+    changed = QtCore.Signal(str)
+
+
+_UNSET = object()
+
+
 class PrefFile(dict):
     #: While above 0, a pref file already read is not looked at on disk
     #: again, see holding_prefs.
@@ -284,6 +296,7 @@ class PrefFile(dict):
         """
         self.path = path
         self.handlers = handlers if handlers else {}
+        self.signals = PrefSignals()
         self._stamp = None
         if os.path.isfile(self.path):
             self.read()
@@ -342,8 +355,11 @@ class PrefFile(dict):
             value = self.handlers.get(key).set_pref(value)
             if not value:
                 value = '<external>'
+        before = dict.get(self, key, _UNSET)
         super(PrefFile, self).__setitem__(key, value)
         self.write()
+        if before != value:
+            self.signals.changed.emit(key)
 
     def __getitem__(self, key):
         self.read()
@@ -360,6 +376,7 @@ class PrefFile(dict):
     def pop(self, key):
         super(PrefFile, self).pop(key)
         self.write()
+        self.signals.changed.emit(key)
 
 
 @contextlib.contextmanager

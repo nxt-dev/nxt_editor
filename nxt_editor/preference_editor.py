@@ -75,11 +75,10 @@ PREFERENCES = (
                'fast.', low=0.1, high=10),
     preference(PREF.LOD, 'Graph', 'Simple Drawing Below', FLOAT, 0.4,
                'Zoomed out past this, 0.4 being 40%, nodes are drawn without '
-               'their details, to keep big graphs quick. After a restart.',
+               'their details, to keep big graphs quick.',
                low=0, high=2),
     preference(PREF.FPS, 'Graph', 'Frame Rate', BOOL, True,
-               'Show how fast the graph is drawing, in its corner. For '
-               'graphs opened afterwards.'),
+               'Show how fast the graph is drawing, in its corner.'),
     # Running ------------------------------------------------------------
     preference(PREF.IGNORE_BREAKS, 'Running', 'Ignore Breakpoints', BOOL,
                False, 'Run straight through breakpoints, keeping them.'),
@@ -141,7 +140,7 @@ PREFERENCES = (
                'that references it.'),
     preference(PREF.TREE_INDENT, 'Panels', 'Layer Indent', INT, 20,
                'Pixels each layer is set in under the one that references '
-               'it, in the Layer Manager. After a restart.', low=0,
+               'it, in the Layer Manager.', low=0,
                high=100),
     preference(PREF.OUTPUT_LOG_WRAP, 'Panels', 'Wrap Output Log Lines', BOOL,
                True, 'Wrap long lines in the Output Log to its width.',
