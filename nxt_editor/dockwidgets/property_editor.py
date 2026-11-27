@@ -99,7 +99,7 @@ class PropertyEditor(DockWidgetBase):
         self.main.setLayout(self.layout)
 
         self.background_frame = QtWidgets.QFrame(self)
-        self.background_frame.setStyleSheet(theme.fill('background-color: {RAISED}; border-radius: 0px;'))
+        theme.style(self.background_frame, 'background-color: {RAISED}; border-radius: 0px;')
         self.layout.addWidget(self.background_frame)
 
         # ACTIONS
@@ -145,7 +145,7 @@ class PropertyEditor(DockWidgetBase):
         # properties
         ############
         self.properties_frame = QtWidgets.QFrame(self)
-        self.properties_frame.setStyleSheet(theme.fill('background-color: {RAISED}; border-radius: 0px;'))
+        theme.style(self.properties_frame, 'background-color: {RAISED}; border-radius: 0px;')
         self.layout.addWidget(self.properties_frame)
 
         self.properties_layout = QtWidgets.QVBoxLayout()
@@ -185,7 +185,7 @@ class PropertyEditor(DockWidgetBase):
 
         self.path_field = QtWidgets.QLineEdit(parent=self)
         self.path_field.setAlignment(QtCore.Qt.AlignVCenter)
-        self.path_field.setStyleSheet(theme.fill('border-radius: 11px; border: 1px solid transparent; background-color: {RAISED}'))
+        theme.style(self.path_field, 'border-radius: 11px; border: 1px solid transparent; background-color: {RAISED}')
         self.path_field.setAlignment(QtCore.Qt.AlignVCenter)
         self.path_field.setReadOnly(True)
         self.details_layout.addWidget(self.path_field, 0, 1)
@@ -218,7 +218,7 @@ class PropertyEditor(DockWidgetBase):
             parent=self.properties_frame,
             resize_signal=self.main_window.font_size_changed)
         self.locate_instance_button.setToolTip('Locate Instance')
-        self.locate_instance_button.setStyleSheet(theme.fill('QToolTip {color: white; border: 1px solid {BORDER}}'))
+        theme.style(self.locate_instance_button, 'QToolTip {color: white; border: 1px solid {BORDER}}')
         self.locate_instance_button.setFixedWidth(17)
         self.locate_instance_button.setFixedHeight(16)
         self.locate_instance_button.clicked.connect(self.view_instance_node)
@@ -233,7 +233,7 @@ class PropertyEditor(DockWidgetBase):
             parent=self.properties_frame,
             resize_signal=self.main_window.font_size_changed)
         self.revert_instance_button.setToolTip('Revert Instance')
-        self.revert_instance_button.setStyleSheet(theme.fill('QToolTip {color: white; border: 1px solid {BORDER}}'))
+        theme.style(self.revert_instance_button, 'QToolTip {color: white; border: 1px solid {BORDER}}')
         self.revert_instance_button.set_action(self.revert_inst_path_action)
         self.instance_layout.addWidget(self.revert_instance_button, 0, 3)
 
@@ -245,7 +245,7 @@ class PropertyEditor(DockWidgetBase):
         self.details_layout.addLayout(self.execute_layout, 2, 1)
 
         self.execute_field = LineEdit(parent=self)
-        self.execute_field.setStyleSheet(line_edit_style_factory('white'))
+        theme.style(self.execute_field, line_edit_style_factory('white'))
         self.execute_field.setAlignment(QtCore.Qt.AlignVCenter)
         self.execute_field.editingFinished.connect(self.edit_exec_source)
         self.execute_field.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
@@ -267,7 +267,7 @@ class PropertyEditor(DockWidgetBase):
             parent=self.properties_frame,
             resize_signal=self.main_window.font_size_changed)
         self.revert_exec_source_button.setToolTip('Revert Execute Source')
-        self.revert_exec_source_button.setStyleSheet(theme.fill('QToolTip {color: white; border: 1px solid {BORDER}}'))
+        theme.style(self.revert_exec_source_button, 'QToolTip {color: white; border: 1px solid {BORDER}}')
         self.revert_exec_source_button.set_action(self.revert_exec_path_action)
         self.execute_layout.addWidget(self.revert_exec_source_button, 0, 2)
         # execute_order
@@ -279,7 +279,7 @@ class PropertyEditor(DockWidgetBase):
         self.details_layout.addLayout(self.child_order_layout, 3, 1)
 
         self.child_order_field = LineEdit(parent=self)
-        self.child_order_field.setStyleSheet(theme.fill('border-radius: 11px; border: 1px solid transparent; background-color: {BASE}'))
+        theme.style(self.child_order_field, 'border-radius: 11px; border: 1px solid transparent; background-color: {BASE}')
         self.child_order_field.setFont(FONTS.monospace_font(8))
         self.child_order_field.setAlignment(QtCore.Qt.AlignVCenter)
         self.child_order_field.accept.connect(self.accept_edit_child_order)
@@ -288,7 +288,7 @@ class PropertyEditor(DockWidgetBase):
 
         self.child_order_field_model = QtCore.QStringListModel()
         self.child_order_field_completer = QtWidgets.QCompleter()
-        self.child_order_field_completer.popup().setStyleSheet(theme.fill('border: 1px solid transparent; background-color: {RAISED}; color: white'))
+        theme.style(self.child_order_field_completer.popup(), 'border: 1px solid transparent; background-color: {RAISED}; color: white')
         self.child_order_field_completer.setModel(self.child_order_field_model)
         self.child_order_field.setCompleter(self.child_order_field_completer)
         self.child_order_opinions = OpinionDots(self, 'Child Order Opinions')
@@ -301,8 +301,7 @@ class PropertyEditor(DockWidgetBase):
             parent=self.properties_frame,
             resize_signal=self.main_window.font_size_changed)
         self.revert_child_order_button.setToolTip('Revert Child Order')
-        self.revert_child_order_button.setStyleSheet(
-            theme.fill('QToolTip {color: white; border: 1px solid {BORDER}}'))
+        theme.style(self.revert_child_order_button, 'QToolTip {color: white; border: 1px solid {BORDER}}')
         self.revert_child_order_button.clicked.connect(self.revert_child_order)
         self.child_order_layout.addWidget(self.revert_child_order_button, 0, 2)
 
@@ -357,8 +356,7 @@ class PropertyEditor(DockWidgetBase):
                                                   parent=self.properties_frame,
                                                   resize_signal=self.main_window.font_size_changed)
         self.revert_enabled_button.setToolTip('Revert Enabled State')
-        self.revert_enabled_button.setStyleSheet(theme.fill(
-            'QToolTip {color: white; border: 1px solid {BORDER}}'))
+        theme.style(self.revert_enabled_button, 'QToolTip {color: white; border: 1px solid {BORDER}}')
         self.revert_enabled_button.clicked.connect(self.revert_node_enabled)
         self.position_layout.addWidget(self.revert_enabled_button, 0,
                                        QtCore.Qt.AlignLeft)
@@ -386,7 +384,7 @@ class PropertyEditor(DockWidgetBase):
             parent=self.properties_frame,
             resize_signal=self.main_window.font_size_changed)
         self.revert_comment_button.setToolTip('Revert Comment')
-        self.revert_comment_button.setStyleSheet(theme.fill('QToolTip {color: white; border: 1px solid {BORDER}}'))
+        theme.style(self.revert_comment_button, 'QToolTip {color: white; border: 1px solid {BORDER}}')
         self.revert_comment_button.clicked.connect(self.remove_comment)
         self.comment_layout.addWidget(self.revert_comment_button, 0, 2)
         # Comment
@@ -398,7 +396,7 @@ class PropertyEditor(DockWidgetBase):
         # attributes table
         ##################
         self.attributes_widget = QtWidgets.QWidget(self)
-        self.attributes_widget.setStyleSheet(theme.fill('background-color: {BASE}'))
+        theme.style(self.attributes_widget, 'background-color: {BASE}')
         self.properties_layout.addWidget(self.attributes_widget, 1)
 
         self.attributes_layout = QtWidgets.QVBoxLayout()
@@ -419,7 +417,7 @@ class PropertyEditor(DockWidgetBase):
             'it, ignoring case. * stands for anything and commas separate '
             'more than one.')
         self.attr_filter_field.setFont(theme.font())
-        self.attr_filter_field.setStyleSheet(theme.fill('''
+        theme.style(self.attr_filter_field, '''
             QLineEdit {
                 background-color: {RAISED};
                 border: 1px solid transparent;
@@ -435,7 +433,7 @@ class PropertyEditor(DockWidgetBase):
             QLineEdit:focus {
                 border: 1px solid {ACCENT};
             }
-            '''))
+            ''')
         self.attr_filter_field.textChanged.connect(self.filter_attrs)
         self.attr_filter_layout.addWidget(self.attr_filter_field)
 
@@ -780,7 +778,7 @@ class PropertyEditor(DockWidgetBase):
         # style position widgets
         top_layer_color = self.stage_model.get_layer_color(
             self.stage_model.top_layer) or 'transparent'
-        pos_style = theme.fill('''
+        pos_style = '''
                     QAbstractSpinBox {
                         background-color: {BASE};
                         border: 1px solid transparent;
@@ -811,9 +809,9 @@ class PropertyEditor(DockWidgetBase):
                         padding-right: 6px;
                         padding-bottom: 3px;
                     }
-                    ''') % (top_layer_color, top_layer_color)
-        self.positionX_field.setStyleSheet(pos_style)
-        self.positionY_field.setStyleSheet(pos_style)
+                    ''' % (top_layer_color, top_layer_color)
+        theme.style(self.positionX_field, pos_style)
+        theme.style(self.positionY_field, pos_style)
 
         errors = self.stage_model.get_node_error(self.node_path,
                                                  self.stage_model.comp_layer)
@@ -821,33 +819,33 @@ class PropertyEditor(DockWidgetBase):
         # other fields
         ec = self.stage_model.get_layer_color(self.node_exec_source[0])
         e_s = line_edit_style_factory(ec, tgt_layer_color)
-        self.execute_field.setStyleSheet(e_s)
+        theme.style(self.execute_field, e_s)
         co_s = line_edit_style_factory(tgt_layer_color=tgt_layer_color)
-        self.child_order_field.setStyleSheet(co_s)
+        theme.style(self.child_order_field, co_s)
         cc = self.stage_model.get_layer_color(self.node_comment_source[0])
         c_s = line_edit_style_factory(cc, tgt_layer_color)
-        self.comment_field.setStyleSheet(c_s)
+        theme.style(self.comment_field, c_s)
 
         # instance field
         inst_color = self.stage_model.get_layer_color(self.node_inst_source[0])
         inst_style = line_edit_style_factory(inst_color, tgt_layer_color)
-        self.instance_field.setStyleSheet(inst_style)
+        theme.style(self.instance_field, inst_style)
         for error in errors:
             if error == NODE_ERRORS.INSTANCE:
                 error_style = line_edit_style_factory(inst_color,
                                                       tgt_layer_color,
                                                       colors.ERROR.getRgb())
-                self.instance_field.setStyleSheet(error_style)
+                theme.style(self.instance_field, error_style)
             elif error == NODE_ERRORS.EXEC:
                 error_style = line_edit_style_factory(ec,
                                                       tgt_layer_color,
                                                       colors.ERROR.getRgb())
-                self.execute_field.setStyleSheet(error_style)
+                theme.style(self.execute_field, error_style)
             elif error == NODE_ERRORS.ORPHANS:
                 error_style = line_edit_style_factory('white',
                                                       tgt_layer_color,
                                                       colors.ERROR.getRgb())
-                self.child_order_field.setStyleSheet(error_style)
+                theme.style(self.child_order_field, error_style)
 
     def display_properties(self):
         # display properties if the node path is valid
@@ -1815,7 +1813,7 @@ class AttrFilterProxyModel(QtCore.QSortFilterProxyModel):
 class AttrsTableView(QtWidgets.QTableView):
     def __init__(self, parent=None):
         super(AttrsTableView, self).__init__(parent=parent)
-        style = theme.fill('''
+        style = '''
                         QTableView {
                             outline: none;
                             border-radius: 11px;
@@ -1853,8 +1851,8 @@ class AttrsTableView(QtWidgets.QTableView):
                             color: white;
                             border: 1px solid {BORDER}
                         }
-                        ''') % (FONTS.MONOSPACE,)
-        self.setStyleSheet(style)
+                        ''' % (FONTS.MONOSPACE,)
+        theme.style(self, style)
         self._parent = parent
         self.node_path_delegate = NodePathBtnDelegate(self)
         self.setItemDelegateForColumn(COLUMNS.source, self.node_path_delegate)
@@ -2061,7 +2059,7 @@ def node_path_completer(model, parent=None):
     completer.setFilterMode(QtCore.Qt.MatchContains)
     completer.setMaxVisibleItems(12)
     popup = completer.popup()
-    popup.setStyleSheet(theme.fill(COMPLETER_POPUP_STYLE))
+    theme.style(popup, COMPLETER_POPUP_STYLE)
     popup.setFont(theme.font())
     return completer
 
@@ -2089,7 +2087,7 @@ class TokenLineEdit(QtWidgets.QLineEdit):
         self.completer.setCaseSensitivity(QtCore.Qt.CaseInsensitive)
         self.completer.setMaxVisibleItems(12)
         popup = self.completer.popup()
-        popup.setStyleSheet(theme.fill(COMPLETER_POPUP_STYLE))
+        theme.style(popup, COMPLETER_POPUP_STYLE)
         popup.setFont(theme.font())
         self.completer.activated.connect(self.insert_completion)
         self.textEdited.connect(self.update_completions)
@@ -2471,14 +2469,14 @@ class COLUMNS:
 
 
 def line_edit_style_factory(txt_color='white', tgt_layer_color='white',
-                            bg_color=theme.BASE):
+                            bg_color='{BASE}'):
     """Generates a string of a qss style sheet for a line edit. Colors can be
     supplied as strings of color name or hex value. If a color arg receives
     a tuple we assume it is either an rgb or rgba tuple.
     :param txt_color: Color the text of the line edit should be.
     :param tgt_layer_color: The color of the current target layer.
     :param bg_color: The color that will fill the background of the line eidit.
-    :return: string of qss
+    :return: string of qss, for theme.style
     """
 
     def handle_rgb(color_tuple):

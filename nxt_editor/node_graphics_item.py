@@ -72,10 +72,7 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
         self.setAcceptHoverEvents(True)
 
         # draw settings
-        self.title_font = theme.font(theme.NODE_TITLE_PX,
-                                     QtGui.QFont.Medium,
-                                     mono=theme.NODE_MONO)
-        self.attr_font = theme.font(theme.NODE_ATTR_PX, mono=theme.NODE_MONO)
+        self.take_fonts()
         self.title_rect_height = 40
         self.attr_rect_height = 26
         self.attr_rect_opacity = 0.9
@@ -229,6 +226,14 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
         if self.model.node_is_instance_child(self.node_path,
                                              self.model.comp_layer):
             self.dim_factor = 110
+
+    def take_fonts(self):
+        """The title and attribute fonts, in the code font where the look
+        says so."""
+        self.title_font = theme.font(theme.NODE_TITLE_PX,
+                                     QtGui.QFont.Medium,
+                                     mono=theme.NODE_MONO)
+        self.attr_font = theme.font(theme.NODE_ATTR_PX, mono=theme.NODE_MONO)
 
     def update_fonts(self):
         self.title_font.setStrikeOut(not self.node_enabled)

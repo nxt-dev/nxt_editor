@@ -452,7 +452,7 @@ class InstanceView(DockWidgetBase):
         self.view.scene().selectionChanged.connect(self.on_view_selection)
         layout.addWidget(self.view, 1)
         self.message = QtWidgets.QLabel(self.view)
-        self.message.setStyleSheet(theme.fill('color: {TEXT_DIM};'))
+        theme.style(self.message, 'color: {TEXT_DIM};')
         self.message.move(12, 10)
         self.setWidget(main)
         # The node shown, its graph's items by path, and the links.

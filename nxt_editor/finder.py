@@ -9,7 +9,7 @@ one that matches.
 from Qt import QtWidgets, QtGui, QtCore
 
 # Internal
-from nxt_editor import node_search
+from nxt_editor import node_search, theme
 
 # How long after the last key the nodes found are listed.
 SEARCH_DELAY_MS = 300
@@ -38,7 +38,7 @@ class FinderLineEdit(QtWidgets.QLineEdit):
         # before the list says which row it took.
         self.highlighted_path = None
         completer.highlighted.connect(self.on_highlighted)
-        completer.popup().setStyleSheet(parent.parent().stylesheet)
+        theme.style(completer.popup(), '{EDITOR_SHEET}')
         self.setCompleter(completer)
         # Searched once typing stops, or on Enter, rather than on every
         # key.
@@ -110,7 +110,7 @@ class FinderWidget(QtWidgets.QWidget):
         self.line_edit = FinderLineEdit(self, node_paths)
         self.line_edit.focus_node.connect(self.select_and_frame)
         self.layout.addWidget(self.line_edit)
-        self.line_edit.setStyleSheet(self.parent().stylesheet)
+        theme.style(self.line_edit, '{EDITOR_SHEET}')
 
     def show(self):
         super(FinderWidget, self).show()

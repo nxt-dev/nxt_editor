@@ -66,11 +66,10 @@ class WidgetBuilder(DockWidgetBase):
                                             minimum_height=minimum_height)
 
         self.updating = False
-        if theme.LOOK == theme.LOOK_HOST and theme.HOST_DRAWS:
-            # The host draws the rest of the editor, but a workflow's
-            # buttons and boxes keep the modern shapes, in its colors.
-            self.setStyleSheet(nxt_editor.modern_shapes() + '\n' +
-                               self.styleSheet())
+        # Where the host draws the rest of the editor, a workflow's
+        # buttons and boxes keep the modern shapes, in its colors.
+        theme.style(self, '{MODERN_SHAPES}\n' +
+                    self.property(theme.STYLE_PROPERTY))
         # {graph uid: (comp generation, [window nodes])}, see
         # find_window_nodes.
         self._window_scans = {}
@@ -107,8 +106,7 @@ class WidgetBuilder(DockWidgetBase):
 
         # background frame
         self.background_frame = QtWidgets.QFrame(self)
-        self.background_frame.setStyleSheet(
-            theme.fill('QFrame {background-color: {RAISED}; border-radius: 0px;}'))
+        theme.style(self.background_frame, 'QFrame {background-color: {RAISED}; border-radius: 0px;}')
         self.layout.addWidget(self.background_frame)
 
         self.background_layout = QtWidgets.QVBoxLayout()
@@ -520,7 +518,7 @@ class WidgetBuilder(DockWidgetBase):
         background_color = self.stage_model.get_node_attr_value(
             node_path=self.window_node_path,
             attr_name=self.WINDOW_COLOR_ATTR)
-        background_color = background_color or theme.BASE
+        background_color = background_color or '{BASE}'
         style = '''
                 QFrame {
                     background-color:%s;
@@ -528,7 +526,7 @@ class WidgetBuilder(DockWidgetBase):
                     border: 0px solid transparent;
                 }
                 ''' % background_color
-        self.window_frame.setStyleSheet(style)
+        theme.style(self.window_frame, style)
 
     @staticmethod
     def set_tab_style(tab_widget):
@@ -630,8 +628,7 @@ class ContextMenu(QtWidgets.QMenu):
     def __init__(self, stage_model, node_path, widget, items=None,
                  parent=None):
         super(ContextMenu, self).__init__(parent=parent)
-        self.setStyleSheet(
-            theme.fill('background-color: {BASE}; border: 1px solid {BORDER}'))
+        theme.style(self, 'background-color: {BASE}; border: 1px solid {BORDER}')
 
         self.stage_model = stage_model
         self.node_path = node_path
@@ -698,7 +695,7 @@ class Tab(QtWidgets.QWidget):
         # scroll area
         self.scroll_area = QtWidgets.QScrollArea(self)
         self.scroll_area.setWidgetResizable(True)
-        style = theme.fill('''
+        style = '''
                 QScrollBar:vertical {
                     background-color: {RAISED};
                     width: 16px;
@@ -721,9 +718,9 @@ class Tab(QtWidgets.QWidget):
                     min-height: 8px;
 
                 }
-                ''')
-        self.scroll_area.verticalScrollBar().setStyleSheet(style)
-        self.scroll_area.setStyleSheet(style)
+                '''
+        theme.style(self.scroll_area.verticalScrollBar(), style)
+        theme.style(self.scroll_area, style)
         self.main_layout.addWidget(self.scroll_area)
 
         self.scroll_widget = QtWidgets.QWidget(self.scroll_area)
@@ -744,9 +741,9 @@ class Tab(QtWidgets.QWidget):
                     parent=self)
 
     def set_tab_style(self):
-        background_color = self.background_color if self.background_color else theme.RAISED
+        background_color = self.background_color if self.background_color else '{RAISED}'
         border = '2px solid ' + self.border_color if self.border_color else 'none'
-        style = theme.fill('''
+        style = '''
                         QTabWidget::pane {
                             border-radius: 9px;
                             border: %s;
@@ -783,9 +780,9 @@ class Tab(QtWidgets.QWidget):
                         QWidget {
                             background-color: transparent;
                         }
-                        ''') % (border, background_color, border,
+                        ''' % (border, background_color, border,
                                background_color)
-        self._tab_parent.setStyleSheet(style)
+        theme.style(self._tab_parent, style)
 
 
 class Panel(QtWidgets.QWidget):
@@ -816,7 +813,7 @@ class Panel(QtWidgets.QWidget):
         # panel frame
         background_color = attr_data.get(self.BACKGROUND_COLOR_ATTR)
         border_color = attr_data.get(self.BORDER_COLOR_ATTR)
-        background_color = background_color or theme.RAISED
+        background_color = background_color or '{RAISED}'
         border_color = border_color or 'transparent'
         style = '''
                 QFrame {
@@ -826,7 +823,7 @@ class Panel(QtWidgets.QWidget):
                     }
                 ''' % (background_color, border_color)
         self.panel_frame = QtWidgets.QFrame(self)
-        self.panel_frame.setStyleSheet(style)
+        theme.style(self.panel_frame, style)
         self.main_layout.addWidget(self.panel_frame)
 
         # panel layout
@@ -992,7 +989,7 @@ class Button(QtWidgets.QPushButton):
         self.pressed.connect(lambda p=self.node_path, a=self.EXEC_PATH_ATTR:
                              self.execute_node_path(p, a))
 
-        background_color = attr_data.get(self.BACKGROUND_COLOR_ATTR) or theme.PRESSED
+        background_color = attr_data.get(self.BACKGROUND_COLOR_ATTR) or '{PRESSED}'
         border_color = attr_data.get(self.BORDER_COLOR_ATTR) or 'none'
         text_color = attr_data.get(self.TEXT_COLOR_ATTR) or 'white'
         style = '''
@@ -1009,7 +1006,7 @@ class Button(QtWidgets.QPushButton):
                     border: 2px solid %s;
                     }
                 ''' % (text_color, background_color, border_color)
-        self.setStyleSheet(style)
+        theme.style(self, style)
 
         # add context menu
         items = []
@@ -1271,7 +1268,7 @@ class DropDownMenu(QtWidgets.QWidget):
         self.main_layout.addWidget(self.label)
 
         # style
-        background_color = attr_data.get(self.BACKGROUND_COLOR_ATTR) or theme.BASE
+        background_color = attr_data.get(self.BACKGROUND_COLOR_ATTR) or '{BASE}'
         border_color = attr_data.get(self.BORDER_COLOR_ATTR) or 'transparent'
         border_line = '2px solid %s' % border_color if border_color != 'transparent' else 'none'
         padding = '4' if border_color != 'transparent' else '6'
@@ -1291,7 +1288,7 @@ class DropDownMenu(QtWidgets.QWidget):
                     }
                 ''' % (text_color, background_color, padding,
                        border_line)
-        view_style = theme.fill('''
+        view_style = '''
                      QComboBox QAbstractItemView {
                          selection-color: white;
                          selection-background-color: {ACCENT};
@@ -1307,17 +1304,17 @@ class DropDownMenu(QtWidgets.QWidget):
                          margin-left: 9px;
                          outline: 0;
                      }
-                     ''') % (background_color, border_color, border_color,
+                     ''' % (background_color, border_color, border_color,
                             border_color)
 
         # combo box
         self.combo_box = QtWidgets.QComboBox(self)
-        self.combo_box.setStyleSheet(style)
+        theme.style(self.combo_box, style)
         self.combo_box.view().window().setWindowFlags(
             QtCore.Qt.Popup |
             QtCore.Qt.FramelessWindowHint |
             QtCore.Qt.NoDropShadowWindowHint)
-        self.combo_box.view().setStyleSheet(view_style)
+        theme.style(self.combo_box.view(), view_style)
         self.combo_box.view().window().setAttribute(QtCore.Qt.WA_TranslucentBackground)
         self.main_layout.addWidget(self.combo_box, 1)
 
@@ -1385,7 +1382,7 @@ class SelectionDialog(QtWidgets.QDialog):
         self.setWindowFlags(
             self.windowFlags() & ~QtCore.Qt.WindowContextHelpButtonHint)
         self.setWindowTitle(title or 'Select Items')
-        self.setStyleSheet(theme.fill('QDialog {background: {BASE};}'))
+        theme.style(self, 'QDialog {background: {BASE};}')
 
         self.main_layout = QtWidgets.QVBoxLayout()
         self.main_layout.setContentsMargins(8, 8, 8, 8)
@@ -1428,15 +1425,15 @@ class SelectionDialog(QtWidgets.QDialog):
         self.button_layout.setSpacing(8)
         self.main_layout.addLayout(self.button_layout)
 
-        style = theme.fill('QPushButton {border-radius: 9px; background-color: {PRESSED};}')
+        style = 'QPushButton {border-radius: 9px; background-color: {PRESSED};}'
 
         self.accept_button = QtWidgets.QPushButton('Accept')
-        self.accept_button.setStyleSheet(style)
+        theme.style(self.accept_button, style)
         self.accept_button.pressed.connect(self.accept)
         self.button_layout.addWidget(self.accept_button)
 
         self.cancel_button = QtWidgets.QPushButton('Cancel')
-        self.cancel_button.setStyleSheet(style)
+        theme.style(self.cancel_button, style)
         self.cancel_button.pressed.connect(self.reject)
         self.button_layout.addWidget(self.cancel_button)
 

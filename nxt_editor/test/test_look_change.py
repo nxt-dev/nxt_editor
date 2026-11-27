@@ -1,9 +1,8 @@
-"""A look chosen in Preferences shows without a restart of the host.
+"""A look chosen in Preferences shows at once, in the open editor.
 
-Widgets take the look as they are made, so a change shows in the next
-editor: each one puts the look the preferences ask for in place as it
-opens, and Preferences offers to reopen the editor, with its graphs, in
-the new look.
+Putting a look in place fills every stylesheet set with theme.style again
+and tells what keeps anything else of the look, such as the graph, to
+take it again.
 """
 # Builtin
 import json
@@ -21,17 +20,12 @@ app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 
 # Internal
 import nxt_editor  # noqa: E402
-from nxt_editor import (colors, preference_editor, stage_model, theme,  # noqa: E402
-                        user_dir)
+from nxt_editor import colors, stage_model, theme, user_dir  # noqa: E402
 from nxt_editor.main_window import MainWindow  # noqa: E402
 from nxt_editor.mini_map import MiniMap  # noqa: E402
 from nxt_editor.node_graphics_item import NodeGraphicsItem  # noqa: E402
 
 PREF = user_dir.USER_PREF
-
-
-def same_path(path):
-    return os.path.normcase(os.path.realpath(path))
 
 
 class LookChange(unittest.TestCase):
@@ -61,7 +55,7 @@ class LookChange(unittest.TestCase):
         return theme.take_stored_look()
 
 
-class TakenAsAnEditorOpens(LookChange):
+class PutInPlace(LookChange):
 
     def test_a_new_look_is_put_in_place(self):
         self.choose(theme.LOOK_MODERN)
@@ -102,68 +96,105 @@ class TakenAsAnEditorOpens(LookChange):
         self.assertEqual(theme.LOOK_MODERN, theme.LOOK)
 
 
-class Reopen(LookChange):
+class Live(LookChange):
+    """A look chosen in Preferences dresses the open editor at once."""
 
     def setUp(self):
-        super(Reopen, self).setUp()
+        super(Live, self).setUp()
         self.choose(theme.LOOK_MODERN)
         self.graph = os.path.join(self.folder, 'graph.nxt')
         with open(self.graph, 'w') as handle:
             json.dump({'version': '1.17', 'alias': 'graph',
                        'nodes': {'/node': {}}}, handle)
         self.win = MainWindow(filepath=self.graph)
-        self.windows = [self.win]
-
-    def tearDown(self):
-        for window in self.windows:
-            if window.preference_editor is not None:
-                window.preference_editor.deleteLater()
-                window.preference_editor = None
-            with mock.patch.object(stage_model.StageModel,
-                                   'get_unsaved_changes', return_value=[]):
-                window.close()
-                app.processEvents()
-            window.deleteLater()
+        self.win.show()
         app.processEvents()
 
-    def test_choosing_a_look_offers_to_reopen(self):
-        dialog = self.win.open_preferences()
-        with mock.patch.object(dialog, 'offer_reopen') as offer:
-            dialog.editors[PREF.LOOK].setCurrentIndex(
-                dialog.editors[PREF.LOOK].findData(theme.LOOK_CLASSIC))
+    def tearDown(self):
+        if self.win.preference_editor is not None:
+            self.win.preference_editor.deleteLater()
+            self.win.preference_editor = None
+        with mock.patch.object(stage_model.StageModel,
+                               'get_unsaved_changes', return_value=[]):
+            self.win.close()
             app.processEvents()
-        offer.assert_called_once()
+        self.win.deleteLater()
+        app.processEvents()
+
+    def pick(self, look):
+        """Choose a look in Preferences, as a user does."""
+        dialog = self.win.open_preferences()
+        box = dialog.editors[PREF.LOOK]
+        box.setCurrentIndex(box.findData(look))
+        app.processEvents()
+        return dialog
+
+    def test_choosing_a_look_dresses_the_open_editor(self):
+        self.pick(theme.LOOK_CLASSIC)
         self.assertEqual(theme.LOOK_CLASSIC, self.prefs[PREF.LOOK])
-
-    def test_reopen_now_opens_the_same_graphs_in_the_new_look(self):
-        dialog = self.win.open_preferences()
-        self.prefs[PREF.LOOK] = theme.LOOK_CLASSIC
-        with mock.patch.object(QtWidgets.QMessageBox, 'exec_'), \
-                mock.patch.object(QtWidgets.QMessageBox, 'clickedButton',
-                                  lambda box: box.defaultButton()):
-            new = dialog.offer_reopen()
-        self.assertIsNotNone(new)
-        self.windows.append(new)
-        self.assertIsNot(new, self.win)
-        self.assertFalse(self.win.isVisible())
         self.assertEqual(theme.LOOK_CLASSIC, theme.LOOK)
-        # Compared as real paths: a temp folder can be named in its short
-        # form, RUNNER~1, and the graph's path in its long one.
-        self.assertEqual([same_path(self.graph)],
-                         [same_path(path) for path in new.open_paths()])
+        self.assertTrue(self.win.isVisible())
+        self.assertEqual(nxt_editor.stylesheet(), self.win.styleSheet())
+        self.assertIn(theme.CLASSIC['BASE'],
+                      self.win.status_bar.styleSheet())
 
-    def test_reopening_closes_preferences_with_the_old_editor(self):
-        # In a host the old editor's window is kept, and Preferences with
-        # it, so it has to be closed.
+    def test_a_widget_styled_from_the_look_follows_it(self):
+        widget = QtWidgets.QLabel()
+        self.addCleanup(widget.deleteLater)
+        theme.style(widget, 'background: {BASE};')
+        self.pick(theme.LOOK_CLASSIC)
+        self.assertEqual('background: %s;' % theme.CLASSIC['BASE'],
+                         widget.styleSheet())
+        self.pick(theme.LOOK_MODERN)
+        self.assertEqual('background: %s;' % theme.BASE, widget.styleSheet())
+
+    def test_the_open_preferences_follow_too(self):
+        dialog = self.pick(theme.LOOK_CLASSIC)
+        styled = [widget for widget in dialog.findChildren(QtWidgets.QWidget)
+                  if widget.property(theme.STYLE_PROPERTY)]
+        self.assertTrue(styled)
+        for widget in styled:
+            self.assertEqual(
+                theme.fill(widget.property(theme.STYLE_PROPERTY)),
+                widget.styleSheet())
+
+    def test_the_graph_is_drawn_again_in_the_new_look(self):
+        view = self.win.view
+        node = view._node_graphics['/node']
+        self.assertNotEqual(theme.font(mono=True).family(),
+                            node.title_font.family())
+        # Classic writes node titles in the code font.
+        self.pick(theme.LOOK_CLASSIC)
+        self.assertIs(node, view._node_graphics['/node'])
+        self.assertEqual(theme.font(mono=True).family(),
+                         node.title_font.family())
+
+    def test_a_stylesheet_of_ones_own_shows_at_once(self):
+        sheet = os.path.join(self.folder, 'mine.qss')
+        with open(sheet, 'w') as handle:
+            handle.write('QLabel { color: #123456; }')
         dialog = self.win.open_preferences()
-        self.assertTrue(dialog.isVisible())
-        self.prefs[PREF.LOOK] = theme.LOOK_CLASSIC
-        with mock.patch.object(QtWidgets.QMessageBox, 'exec_'), \
-                mock.patch.object(QtWidgets.QMessageBox, 'clickedButton',
-                                  lambda box: box.defaultButton()):
-            new = dialog.offer_reopen()
-        self.windows.append(new)
-        self.assertFalse(dialog.isVisible())
+        field = dialog.editors[PREF.LOOK_STYLESHEET]
+        field.setText(sheet)
+        field.editingFinished.emit()
+        app.processEvents()
+        self.assertIn('#123456', self.win.styleSheet())
+
+    def test_a_font_of_its_own_takes_the_looks_family(self):
+        label = QtWidgets.QLabel()
+        self.addCleanup(label.deleteLater)
+        label.setFont(theme.font(theme.SMALL_PX))
+        code = QtWidgets.QLabel()
+        self.addCleanup(code.deleteLater)
+        code.setFont(theme.font(mono=True))
+        with mock.patch.object(theme, 'running_host',
+                               return_value=theme.BLENDER):
+            self.pick(theme.LOOK_HOST)
+        self.assertEqual(theme.HOST_LOOKS[theme.BLENDER]['HOST_FAMILY'],
+                         label.font().family())
+        self.assertEqual(theme.SMALL_PX, label.font().pixelSize())
+        self.assertEqual(theme.font(mono=True).family(),
+                         code.font().family())
 
     def test_preferences_that_will_not_close_keep_the_editor(self):
         dialog = self.win.open_preferences()
@@ -171,27 +202,6 @@ class Reopen(LookChange):
             self.assertFalse(self.win.close())
         self.assertTrue(dialog.isVisible())
         dialog.hide()
-
-    def test_later_leaves_the_editor_open(self):
-        dialog = self.win.open_preferences()
-        with mock.patch.object(QtWidgets.QMessageBox, 'exec_'),                 mock.patch.object(MainWindow, 'reopen') as reopen:
-            self.assertIsNone(dialog.offer_reopen())
-        reopen.assert_not_called()
-
-    def test_a_cancelled_close_keeps_the_editor(self):
-        with mock.patch.object(MainWindow, 'close', return_value=False):
-            self.assertIsNone(self.win.reopen())
-        self.assertTrue(app.quitOnLastWindowClosed())
-
-    def test_the_host_opens_the_new_editor_when_it_says_how(self):
-        opened = []
-        with mock.patch.object(nxt_editor, 'host_opener',
-                               lambda paths: opened.append(paths) or 'new'), \
-                mock.patch.object(stage_model.StageModel,
-                                  'get_unsaved_changes', return_value=[]):
-            self.assertEqual('new', self.win.reopen())
-        self.assertEqual(1, len(opened))
-        self.assertEqual(1, len(opened[0]))
 
 
 if __name__ == '__main__':

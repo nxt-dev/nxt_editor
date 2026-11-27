@@ -136,14 +136,11 @@ class MainWindow(QtWidgets.QMainWindow):
         :type parent: QtWidgets.QtWidgets.QWidget
         """
         self.in_startup = True
-        # A look chosen in Preferences since the last editor opened.
+        # A look a pipeline asks for since the last editor opened.
         theme.take_stored_look()
         make_room_for_node_pictures()
         app = QtWidgets.QApplication.instance()
-        if nxt_editor.owns_qapp():
-            sheet = nxt_editor.stylesheet()
-            if app.styleSheet() != sheet:
-                app.setStyleSheet(sheet)
+        nxt_editor.dress_app()
         pixmap = QtGui.QPixmap(":icons/icons/nxt.svg")
         self.splash_screen = QtWidgets.QSplashScreen(pixmap)
         self.splash_screen.show()
@@ -216,14 +213,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.app_icon = QtGui.QIcon(pixmap)
         self.setWindowIcon(self.app_icon)
 
-        # set style sheet
-        self.stylesheet = nxt_editor.stylesheet()
-        self.setStyleSheet(self.stylesheet)
-        if theme.LOOK == theme.LOOK_HOST and theme.HOST_DRAWS:
-            # The host draws the widgets, with the look's text colors.
-            self.setPalette(theme.text_palette(self.palette()))
+        theme.style(self, '{EDITOR_SHEET}')
+        self.dress_palette()
         self._font_size = FONTS.DEFAULT_SIZE
         self.setFont(theme.font())
+        theme.signals.changed.connect(self.take_look)
 
         # nxt object in charge of loaded graphs
         self.nxt = Session()
@@ -351,15 +345,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self.status_bar = QtWidgets.QStatusBar()
         self.status_bar.setSizeGripEnabled(False)
         self.status_bar.setContentsMargins(4, 4, 4, 4)
-        self.status_bar.setStyleSheet(theme.fill(
-            "QStatusBar { color: {TEXT_DIM}; background-color: {BASE};"
-            " border: none; border-top: 1px solid {BORDER}; }"
-        ))
+        theme.style(self.status_bar,
+                    "QStatusBar { color: {TEXT_DIM}; background-color: {BASE};"
+                    " border: none; border-top: 1px solid {BORDER}; }")
         self.setStatusBar(self.status_bar)
 
         self.log_button = QtWidgets.QPushButton("Show Log")
         self.log_button.setMinimumWidth(75)
-        self.log_button.setStyleSheet(self.stylesheet)
+        theme.style(self.log_button, '{EDITOR_SHEET}')
         self.output_log.visibilityChanged.connect(self.refresh_log_button)
         self.log_button.clicked.connect(self.log_button_clicked)
         self.status_bar.addPermanentWidget(self.log_button)
@@ -606,6 +599,24 @@ QCheckBox::indicator {
         for widget in widgets:
             if isinstance(widget, QtWidgets.QCheckBox):
                 widget.setStyleSheet(new_cb_stylesheet)
+
+    def dress_palette(self):
+        """Under a look whose host draws the widgets, the window's palette
+        has the look's text colors, which are lighter than a host's own."""
+        if theme.LOOK == theme.LOOK_HOST and theme.HOST_DRAWS:
+            self.setPalette(theme.text_palette(
+                QtWidgets.QApplication.palette(self)))
+        elif self.testAttribute(QtCore.Qt.WA_SetPalette):
+            # A palette with nothing set in it is the host's again.
+            self.setPalette(QtGui.QPalette())
+
+    def take_look(self):
+        """Dress the editor in the look just put in place, where its
+        stylesheets do not: the application's sheet, the palette and the
+        font, which can be another family."""
+        nxt_editor.dress_app()
+        self.dress_palette()
+        self._change_font_size(self._font_size, absolute=True, save=False)
 
     def restore_font_size(self):
         user_pref_size = user_dir.user_prefs.get(
@@ -1601,40 +1612,6 @@ QCheckBox::indicator {
             if child.isVisible():
                 return False
         return True
-
-    def open_paths(self):
-        """The files of the open graphs, in the order they were opened,
-        that are saved somewhere and so could be opened again.
-
-        :rtype: list
-        """
-        paths = []
-        for file_dict in self.open_files.values():
-            real_path = file_dict['model'].top_layer.real_path
-            if real_path and str(real_path) not in paths:
-                paths.append(str(real_path))
-        return paths
-
-    def reopen(self):
-        """Close this editor and open a new one with the same graphs, in
-        the look Preferences asks for now. Unsaved changes are asked about
-        as they are when the editor closes.
-
-        :return: the new editor, or None when the close was cancelled
-        """
-        paths = self.open_paths()
-        app = QtWidgets.QApplication.instance()
-        # Standalone, closing the last window would end the application
-        # before the new editor opens.
-        quits = app.quitOnLastWindowClosed()
-        app.setQuitOnLastWindowClosed(False)
-        try:
-            if not self.close():
-                return None
-            opener = nxt_editor.host_opener or nxt_editor.show_new_editor
-            return opener(paths or None)
-        finally:
-            app.setQuitOnLastWindowClosed(quits)
 
     def set_host_label(self, text):
         """Say in the title which session of the host this editor belongs

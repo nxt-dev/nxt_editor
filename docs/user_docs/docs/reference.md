@@ -1153,12 +1153,9 @@ QMenuBar, QMenu, QLabel {
 
 ![Modern, with the stylesheet above](images/look_stylesheet.png)
 
-The editor's widgets take the look as they are made, so a new look or
-stylesheet shows when the editor reopens. Preferences offers to do that
-straight away: **Reopen Now** closes the editor, asking about unsaved
-changes first, and opens it again with the same graphs, in Maya, Blender,
-Unreal or on its own, without a restart of the host. **Later** keeps the
-editor as it is, and the next editor you open has the new look.
+A look or stylesheet chosen in Preferences shows straight away, in the
+editor that is open, with its graphs, selection and undo history as they
+were.
 
 A pipeline can set both for everyone with
 the environment variables `NXT_EDITOR_LOOK` (`modern`, `classic` or

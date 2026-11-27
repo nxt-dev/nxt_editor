@@ -782,7 +782,7 @@ class OptionalComponentsDialog(QtWidgets.QDialog):
         self.jobs = {}
         # The editor's look, whatever the host's is.
         self.setFont(theme.font())
-        self.setStyleSheet(nxt_editor.stylesheet() + theme.fill(STYLE))
+        theme.style(self, '{EDITOR_SHEET}' + STYLE)
         self.setAttribute(QtCore.Qt.WA_StyledBackground, True)
 
         layout = QtWidgets.QVBoxLayout(self)
@@ -968,7 +968,7 @@ class Hint(QtWidgets.QDialog):
         self.setObjectName('optionalComponents')
         self.setWindowTitle('Python Analysis')
         self.setFont(theme.font())
-        self.setStyleSheet(nxt_editor.stylesheet() + theme.fill(STYLE))
+        theme.style(self, '{EDITOR_SHEET}' + STYLE)
         self.setAttribute(QtCore.Qt.WA_StyledBackground, True)
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 16)
@@ -1021,8 +1021,8 @@ class Notice(QtWidgets.QWidget):
             '{}&nbsp;&nbsp;<a href="open" style="color:{};">Optional '
             'Components...</a>'.format(html(text), theme.TEXT))
         self.label.setFont(theme.font(theme.SMALL_PX))
-        self.label.setStyleSheet(theme.fill(
-            'QLabel { color: {TEXT_DIM}; background: transparent; }'))
+        theme.style(self.label,
+                    'QLabel { color: {TEXT_DIM}; background: transparent; }')
         self.label.linkActivated.connect(self._open)
         layout.addWidget(self.label)
         close = QtWidgets.QPushButton('\u00d7')
@@ -1031,10 +1031,10 @@ class Notice(QtWidgets.QWidget):
         close.setToolTip('Dismiss')
         close.setFixedSize(18, 18)
         close.setFont(theme.font(theme.TEXT_PX))
-        close.setStyleSheet(theme.fill(
-            'QPushButton { border: none; background: transparent; '
-            'color: {TEXT_FAINT}; padding: 0; } '
-            'QPushButton:hover { color: {TEXT}; }'))
+        theme.style(close,
+                    'QPushButton { border: none; background: transparent; '
+                    'color: {TEXT_FAINT}; padding: 0; } '
+                    'QPushButton:hover { color: {TEXT}; }')
         close.clicked.connect(self.dismiss)
         layout.addWidget(close)
 

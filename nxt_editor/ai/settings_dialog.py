@@ -384,8 +384,7 @@ class ProviderBox(QtWidgets.QWidget):
         return self.header.isChecked()
 
     def set_status(self, text, error=False):
-        style = 'color: {}'.format(theme.ERROR) if error else ''
-        self.status_label.setStyleSheet(style)
+        theme.style(self.status_label, 'color: {ERROR};' if error else '')
         self.status_label.setText(text)
         self.problem = text if error else ''
         self.update_header()
@@ -602,7 +601,7 @@ class ProviderBox(QtWidgets.QWidget):
     def show_checking(self):
         """Waiting for the app to say who is signed in."""
         self.problem = ''
-        self.status_label.setStyleSheet('')
+        theme.style(self.status_label, '')
         self.status_label.setText('Asking {} who is signed in...'.format(
             self.provider.app_name))
         self.web_button.setEnabled(False)
@@ -916,7 +915,7 @@ class AiSettingsDialog(QtWidgets.QDialog):
         self.enable_check.toggled.connect(self.on_enable_toggled)
         layout.addWidget(self.enable_check)
         self.off_hint = QtWidgets.QLabel('Turn this on to set up sign ins.')
-        self.off_hint.setStyleSheet(theme.fill('color: {TEXT_DIM};'))
+        theme.style(self.off_hint, 'color: {TEXT_DIM};')
         layout.addWidget(self.off_hint)
         about = QtWidgets.QLabel(
             'Adds an AI Assistant panel to the Window menu. Nothing is '
@@ -1019,15 +1018,14 @@ class AiSettingsDialog(QtWidgets.QDialog):
         if self.store.available:
             where = self.store.describe()
             self.store_label.setFont(theme.font(theme.SMALL_PX))
-            self.store_label.setStyleSheet(theme.fill('color: {TEXT_DIM};'))
+            theme.style(self.store_label, 'color: {TEXT_DIM};')
         else:
             where = ('There is no secure storage on this computer, so keys '
                      'and sign ins can not be saved. Set ANTHROPIC_API_KEY, '
                      'OPENAI_API_KEY or XAI_API_KEY before starting nxt '
                      'instead.')
             self.store_label.setFont(theme.font(theme.TEXT_PX))
-            self.store_label.setStyleSheet(
-                'color: {};'.format(theme.ERROR))
+            theme.style(self.store_label, 'color: {ERROR};')
         self.store_label.setText(where)
 
     def refresh_sign_ins(self, older_than=0):

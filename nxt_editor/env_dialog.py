@@ -120,7 +120,7 @@ class EnvFilesDialog(QtWidgets.QDialog):
             'a value of several paths, with ; between them.')
         self.intro.setTextFormat(QtCore.Qt.PlainText)
         self.intro.setWordWrap(True)
-        self.intro.setStyleSheet(theme.fill('color: {TEXT_DIM};'))
+        theme.style(self.intro, 'color: {TEXT_DIM};')
         layout.addWidget(self.intro)
 
         file_row = QtWidgets.QHBoxLayout()

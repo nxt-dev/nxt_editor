@@ -79,14 +79,7 @@ STYLE_TEMPLATE = '''
 #aiPanel QLabel#aiAskTitle { color: #f0d9a8; font-weight: bold; }
 #aiPanel QLabel#aiAskPath { color: #ffffff; font-family: Consolas,
     'DejaVu Sans Mono', Menlo, monospace; }
-'''
-STYLE = ''
-
-
-@theme.follow_look
-def _take_look():
-    global STYLE
-    STYLE = theme.fill(STYLE_TEMPLATE).replace('ACCENT', ACCENT)
+'''.replace('ACCENT', ACCENT)
 
 
 def _button(text, name):
@@ -140,7 +133,7 @@ class AiAssistant(DockWidgetBase):
 
         self.main_widget = QtWidgets.QWidget(parent=self)
         self.main_widget.setObjectName('aiPanel')
-        self.main_widget.setStyleSheet(STYLE)
+        theme.style(self.main_widget, STYLE_TEMPLATE)
         self.setWidget(self.main_widget)
         layout = QtWidgets.QVBoxLayout(self.main_widget)
         layout.setContentsMargins(6, 6, 6, 6)
@@ -675,12 +668,12 @@ class AiAssistant(DockWidgetBase):
 
     def show_error(self, message):
         self.status_label.setProperty('error', True)
-        self.status_label.setStyleSheet('color: #e07070')
+        theme.style(self.status_label, 'color: {ERROR};')
         self.status_label.setText(message)
 
     def clear_error(self):
         self.status_label.setProperty('error', False)
-        self.status_label.setStyleSheet('')
+        theme.style(self.status_label, '')
 
     def render(self):
         parts = []

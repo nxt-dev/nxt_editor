@@ -67,11 +67,6 @@ class StringSignaler(QtCore.QObject):
 from nxt_editor import qt_resources
 qt_resources.register()
 
-# How the host this editor runs in opens a new editor, given a list of
-# files or None, when it has wiring of its own to do. Set by the host's
-# integration; the editor's own show_new_editor is used without it.
-host_opener = None
-
 STYLESHEET = ':styles/styles/dark/dark.qss'
 MODERN_STYLESHEET = ':styles/styles/dark/modern.qss'
 
@@ -94,6 +89,16 @@ def stylesheet():
                  theme.fill(_read_resource(MODERN_STYLESHEET)))
     extra = theme.extra_stylesheet()
     return sheet + '\n' + extra if extra else sheet
+
+
+def dress_app():
+    """Put the editor's stylesheet on the application, when it is nxt's
+    own, and never on a host's."""
+    if owns_qapp():
+        app = QtWidgets.QApplication.instance()
+        sheet = stylesheet()
+        if app.styleSheet() != sheet:
+            app.setStyleSheet(sheet)
 
 
 def modern_shapes():
@@ -158,8 +163,7 @@ def launch_editor(paths=None, start_rpc=False):
     if not existing:
         app.exec_()
         # Delete the windows while Qt is still running. Left to Python's
-        # exit, Qt's objects can go in the wrong order and crash. There can
-        # be more than the first, when the editor reopened in a new look.
+        # exit, Qt's objects can go in the wrong order and crash.
         from nxt_editor.main_window import MainWindow
         for window in app.topLevelWidgets():
             if isinstance(window, MainWindow):

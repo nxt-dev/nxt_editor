@@ -442,20 +442,99 @@ def fill(sheet):
     """A stylesheet with each {NAME} replaced by that value from here.
 
     Braces are a stylesheet's own syntax too, so only a name made of
-    capitals and underscores, alone in its braces, is replaced.
+    capitals and underscores, alone in its braces, is replaced. Some
+    names are whole sheets, see _sheet_names.
     """
     values = tokens()
     register_fonts()
     values['FONT_FAMILY'] = font_family()
+    for name, make in _sheet_names().items():
+        if '{%s}' % name in sheet:
+            values[name] = make()
     return re.sub(r'\{([A-Z_]+)\}',
                   lambda m: str(values.get(m.group(1), m.group(0))), sheet)
 
 
+def _sheet_names():
+    """Names for whole stylesheets, made only for a sheet that uses them:
+    EDITOR_SHEET, the editor's own, and MODERN_SHAPES, the modern sheet
+    for a workflow's buttons and boxes where a host draws the rest of the
+    editor, and nothing under any other look.
+
+    :rtype: dict of name: function of no arguments making the sheet
+    """
+    import nxt_editor
+
+    def modern_shapes():
+        if LOOK == LOOK_HOST and HOST_DRAWS:
+            return nxt_editor.modern_shapes()
+        return ''
+    return {'EDITOR_SHEET': nxt_editor.stylesheet,
+            'MODERN_SHAPES': modern_shapes}
+
+
+# The template a widget's stylesheet was filled from, kept on the widget.
+STYLE_PROPERTY = 'nxtStyle'
+
+
+def style(widget, template):
+    """Give a widget a stylesheet written with the look's names, such as
+    {BASE} and {TEXT}, and keep it on the widget to fill again when the
+    look changes, see redress. {EDITOR_SHEET} is the editor's whole sheet.
+
+    Every stylesheet in the look's colors is set this way. One set any
+    other way keeps the colors it was set in.
+
+    :param widget: QtWidgets.QWidget
+    :param template: the stylesheet, with names where the look's values go
+    """
+    widget.setProperty(STYLE_PROPERTY, template)
+    widget.setStyleSheet(fill(template))
+
+
+class _LookSignals(QtCore.QObject):
+    #: The look changed and the stylesheets set with style() are filled
+    #: again. What keeps anything else of the look takes it again.
+    changed = QtCore.Signal()
+
+
+signals = _LookSignals()
+
+
+def redress(old_family=None):
+    """Dress every widget there is in the look in place now: each
+    stylesheet set with style() is filled again, the interface font
+    follows the look's, and signals.changed goes out for the rest.
+
+    :param old_family: the interface family before the change, which a
+        widget given its own font changes from to the look's
+    """
+    app = QtWidgets.QApplication.instance()
+    if app is None:
+        return
+    family = font_family()
+    widgets = app.allWidgets()
+    for widget in widgets:
+        template = widget.property(STYLE_PROPERTY)
+        if template:
+            widget.setStyleSheet(fill(template))
+        if (old_family and old_family != family and
+                widget.testAttribute(QtCore.Qt.WA_SetFont) and
+                widget.font().family() == old_family):
+            changed = QtGui.QFont(widget.font())
+            changed.setFamily(family)
+            widget.setFont(changed)
+    signals.changed.emit()
+    # Asked again: what took the look again can have made new widgets.
+    for widget in app.allWidgets():
+        # QWidget's own: item views name another update, of one index.
+        QtWidgets.QWidget.update(widget)
+
+
 # Looks ----------------------------------------------------------------------
 # Everything above is the modern look. A look is a set of values for the
-# names above, put in place as this module loads and again, if it was
-# changed, as each editor window opens (take_stored_look). Widgets take
-# the look as they are made, so a change shows in the next editor.
+# names above, put in place as this module loads and again when it is
+# changed (take_stored_look), which dresses the open editor in it.
 LOOK_MODERN = 'modern'    # nxt's own look, the same in every host
 LOOK_CLASSIC = 'classic'  # nxt as it looked before the modern look
 LOOK_HOST = 'host'        # the colors, font and widgets of the host
@@ -822,11 +901,11 @@ def follow_look(rebuild):
 
 
 def take_stored_look():
-    """Put the look the preferences ask for in place, if it is not there.
+    """Put the look the preferences ask for in place, if it is not there,
+    and dress the widgets there are in it.
 
-    Each new editor window calls this before it builds anything, so a look
-    chosen in Preferences shows in the next editor without a restart of its
-    host. The window that is already open keeps the look it was built in.
+    Preferences calls this as a look is chosen, and each new editor
+    window before it builds anything, for a look a pipeline asks for.
 
     :return: True when the look changed
     :rtype: bool
@@ -837,12 +916,16 @@ def take_stored_look():
         return False
     _last_asked[0] = (look, host)
     before = (LOOK, HOST, BASE, NODE_MONO)
+    old_family = font_family()
     # Every look is laid over the modern one, so start from it again.
     globals().update(_MODERN)
     use_look(look)
     for rebuild in _look_followers:
         rebuild()
-    return (LOOK, HOST, BASE, NODE_MONO) != before
+    changed = (LOOK, HOST, BASE, NODE_MONO) != before
+    if changed:
+        redress(old_family)
+    return changed
 
 
 # The modern look's values, put back before another look is laid over them.

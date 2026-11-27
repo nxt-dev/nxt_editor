@@ -64,12 +64,12 @@ class CodeEditor(DockWidgetBase):
         self.main.setLayout(self.layout)
 
         self.background_frame = QtWidgets.QFrame(self)
-        self.background_frame.setStyleSheet(theme.fill('background-color: {RAISED}; border-radius: 0px;'))
+        theme.style(self.background_frame, 'background-color: {RAISED}; border-radius: 0px;')
         self.layout.addWidget(self.background_frame)
 
         # details
         self.details_frame = QtWidgets.QFrame(self)
-        self.details_frame.setStyleSheet(theme.fill('background-color: {RAISED}; border-radius: 0px;'))
+        theme.style(self.details_frame, 'background-color: {RAISED}; border-radius: 0px;')
         self.topLevelChanged.connect(self.display_details)
         self.dockLocationChanged.connect(self.display_details)
         self.layout.addWidget(self.details_frame)
@@ -106,7 +106,7 @@ class CodeEditor(DockWidgetBase):
 
         # code editor
         self.code_frame = QtWidgets.QFrame(self)
-        self.code_frame.setStyleSheet(theme.fill('background-color: {RAISED}; border-radius: 0px'))
+        theme.style(self.code_frame, 'background-color: {RAISED}; border-radius: 0px')
         self.layout.addWidget(self.code_frame)
 
         self.frame_layout = QtWidgets.QVBoxLayout()
@@ -119,7 +119,7 @@ class CodeEditor(DockWidgetBase):
         # shrinks kept whatever was drawn there last, which is how dragging
         # the splitter smeared the editor's border across the top.
         self.code_widget.setAttribute(QtCore.Qt.WA_StyledBackground, True)
-        self.code_widget.setStyleSheet(theme.fill('background-color: {RAISED};'))
+        theme.style(self.code_widget, 'background-color: {RAISED};')
         self.frame_layout.addWidget(self.code_widget)
 
         self.code_layout = QtWidgets.QVBoxLayout()
@@ -166,7 +166,7 @@ class CodeEditor(DockWidgetBase):
             parent=self.code_frame,
             resize_signal=self.main_window.font_size_changed)
         self.copy_resolved_button.setToolTip('Copy Resolved')
-        self.copy_resolved_button.setStyleSheet(theme.fill('QToolTip {color: white; border: 1px solid {BORDER}}'))
+        theme.style(self.copy_resolved_button, 'QToolTip {color: white; border: 1px solid {BORDER}}')
         self.copy_resolved_button.clicked.connect(self.copy_resolved)
         self.buttons_layout.addWidget(self.copy_resolved_button, 0, 0)
 
@@ -185,7 +185,7 @@ class CodeEditor(DockWidgetBase):
             parent=self.code_frame,
             resize_signal=self.main_window.font_size_changed)
         self.format_button.setToolTip('Show Non-Printing Characters')
-        self.format_button.setStyleSheet(theme.fill('QToolTip {color: white; border: 1px solid {BORDER}}'))
+        theme.style(self.format_button, 'QToolTip {color: white; border: 1px solid {BORDER}}')
         self.format_button.toggled.connect(lambda: self.edit_format_characters(not self.editor.format_characters_on))
         self.buttons_layout.addWidget(self.format_button, 0, 3)
 
@@ -201,7 +201,7 @@ class CodeEditor(DockWidgetBase):
                                           parent=self.code_frame,
                                           resize_signal=self.main_window.font_size_changed)
         self.accept_button.setToolTip('Accept Edit')
-        self.accept_button.setStyleSheet(theme.fill('QToolTip {color: white; border: 1px solid {BORDER}}'))
+        theme.style(self.accept_button, 'QToolTip {color: white; border: 1px solid {BORDER}}')
         self.accept_button.clicked.connect(self.accept_edit)
         self.buttons_layout.addWidget(self.accept_button, 0, 5,
                                       QtCore.Qt.AlignRight)
@@ -214,7 +214,7 @@ class CodeEditor(DockWidgetBase):
                                           parent=self.code_frame,
                                           resize_signal=self.main_window.font_size_changed)
         self.cancel_button.setToolTip('Cancel Edit')
-        self.cancel_button.setStyleSheet(theme.fill('QToolTip {color: white; border: 1px solid {BORDER}}'))
+        theme.style(self.cancel_button, 'QToolTip {color: white; border: 1px solid {BORDER}}')
         self.cancel_button.setFocusPolicy(QtCore.Qt.NoFocus)
         self.cancel_button.clicked.connect(self.exit_editing)
         self.buttons_layout.addWidget(self.cancel_button, 0, 6,
@@ -229,7 +229,7 @@ class CodeEditor(DockWidgetBase):
             parent=self.code_frame,
             resize_signal=self.main_window.font_size_changed)
         self.revert_code_button.setToolTip('Remove Compute')
-        self.revert_code_button.setStyleSheet(theme.fill('QToolTip {color: white; border: 1px solid {BORDER}}'))
+        theme.style(self.revert_code_button, 'QToolTip {color: white; border: 1px solid {BORDER}}')
         self.revert_code_button.clicked.connect(self.revert_code)
         self.buttons_layout.addWidget(self.revert_code_button, 0, 7,
                                       QtCore.Qt.AlignRight)
@@ -242,14 +242,14 @@ class CodeEditor(DockWidgetBase):
 
     def update_background(self):
         if self.editor.isReadOnly():
-            style = theme.fill('''
+            style = '''
             background-color: {BASE};
             background-image: url(:icons/icons/BDiagPattern.png);
             background-repeat: repeat-xy;
-            background-attachment: fixed;''')
+            background-attachment: fixed;'''
         else:
-            style = theme.fill('background-color: {BASE};')
-        self.code_widget.setStyleSheet(style)
+            style = 'background-color: {BASE};'
+        theme.style(self.code_widget, style)
 
     def sync_overlay_geometry(self):
         """Keep the overlay sitting exactly on the editor.
@@ -714,17 +714,17 @@ class NxtCodeEditor(QtWidgets.QPlainTextEdit):
             self.layout.setContentsMargins(0, 0, 0, 0)
             self.setLayout(self.layout)
 
-            style = theme.fill('''
+            style = '''
                     background-color: {RAISED};
                     border: 1px solid transparent;
                     border-top-left-radius: 8px;
                     border-bottom-left-radius: 8px;
                     border-top-right-radius: 0px;
                     border-bottom-right-radius: 0px;
-                    ''')
+                    '''
 
             self.frame = QtWidgets.QFrame()
-            self.frame.setStyleSheet(style)
+            theme.style(self.frame, style)
             self.layout.addWidget(self.frame)
 
             self.number_bar = NumberBar(editor=self,
@@ -1241,8 +1241,8 @@ class NxtCodeEditor(QtWidgets.QPlainTextEdit):
         else:
             border = 'dashed'
             thickness = (3.2, 3.2, 3.2)
-        qss = code_style_factory(color, border, thickness=thickness)
-        self.setStyleSheet(qss)
+        theme.style(self, code_style_factory(color, border,
+                                             thickness=thickness))
 
     # -- highlight layers ---------------------------------------------
 
@@ -3072,18 +3072,18 @@ class OverlayWidget(QtWidgets.QWidget):
 
 def code_style_factory(color='', border='solid', thickness=(2, 2, 2)):
     """Silly way to generate qss for the border style of the code editor.
-    :param color: string of hex color
+    :param color: string of hex color, the look's raised color when empty
     :param border: 'solid', 'dotted', 'dot-dash', ect
     :param thickness: list of [DEFAULT, HOVER, FOCUS] thicknesses
-    :return: string of qss
+    :return: string of qss, for theme.style
     """
     if not color:
-        color = theme.RAISED  # The theme's raised panels
+        color = '{RAISED}'  # The theme's raised panels
     lines = []
     for thick in thickness:
         line = 'border-radius: 11px; border: {}px {} {}'.format(thick, border, color)
         lines.append(line)
-    code_edit_default_style = theme.fill('''
+    code_edit_default_style = '''
                             QPlainTextEdit{
                                 %s;
                             }
@@ -3102,5 +3102,5 @@ def code_style_factory(color='', border='solid', thickness=(2, 2, 2)):
                                 border: 1px solid {BORDER_STRONG};
                                 padding: 3px;
                             }
-                            ''')
+                            '''
     return code_edit_default_style % tuple(lines)

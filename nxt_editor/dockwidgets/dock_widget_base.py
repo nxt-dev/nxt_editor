@@ -42,7 +42,7 @@ class DockWidgetBase(QDockWidget):
         self.setObjectName(re.sub(r'[^a-zA-Z0-9]', '', safe_name))
 
         # set title size
-        self.setStyleSheet(theme.fill('''
+        theme.style(self, '''
             QDockWidget {
                 font-size: {SMALL_PX}px;
                 font-weight: 600;
@@ -51,7 +51,7 @@ class DockWidgetBase(QDockWidget):
             QDockWidget::title {
                 text-align: left;
             }
-            '''))
+            ''')
 
         # set graph model
         self.stage_model = graph_model

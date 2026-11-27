@@ -120,14 +120,12 @@ PREFERENCES = (
                'Classic is how it looked before. Host application looks '
                "like the host the editor is in: Maya's own widgets, or "
                "Blender's or Unreal's colors and font. On its own, the "
-               'editor is Modern. '
-               'Shown when the editor reopens, which it offers to do.',
+               'editor is Modern.',
                choices=theme.LOOK_NAMES),
     preference(PREF.LOOK_STYLESHEET, 'Panels', 'Stylesheet', TEXT, '',
                'A .qss file of your own, laid over the look, to restyle '
                'what you like. It can use the look\'s colors by name, such '
-               'as {BASE} and {TEXT}. Shown when the editor reopens, '
-               'which it offers to do.'),
+               'as {BASE} and {TEXT}.'),
     preference(PREF.NEUTRAL_PROPERTY_TEXT, 'Panels',
                'Neutral Property Text', BOOL, False,
                'Property Editor rows in plain text with their layer\'s '
@@ -238,6 +236,16 @@ def set_preference(main_window, pref, value):
         user_dir.user_prefs[pref.key] = bool(value)
         return
     user_dir.user_prefs[pref.key] = value
+    if pref.key in (PREF.LOOK, PREF.LOOK_STYLESHEET):
+        # After the box the change came from has finished with it.
+        QtCore.QTimer.singleShot(0, take_look)
+
+
+def take_look():
+    """Dress the editor in the look and the stylesheet the preferences
+    ask for now."""
+    if not theme.take_stored_look():
+        theme.redress()
 
 
 def sections():
@@ -247,13 +255,6 @@ def sections():
         if pref.section not in names:
             names.append(pref.section)
     return names
-
-
-def about_style():
-    global ABOUT_STYLE
-    if not ABOUT_STYLE:
-        ABOUT_STYLE = theme.fill('color: {TEXT_DIM};')
-    return ABOUT_STYLE
 
 
 class SettingRow(QtWidgets.QFrame):
@@ -299,9 +300,8 @@ class SettingRow(QtWidgets.QFrame):
         if tag:
             self.tag = QtWidgets.QLabel(tag, self)
             self.tag.setFont(theme.font(theme.SMALL_PX))
-            self.tag.setStyleSheet(theme.fill(
-                'color: {TEXT}; background: {ACCENT_DIM}; '
-                'border-radius: 4px; padding: 1px 6px;'))
+            theme.style(self.tag, 'color: {TEXT}; background: {ACCENT_DIM}; '
+                                  'border-radius: 4px; padding: 1px 6px;')
             name_row.addWidget(self.tag)
         name_row.addStretch(1)
         words.addLayout(name_row)
@@ -309,7 +309,7 @@ class SettingRow(QtWidgets.QFrame):
         self.about.setTextFormat(QtCore.Qt.RichText)
         self.about.setWordWrap(True)
         self.about.setFont(theme.font(theme.SMALL_PX))
-        self.about.setStyleSheet(about_style())
+        theme.style(self.about, 'color: {TEXT_DIM};')
         self.about.setVisible(bool(about))
         words.addWidget(self.about)
         layout.addLayout(words, 1)
@@ -404,9 +404,6 @@ def describe(pref, value):
     return str(value)
 
 
-ABOUT_STYLE = ''
-
-
 def heading(text, px=18):
     label = QtWidgets.QLabel(text)
     label.setFont(theme.font(px, weight=QtGui.QFont.Medium))
@@ -475,7 +472,7 @@ class PageLink(QtWidgets.QFrame):
         self.about = QtWidgets.QLabel(marked(about, []))
         self.about.setTextFormat(QtCore.Qt.RichText)
         self.about.setWordWrap(True)
-        self.about.setStyleSheet(theme.fill('color: {TEXT_DIM};'))
+        theme.style(self.about, 'color: {TEXT_DIM};')
         row.addWidget(self.about, 1)
         self.button = QtWidgets.QPushButton('Show {}'.format(name))
         self.button.clicked.connect(lambda _=False: self.chosen.emit(name))
@@ -525,7 +522,7 @@ class PreferenceEditor(QtWidgets.QDialog):
         intro.setWordWrap(True)
         intro.setFont(theme.font(theme.SMALL_PX))
         intro.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
-        intro.setStyleSheet(theme.fill('color: {TEXT_DIM};'))
+        theme.style(intro, 'color: {TEXT_DIM};')
         layout.addWidget(intro)
 
         self.filter = QtWidgets.QLineEdit()
@@ -547,22 +544,21 @@ class PreferenceEditor(QtWidgets.QDialog):
         self.section_list = QtWidgets.QListWidget()
         self.section_list.setFixedWidth(self.SECTION_LIST_WIDTH)
         self.section_list.setFrameShape(QtWidgets.QFrame.NoFrame)
-        self.section_list.setStyleSheet(theme.fill(
-            'QListWidget {background: transparent;}'
-            'QListWidget::item {padding: 7px 10px; '
-            'border-radius: {RADIUS}px;}'))
+        theme.style(self.section_list,
+                    'QListWidget {background: transparent;}'
+                    'QListWidget::item {padding: 7px 10px; '
+                    'border-radius: {RADIUS}px;}')
         self.section_list.currentRowChanged.connect(self.show_section)
         body.addWidget(self.section_list)
 
         self.page = QtWidgets.QWidget()
-        self.page.setStyleSheet(theme.fill(
-            '#SettingRow {border: none; '
-            'border-bottom: 1px solid {BORDER};}'))
+        theme.style(self.page, '#SettingRow {border: none; '
+                               'border-bottom: 1px solid {BORDER};}')
         self.page_layout = QtWidgets.QVBoxLayout(self.page)
         self.page_layout.setContentsMargins(4, 0, 12, 8)
         self.page_layout.setSpacing(0)
         self.nothing_found = QtWidgets.QLabel()
-        self.nothing_found.setStyleSheet(theme.fill('color: {TEXT_DIM};'))
+        theme.style(self.nothing_found, 'color: {TEXT_DIM};')
         self.nothing_found.setAlignment(QtCore.Qt.AlignCenter)
         self.nothing_found.hide()
         self.area = QtWidgets.QScrollArea()
@@ -658,7 +654,7 @@ class PreferenceEditor(QtWidgets.QDialog):
         note = QtWidgets.QLabel(hotkey_settings.HOW_TO)
         note.setWordWrap(True)
         note.setFont(theme.font(theme.SMALL_PX))
-        note.setStyleSheet(theme.fill('color: {TEXT_DIM};'))
+        theme.style(note, 'color: {TEXT_DIM};')
         note.setContentsMargins(4, 0, 0, 8)
         block_layout.addWidget(note)
         self.hotkeys = hotkey_settings.Hotkeys(self.main_window)
@@ -789,39 +785,10 @@ class PreferenceEditor(QtWidgets.QDialog):
             return
         if pref.kind == TEXT and not value.strip():
             value = pref.default
-        before = current(pref)
         set_preference(self.main_window, pref, value)
         row = self.rows.get(pref.key)
         if row is not None:
             row.update_reset()
-        if (pref.key in (PREF.LOOK, PREF.LOOK_STYLESHEET) and
-                value != before and self.main_window is not None):
-            # After the box the change came from has finished with it.
-            QtCore.QTimer.singleShot(0, self.offer_reopen)
-
-    def offer_reopen(self):
-        """Offer to reopen the editor in the look just chosen.
-
-        A look is built into the editor's widgets as they are made, so it
-        shows in a new editor. Reopening is that, with the same graphs, and
-        no restart of the host the editor runs in.
-
-        :return: the new editor, or None when it was not reopened
-        """
-        box = QtWidgets.QMessageBox(self)
-        box.setWindowTitle('Look')
-        box.setIcon(QtWidgets.QMessageBox.Question)
-        box.setText('The editor shows its new look when it reopens.')
-        box.setInformativeText(
-            'Reopen it now, with the graphs you have open? Any unsaved '
-            'changes are asked about first.')
-        reopen = box.addButton('Reopen Now', QtWidgets.QMessageBox.AcceptRole)
-        box.addButton('Later', QtWidgets.QMessageBox.RejectRole)
-        box.setDefaultButton(reopen)
-        box.exec_()
-        if box.clickedButton() is not reopen:
-            return None
-        return self.main_window.reopen()
 
     def show_value(self, pref):
         """Show a preference's value as it is now."""

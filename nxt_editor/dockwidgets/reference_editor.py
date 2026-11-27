@@ -318,13 +318,13 @@ class ReferenceEditor(QtWidgets.QDialog):
                                 if missing > 1 else '1 could not be found')
             self.status.setToolTip(
                 'Kept as written, in case they resolve on another machine.')
-            self.status.setStyleSheet('color: %s;' % MISSING_COLOR.name())
+            theme.style(self.status, 'color: %s;' % MISSING_COLOR.name())
             self.status.setVisible(True)
         elif self.changed():
             self.status.setText('Will reload and recomposite')
             self.status.setToolTip('Applying reloads the referenced layers '
                                    'and recomposites the graph.')
-            self.status.setStyleSheet('color: %s;' % RESOLVED_COLOR.name())
+            theme.style(self.status, 'color: {TEXT_FAINT};')
             self.status.setVisible(True)
         else:
             self.status.setText('')

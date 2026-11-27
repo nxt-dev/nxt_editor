@@ -229,8 +229,7 @@ class OutputLog(DockWidgetBase):
         super(OutputLog, self).__init__('Output Log', graph_model=graph_model,
                                         minimum_height=100, parent=parent)
         self.main_frame = QtWidgets.QFrame(self)
-        self.main_frame.setStyleSheet(theme.fill(
-            'background-color: {RAISED}; border-radius: 0px;'))
+        theme.style(self.main_frame, 'background-color: {RAISED}; border-radius: 0px;')
         self.main_layout = QtWidgets.QVBoxLayout()
         self.main_layout.setContentsMargins(0, 0, 0, 0)
         self.main_layout.setSpacing(0)
@@ -646,7 +645,7 @@ class OutputTextEdit(QtWidgets.QTextEdit):
         super(OutputTextEdit, self).__init__(parent=parent)
         self._parent = parent
         self.stick_to_bottom = StickToBottom(self)
-        self.setStyleSheet(self.parent().parent().styleSheet())
+        theme.style(self, '{EDITOR_SHEET}')
         self.setReadOnly(True)
         self.setFont(FONTS.monospace_font(10))
 
@@ -662,7 +661,7 @@ class OutputTextBrowser(QtWidgets.QTextBrowser):
         self._parent = parent
         self.stick_to_bottom = StickToBottom(self)
         self.anchorClicked.connect(self.parent().link_clicked)
-        self.setStyleSheet(self.parent().parent().styleSheet())
+        theme.style(self, '{EDITOR_SHEET}')
         self.setOpenLinks(False)
         self.setFont(FONTS.monospace_font(10))
 

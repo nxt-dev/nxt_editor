@@ -85,13 +85,6 @@ QFrame#editorOverlay QToolButton:disabled {
     color: #6A6A6A;
 }
 '''
-PANEL_QSS = ''
-
-
-@theme.follow_look
-def _take_look():
-    global PANEL_QSS
-    PANEL_QSS = theme.fill(PANEL_QSS_TEMPLATE)
 
 
 class OverlayLineEdit(QtWidgets.QLineEdit):
@@ -147,7 +140,7 @@ class EditorOverlay(QtWidgets.QFrame):
         super(EditorOverlay, self).__init__(parent=editor)
         self.editor = editor
         self.setObjectName('editorOverlay')
-        self.setStyleSheet(PANEL_QSS)
+        theme.style(self, PANEL_QSS_TEMPLATE)
         self.setVisible(False)
         # Whether the panel is open, as opposed to whether Qt considers it
         # visible. A dock tabbed behind another is not visible, and a search

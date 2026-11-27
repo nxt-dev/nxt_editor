@@ -162,6 +162,7 @@ class StageView(QtWidgets.QGraphicsView):
         # animation rather than on drawing the result.
         self._do_anim_pref = user_prefs.get(USER_PREF.ANIMATION, False)
         self.do_animations = self._do_anim_pref
+        theme.signals.changed.connect(self.take_look)
         self.once_sec_timer = QtCore.QTimer(self)
         self.once_sec_timer.timeout.connect(self.calculate_fps)
         self.frames = 0
@@ -477,6 +478,17 @@ class StageView(QtWidgets.QGraphicsView):
             self.redraw()
         if self._pending_draw:
             self._pending_timer.start()
+
+    def take_look(self):
+        """Draw the graph again in the look just put in place."""
+        for graphic in self._node_graphics.values():
+            graphic.take_fonts()
+            graphic.update_fonts()
+        if self.isVisible():
+            self.redraw()
+        elif self._drawn:
+            # Drawn again when it is shown.
+            self._stale = True
 
     def redraw(self):
         """Draw the whole graph, shown or not."""
