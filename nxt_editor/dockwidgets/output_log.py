@@ -322,7 +322,7 @@ class OutputLog(DockWidgetBase):
 
         # Install visual handler to output nxt logging to rich log
         self.visual_handler = VisualLogHandler(self)
-        self.visual_handler.addFilter(self.log_filter_button)
+        self.visual_handler.addFilter(self.log_filter_button.level_filter)
         nxt_logger = logging.getLogger('nxt')
         nxt_logger.addHandler(self.visual_handler)
 
@@ -446,7 +446,7 @@ class OutputLog(DockWidgetBase):
         curr_rt_layer = self.stage_model.current_rt_layer
         if not curr_rt_layer:
             return
-        if not self.log_filter_button.is_level_enabled(nxt_log.NODEOUT):
+        if not self.log_filter_button.level_filter.shows(nxt_log.NODEOUT):
             return
         during = curr_rt_layer.cache_layer.was_during_node_exec
         node_output = []
@@ -672,6 +672,30 @@ class OutputTextBrowser(QtWidgets.QTextBrowser):
         menu.exec_(event.globalPos())
 
 
+class LevelFilter(logging.Filter):
+    """The log levels the Output Log shows, as a logging filter.
+
+    Plain Python rather than part of the window: the nxt logger is
+    process wide and can ask it after the window and its menu are gone.
+    """
+
+    def __init__(self):
+        super(LevelFilter, self).__init__()
+        self.hidden = set()
+
+    def set_shown(self, lvl, shown):
+        if shown:
+            self.hidden.discard(lvl)
+        else:
+            self.hidden.add(lvl)
+
+    def shows(self, lvl):
+        return lvl not in self.hidden
+
+    def filter(self, record):
+        return self.shows(record.levelno)
+
+
 class LogFilterButton(QtWidgets.QPushButton):
     VISUAL_LOG_LEVELS = [
         logging.DEBUG,
@@ -691,36 +715,22 @@ class LogFilterButton(QtWidgets.QPushButton):
         super(LogFilterButton, self).__init__('Filter Log', *args, **kwargs)
         self.menu = QtWidgets.QMenu(self)
         self.lvl_actions = {}
-        # The levels as plain values: the logger asks this filter after
-        # the window, and the actions with it, are gone.
-        self.lvl_enabled = {}
+        # What the menu shows, for the log's handler to filter with.
+        self.level_filter = LevelFilter()
         for lvl in self.VISUAL_LOG_LEVELS:
             lvl_name = logging.getLevelName(lvl)
             new_action = self.menu.addAction(lvl_name)
             new_action.setCheckable(True)
             new_action.setChecked(True)
             self.lvl_actions[lvl] = new_action
-            self.lvl_enabled[lvl] = True
-            new_action.toggled.connect(partial(self.set_level_enabled, lvl))
+            new_action.toggled.connect(partial(self.level_filter.set_shown,
+                                               lvl))
         self.all_action = self.menu.addAction('All')
         self.all_action.setCheckable(True)
         self.all_action.setChecked(True)
         self.setMenu(self.menu)
         self.load_filters_from_pref()
         self.menu.triggered.connect(self.action_triggered)
-
-    def filter(self, record):
-        """"filter" for use in logging handlers.
-        Name is critical, as logging calls `inst.filter` on given instance.
-        """
-        return self.is_level_enabled(record.levelno)
-
-    def set_level_enabled(self, lvl, enabled):
-        self.lvl_enabled[lvl] = enabled
-
-    def is_level_enabled(self, lvl):
-        # If we don't know we don't care.
-        return self.lvl_enabled.get(lvl, True)
 
     def load_filters_from_pref(self):
         pref_filters = user_dir.user_prefs.get(self.PREF_KEY)

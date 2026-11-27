@@ -63,9 +63,12 @@ class SubmenuStyle(unittest.TestCase):
         button = LogFilterButton()
         button.lvl_actions[logging.DEBUG].setChecked(False)
         button.lvl_actions[logging.INFO].setChecked(True)
+        level_filter = button.level_filter
         QtCompat.delete(button)
-        self.assertFalse(button.is_level_enabled(logging.DEBUG))
-        self.assertTrue(button.is_level_enabled(logging.INFO))
+        debug = logging.LogRecord('nxt', logging.DEBUG, '', 0, '', None, None)
+        info = logging.LogRecord('nxt', logging.INFO, '', 0, '', None, None)
+        self.assertFalse(level_filter.filter(debug))
+        self.assertTrue(level_filter.filter(info))
 
 
 if __name__ == '__main__':

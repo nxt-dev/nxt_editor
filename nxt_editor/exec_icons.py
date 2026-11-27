@@ -1,12 +1,12 @@
-"""Icons for running part of a graph, drawn rather than shipped as images.
+"""Icons for running a graph, drawn rather than shipped as images.
 
-Each is the play triangle of Execute Graph, with what it runs beside it:
-one node for the selected nodes, a parent and its children for a
-hierarchy, and a node with an arrow down for running on from it. Grey, with
-the triangle going green under the mouse.
+Execute Graph's is a play triangle, green all the time in the tone of
+Stop's red, and brighter under the mouse as Stop is.
 
-Execute Graph's own play is green all the time, in the tone of Stop's
-red, and brighter under the mouse as Stop is.
+The buttons that run part of the graph have a smaller play with what they
+run beside it: one node for the selected nodes, a parent and its children
+for a hierarchy, and a node with an arrow down for running on from it.
+Grey, with the triangle going green under the mouse.
 
 Ignore Breakpoints' button is drawn here too, a hollow breakpoint with a
 line through it.
@@ -27,13 +27,20 @@ BLUE = '#39aae0'
 # to draw them, so they are sharp on a high DPI screen too.
 SIZE = QtCore.QSize(17, 16)
 SCALE = 4
+# The play triangle: the whole icon for Execute Graph, and the left half
+# for a button with what it runs beside it.
+PLAY = ((2.5, 0.5), (16.5, 8.0), (2.5, 15.5))
+SMALL_PLAY = ((0.5, 2.5), (7.5, 8.0), (0.5, 13.5))
 
 
-def _play(painter, color):
+def _play(painter, color, points=SMALL_PLAY):
     painter.setBrush(QtGui.QColor(color))
-    painter.drawPolygon(QtGui.QPolygonF([QtCore.QPointF(0.5, 2.5),
-                                         QtCore.QPointF(7.5, 8.0),
-                                         QtCore.QPointF(0.5, 13.5)]))
+    painter.drawPolygon(QtGui.QPolygonF([QtCore.QPointF(x, y)
+                                         for x, y in points]))
+
+
+def _nothing(painter):
+    """Nothing beside the play triangle."""
 
 
 def _node(painter, x, y, w=7.0, h=3.4):
@@ -69,34 +76,26 @@ def _from(painter):
                                          QtCore.QPointF(12.75, 14.5)]))
 
 
-def _pixmap(draw, play_color):
+def _pixmap(draw, play_color, play=SMALL_PLAY):
     pixmap = QtGui.QPixmap(SIZE * SCALE)
     pixmap.fill(QtCore.Qt.transparent)
     painter = QtGui.QPainter(pixmap)
     painter.setRenderHint(QtGui.QPainter.Antialiasing)
     painter.scale(SCALE, SCALE)
     painter.setPen(QtCore.Qt.NoPen)
-    _play(painter, play_color)
+    _play(painter, play_color, play)
     draw(painter)
     painter.end()
     return pixmap
 
 
-def _icon(draw):
+def _icon(draw, play=SMALL_PLAY, color=GREY, hover_color=GREEN):
     icon = QtGui.QIcon()
-    icon.addPixmap(_pixmap(draw, GREY), QtGui.QIcon.Normal, QtGui.QIcon.Off)
-    icon.addPixmap(_pixmap(draw, GREEN), QtGui.QIcon.Active, QtGui.QIcon.Off)
+    icon.addPixmap(_pixmap(draw, color, play), QtGui.QIcon.Normal,
+                   QtGui.QIcon.Off)
+    icon.addPixmap(_pixmap(draw, hover_color, play), QtGui.QIcon.Active,
+                   QtGui.QIcon.Off)
     return icon
-
-
-def _tinted(path, color):
-    """The image at path, filled with color where it is drawn."""
-    pixmap = QtGui.QPixmap(path)
-    painter = QtGui.QPainter(pixmap)
-    painter.setCompositionMode(QtGui.QPainter.CompositionMode_SourceIn)
-    painter.fillRect(pixmap.rect(), QtGui.QColor(color))
-    painter.end()
-    return pixmap
 
 
 def execute_graph():
@@ -104,13 +103,7 @@ def execute_graph():
 
     :rtype: QtGui.QIcon
     """
-    play = ':icons/icons/play.png'
-    icon = QtGui.QIcon()
-    icon.addPixmap(_tinted(play, PLAY_GREEN_HOVER), QtGui.QIcon.Active,
-                   QtGui.QIcon.Off)
-    icon.addPixmap(_tinted(play, PLAY_GREEN), QtGui.QIcon.Normal,
-                   QtGui.QIcon.Off)
-    return icon
+    return _icon(_nothing, PLAY, PLAY_GREEN, PLAY_GREEN_HOVER)
 
 
 def execute_selected():
