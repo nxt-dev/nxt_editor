@@ -1,7 +1,9 @@
 """Icons for running a graph, drawn rather than shipped as images.
 
-Execute Graph's is a play triangle, green all the time in the tone of
-Stop's red, and brighter under the mouse as Stop is.
+Execute Graph's is a play triangle, green all the time, and Stop's a red
+square; each is brighter under the mouse. They keep their color in every
+look and while they can not be used, only fainter, where Qt would draw a
+disabled icon grey.
 
 The buttons that run part of the graph have a smaller play with what they
 run beside it: one node for the selected nodes, a parent and its children
@@ -11,12 +13,17 @@ Grey, with the triangle going green under the mouse.
 Ignore Breakpoints' button is drawn here too, a hollow breakpoint with a
 line through it.
 """
+# Builtin
+from functools import partial
+
 # External
 from Qt import QtCore, QtGui
 
 GREY = '#a09e9e'
 GREEN = '#49cc54'
-# Stop's reds, #c62222 and #ea3434 under the mouse, turned to green.
+STOP_RED = '#c62222'
+STOP_RED_HOVER = '#ea3434'
+# Stop's reds, turned to green.
 PLAY_GREEN = '#22c730'
 PLAY_GREEN_HOVER = '#34eb43'
 NODE = '#c8c6c6'
@@ -27,6 +34,8 @@ BLUE = '#39aae0'
 # to draw them, so they are sharp on a high DPI screen too.
 SIZE = QtCore.QSize(17, 16)
 SCALE = 4
+# How strongly an icon that keeps its color is drawn while disabled.
+DISABLED_OPACITY = 0.4
 # The play triangle: the whole icon for Execute Graph, and the left half
 # for a button with what it runs beside it.
 PLAY = ((2.5, 0.5), (16.5, 8.0), (2.5, 15.5))
@@ -39,8 +48,9 @@ def _play(painter, color, points=SMALL_PLAY):
                                          for x, y in points]))
 
 
-def _nothing(painter):
-    """Nothing beside the play triangle."""
+def _stop(painter, color):
+    painter.setBrush(QtGui.QColor(color))
+    painter.drawRect(QtCore.QRectF(1.0, 0.0, 16.0, 16.0))
 
 
 def _node(painter, x, y, w=7.0, h=3.4):
@@ -76,25 +86,54 @@ def _from(painter):
                                          QtCore.QPointF(12.75, 14.5)]))
 
 
-def _pixmap(draw, play_color, play=SMALL_PLAY):
+def _play_beside(draw, painter, color):
+    """The small play in color, and draw's picture of what it runs."""
+    _play(painter, color)
+    draw(painter)
+
+
+def _ignore_breaks(painter, line_color):
+    # The red square of a breakpoint, hollow as the graph draws it when
+    # breakpoints are ignored, with a line through it.
+    painter.setPen(QtGui.QPen(QtGui.QColor(BREAK_RED), 2.0))
+    painter.setBrush(QtCore.Qt.NoBrush)
+    painter.drawRect(QtCore.QRectF(3.5, 3.0, 10.0, 10.0))
+    painter.setPen(QtGui.QPen(QtGui.QColor(line_color), 1.6))
+    painter.drawLine(QtCore.QPointF(1.5, 14.5), QtCore.QPointF(15.5, 1.5))
+
+
+def _pixmap(paint, color, opacity=1.0):
+    """An icon's picture: paint(painter, color) on SIZE, drawn SCALE times
+    over."""
     pixmap = QtGui.QPixmap(SIZE * SCALE)
     pixmap.fill(QtCore.Qt.transparent)
     painter = QtGui.QPainter(pixmap)
     painter.setRenderHint(QtGui.QPainter.Antialiasing)
     painter.scale(SCALE, SCALE)
+    painter.setOpacity(opacity)
     painter.setPen(QtCore.Qt.NoPen)
-    _play(painter, play_color, play)
-    draw(painter)
+    paint(painter, color)
     painter.end()
     return pixmap
 
 
-def _icon(draw, play=SMALL_PLAY, color=GREY, hover_color=GREEN):
+def _icon(paint, color, hover_color, keep_color=False,
+          states=(QtGui.QIcon.Off,)):
+    """An icon painted in color, and in hover_color under the mouse.
+
+    :param keep_color: disabled, draw it in color, fainter, rather than
+        leave Qt to draw it grey
+    :param states: the check states it is the same in
+    """
     icon = QtGui.QIcon()
-    icon.addPixmap(_pixmap(draw, color, play), QtGui.QIcon.Normal,
-                   QtGui.QIcon.Off)
-    icon.addPixmap(_pixmap(draw, hover_color, play), QtGui.QIcon.Active,
-                   QtGui.QIcon.Off)
+    modes = [(QtGui.QIcon.Normal, _pixmap(paint, color)),
+             (QtGui.QIcon.Active, _pixmap(paint, hover_color))]
+    if keep_color:
+        modes.append((QtGui.QIcon.Disabled,
+                      _pixmap(paint, color, DISABLED_OPACITY)))
+    for state in states:
+        for mode, pixmap in modes:
+            icon.addPixmap(pixmap, mode, state)
     return icon
 
 
@@ -103,7 +142,16 @@ def execute_graph():
 
     :rtype: QtGui.QIcon
     """
-    return _icon(_nothing, PLAY, PLAY_GREEN, PLAY_GREEN_HOVER)
+    return _icon(partial(_play, points=PLAY), PLAY_GREEN, PLAY_GREEN_HOVER,
+                 keep_color=True)
+
+
+def stop():
+    """A red square.
+
+    :rtype: QtGui.QIcon
+    """
+    return _icon(_stop, STOP_RED, STOP_RED_HOVER, keep_color=True)
 
 
 def execute_selected():
@@ -111,7 +159,7 @@ def execute_selected():
 
     :rtype: QtGui.QIcon
     """
-    return _icon(_selected)
+    return _icon(partial(_play_beside, _selected), GREY, GREEN)
 
 
 def execute_hierarchy():
@@ -119,7 +167,7 @@ def execute_hierarchy():
 
     :rtype: QtGui.QIcon
     """
-    return _icon(_hierarchy)
+    return _icon(partial(_play_beside, _hierarchy), GREY, GREEN)
 
 
 def execute_from():
@@ -127,24 +175,7 @@ def execute_from():
 
     :rtype: QtGui.QIcon
     """
-    return _icon(_from)
-
-
-def _ignore_breaks_pixmap(line_color):
-    pixmap = QtGui.QPixmap(SIZE * SCALE)
-    pixmap.fill(QtCore.Qt.transparent)
-    painter = QtGui.QPainter(pixmap)
-    painter.setRenderHint(QtGui.QPainter.Antialiasing)
-    painter.scale(SCALE, SCALE)
-    # The red square of a breakpoint, hollow as the graph draws it when
-    # breakpoints are ignored, with a line through it.
-    painter.setPen(QtGui.QPen(QtGui.QColor(BREAK_RED), 2.0))
-    painter.setBrush(QtCore.Qt.NoBrush)
-    painter.drawRect(QtCore.QRectF(3.5, 3.0, 10.0, 10.0))
-    painter.setPen(QtGui.QPen(QtGui.QColor(line_color), 1.6))
-    painter.drawLine(QtCore.QPointF(1.5, 14.5), QtCore.QPointF(15.5, 1.5))
-    painter.end()
-    return pixmap
+    return _icon(partial(_play_beside, _from), GREY, GREEN)
 
 
 def ignore_breakpoints():
@@ -153,8 +184,5 @@ def ignore_breakpoints():
 
     :rtype: QtGui.QIcon
     """
-    icon = QtGui.QIcon()
-    for state in (QtGui.QIcon.Off, QtGui.QIcon.On):
-        icon.addPixmap(_ignore_breaks_pixmap(GREY), QtGui.QIcon.Normal, state)
-        icon.addPixmap(_ignore_breaks_pixmap(BLUE), QtGui.QIcon.Active, state)
-    return icon
+    return _icon(_ignore_breaks, GREY, BLUE,
+                 states=(QtGui.QIcon.Off, QtGui.QIcon.On))

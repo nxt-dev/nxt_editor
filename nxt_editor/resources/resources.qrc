@@ -83,7 +83,6 @@
         <file>icons/paragraph_off_12.png</file>
         <file>icons/paragraph_off_hover_12.png</file>
         <file>icons/play.png</file>
-        <file>icons/play_hover.png</file>
         <file>icons/play_pressed.png</file>
         <file>icons/step_backward.png</file>
         <file>icons/step_backward_hover.png</file>
@@ -93,8 +92,6 @@
         <file>icons/step_forward_pressed.png</file>
         <file>icons/pause.png</file>
         <file>icons/pause_hover.png</file>
-        <file>icons/stop.png</file>
-        <file>icons/stop_hover.png</file>
         <file>icons/stop_pressed.png</file>
         <file>icons/clear_breakpoints.png</file>
         <file>icons/clear_breakpoints_hover.png</file>

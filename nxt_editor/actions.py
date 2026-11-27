@@ -2293,14 +2293,7 @@ class ExecuteActions(NxtActionContainer):
         self.stop_exec_action.setAutoRepeat(True)
         self.stop_exec_action.setEnabled(False)
         self.stop_exec_action.triggered.connect(stop)
-        stop_icon = QtGui.QIcon()
-        stop_pixmap_off = QtGui.QPixmap(':icons/icons/stop.png')
-        stop_pixmap_hov = QtGui.QPixmap(':icons/icons/stop_hover.png')
-        stop_icon.addPixmap(stop_pixmap_hov, QtGui.QIcon.Active,
-                            QtGui.QIcon.Off)
-        stop_icon.addPixmap(stop_pixmap_off, QtGui.QIcon.Normal,
-                            QtGui.QIcon.Off)
-        self.stop_exec_action.setIcon(stop_icon)
+        self.stop_exec_action.setIcon(exec_icons.stop())
 
         def pause():
             self.main_window.model.pause_build()

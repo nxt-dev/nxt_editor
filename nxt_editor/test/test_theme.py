@@ -177,21 +177,32 @@ class ExecuteIcons(unittest.TestCase):
                                  QtGui.QIcon.Active).toImage()
             self.assertNotEqual(normal, active)
 
-    def test_execute_graph_is_green_and_brighter_under_the_mouse(self):
+    def test_play_is_green_and_stop_red_even_when_disabled(self):
         from nxt_editor import exec_icons
-        icon = exec_icons.execute_graph()
-        self.assertFalse(icon.isNull())
         size = QtCore.QSize(17, 16)
-        colors = {}
-        for mode in (QtGui.QIcon.Normal, QtGui.QIcon.Active):
-            image = icon.pixmap(size, mode).toImage()
-            # Inside the triangle, whatever the screen's pixel ratio.
-            colors[mode] = image.pixelColor(image.width() // 4,
-                                            image.height() // 2)
-        self.assertEqual(colors[QtGui.QIcon.Normal].name(),
-                         exec_icons.PLAY_GREEN)
-        self.assertEqual(colors[QtGui.QIcon.Active].name(),
-                         exec_icons.PLAY_GREEN_HOVER)
+        cases = ((exec_icons.execute_graph(), exec_icons.PLAY_GREEN,
+                  exec_icons.PLAY_GREEN_HOVER),
+                 (exec_icons.stop(), exec_icons.STOP_RED,
+                  exec_icons.STOP_RED_HOVER))
+        for icon, color, hover in cases:
+            colors = {}
+            for mode in (QtGui.QIcon.Normal, QtGui.QIcon.Active,
+                         QtGui.QIcon.Disabled):
+                image = icon.pixmap(size, mode).toImage()
+                # Inside the shape, whatever the screen's pixel ratio.
+                colors[mode] = image.pixelColor(image.width() // 4,
+                                                image.height() // 2)
+            self.assertEqual(color, colors[QtGui.QIcon.Normal].name())
+            self.assertEqual(hover, colors[QtGui.QIcon.Active].name())
+            # Fainter while it can not be used, but not grey.
+            # (Within rounding, from drawing it see through.)
+            disabled = colors[QtGui.QIcon.Disabled]
+            want = QtGui.QColor(color)
+            for got, wanted in ((disabled.red(), want.red()),
+                                (disabled.green(), want.green()),
+                                (disabled.blue(), want.blue())):
+                self.assertLessEqual(abs(got - wanted), 3, color)
+            self.assertLess(disabled.alpha(), 255)
 
 
 class RenameBox(unittest.TestCase):

@@ -10,7 +10,7 @@ from nxt_editor.dockwidgets.dock_widget_base import DockWidgetBase
 from nxt import nxt_path
 from nxt_editor.dockwidgets.layer_manager import LetterCheckboxDelegeate
 import nxt_editor
-from nxt_editor import colors, theme, user_dir
+from nxt_editor import colors, exec_icons, theme, user_dir
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
 
@@ -99,13 +99,8 @@ class BuildView(DockWidgetBase):
         self.pause_icon.addPixmap(pause_pixmap_hov, QtGui.QIcon.Active,
                              QtGui.QIcon.Off)
 
-        self.play_icon = QtGui.QIcon()
-        play_pixmap_on = QtGui.QPixmap(':icons/icons/play.png')
-        play_pixmap_hov = QtGui.QPixmap(':icons/icons/play_hover.png')
-        self.play_icon.addPixmap(play_pixmap_on, QtGui.QIcon.Normal,
-                             QtGui.QIcon.On)
-        self.play_icon.addPixmap(play_pixmap_hov, QtGui.QIcon.Active,
-                             QtGui.QIcon.Off)
+        # Green, as Execute Graph's is, and Stop beside it red.
+        self.play_icon = exec_icons.execute_graph()
         self.pause_resume_button = QtWidgets.QPushButton(self.play_icon, '')
         self.pause_resume_button.pressed.connect(self.pause_resume_pressed)
         # Find the selected node in the build
