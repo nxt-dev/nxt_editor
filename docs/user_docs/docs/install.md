@@ -4,8 +4,8 @@ nxt comes in two packages:
 
 | Package | What it is | Python |
 | :------ | :--------- | :----- |
-| [nxt-core](https://pypi.org/project/nxt-core/) | The graph engine. Loads, composites and executes graphs, with no UI. | 3.7 to 3.14 |
-| [nxt-editor](https://pypi.org/project/nxt-editor/) | The visual editor. Installs nxt-core with it. | 3.9 to 3.14, with PySide6 6.x below 6.12 |
+| [nxt-core](https://pypi.org/project/nxt-core/) | The graph engine. Loads, composites and executes graphs, with no UI. | 3.10 to 3.13 |
+| [nxt-editor](https://pypi.org/project/nxt-editor/) | The visual editor. Installs nxt-core with it. | 3.11 to 3.13, with PySide6 6.x below 6.12 |
 
 The editor uses [Qt.py](https://github.com/mottosso/Qt.py) on top of
 PySide6, both of which pip installs for you. The same release runs on

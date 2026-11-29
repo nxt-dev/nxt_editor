@@ -1,10 +1,10 @@
 # What's New
 
 This page summarises what is new in recent releases of **nxt_editor**, and
-in **nxt_core 0.22**.
+in **nxt_core 0.23**.
 Each item links to the part of the docs that explains it in full.
 
-## Unreleased
+## nxt_editor 4.14.0
 
 **New**
 - **A faster comp engine.** Graphs are composited by a compiled module, two
