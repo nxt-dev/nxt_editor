@@ -30,7 +30,7 @@ setuptools.setup(
     packages=setuptools.find_packages(),
     # Unreal 5.5 to 5.8 and Maya 2025/2026 are 3.11, Maya 2027 is 3.13.
     python_requires='>=3.11, <3.14',
-    install_requires=['nxt-core<1.0,>=0.21',
+    install_requires=['nxt-core<1.0,>=0.22',
                       'qt.py<3',
                       # The newest PySide6 the editor has been tested on,
                       # the same as integration/optional_deps.py installs.

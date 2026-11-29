@@ -28,8 +28,9 @@ Each item links to the part of the docs that explains it in full.
 - **Three looks to choose from**, in **Edit > Preferences... > Panels > Look**:
   Modern, Classic (how the editor looked before) and Host application,
   which looks like Maya, Blender or Unreal when the editor runs in them,
-  and a **Stylesheet** of your own to lay over it. **Reopen Now** shows a new look
-  straight away, with the same graphs and no restart of the host. See
+  and a **Stylesheet** of your own to lay over it. A look or stylesheet
+  shows the moment you choose it, in the editor that is open, with its
+  graphs, selection and undo history as they were. See
   [The editor's look](reference.md#the-editors-look).
 - **The graph has no edge.** Pan, frame and go to nodes as far out as you
   like; the canvas grows as you go.
@@ -55,6 +56,20 @@ Each item links to the part of the docs that explains it in full.
 - The editor's title shows the name of the Maya scene or `.blend` file its
   host has open, `nxt maya [rig_v012.ma]`, so the editors of two sessions
   of the same host can be told apart in the taskbar.
+- **Every preference shows the moment you change it**, and is saved
+  then. **Simple Drawing Below** and **Layer Indent** no longer wait for a
+  restart, **Frame Rate** shows and hides in graphs already open, and
+  **Animate Nodes** and the line style default reach every open graph.
+- **Execute Graph**'s play button is green all the time, as Stop is red,
+  in the toolbar and in the Build View and in every look. They stay green
+  and red, only fainter, when there is nothing for them to do. Play was
+  grey until the mouse was over it, and Stop went grey when nothing ran.
+- **The Host application look reads well in Maya.** Panels such as the
+  Code Editor, Property Editor and Output Log are a step darker than
+  Maya's window instead of its light button grey, and text is light
+  enough to stand out from what it sits on.
+- **Tabs light up under the mouse** in the Host application look and in
+  Workflow Tools, without moving or changing size.
 
 **Faster**
 - **Big graphs show in seconds.** A graph of 5,000 nodes took about a
@@ -93,6 +108,9 @@ Each item links to the part of the docs that explains it in full.
 - **Open Recent**, **Reference Builtin Graph** and the output log's
   **Filter Log** menu look like the editor's other menus inside a host.
   They were drawn as the host's own menus.
+- In the Host application look in Maya, the Outliner's rows sit on one
+  even dark background. The space with the expand arrows was a lighter
+  grey than the rest.
 
 ## nxt_editor 4.13.0
 
