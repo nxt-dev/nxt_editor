@@ -293,7 +293,9 @@ class NodeTree(QtWidgets.QTreeWidget):
     def drawRow(self, painter, option, index):
         """The row, then the space beside it with only its arrow, drawn last.
         Rows outline themselves when selected, and Qt filled the space
-        beside a selected row with the selection's grey, over its arrow."""
+        beside a selected row with the selection's grey, over its arrow.
+        The space is the tree's own background, whoever draws the tree,
+        so the rows sit on one even ground."""
         super(NodeTree, self).drawRow(painter, option, index)
         left = self.visualRect(index).left()
         rect = QtCore.QRect(option.rect.left(), option.rect.top(),
@@ -301,7 +303,9 @@ class NodeTree(QtWidgets.QTreeWidget):
         if rect.width() <= 0:
             return
         painter.save()
-        painter.fillRect(rect, theme.color(theme.BASE))
+        viewport = self.viewport()
+        painter.fillRect(rect, viewport.palette().color(
+            viewport.backgroundRole()))
         item = self.itemFromIndex(index)
         if item is not None and item.childCount():
             name = 'branch_open' if item.isExpanded() else 'branch_closed'
