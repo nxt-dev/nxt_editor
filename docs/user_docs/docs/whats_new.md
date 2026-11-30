@@ -115,6 +115,8 @@ Each item links to the part of the docs that explains it in full.
 - In the Host application look in Maya, the Outliner's rows sit on one
   even dark background. The space with the expand arrows was a lighter
   grey than the rest.
+- **A menu torn off is a small window again**, with a title bar to drag it
+  by and a close button, standalone on Windows. It had neither.
 
 ## nxt_editor 4.13.0
 

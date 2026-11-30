@@ -384,6 +384,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.menu_bar = MenuBar(self)
         self.setMenuBar(self.menu_bar)
         self.menuBar().setNativeMenuBar(False)
+        self._torn_off_framer = TornOffMenuFramer(self, self.menu_bar)
         self.display_actions.resolve_action.setChecked(True)
         # Rpc startup
         self.rpc_log_tail = None
@@ -1842,6 +1843,50 @@ class DisplayToolBar(ToolBar):
         self.addAction(self.view_actions.disp_local_attrs_action)
         self.addAction(self.view_actions.disp_inst_attrs_action)
         self.addAction(self.view_actions.disp_all_attrs_action)
+
+
+def frame_torn_off_menu(menu):
+    """Give a torn off menu the frame of a small tool window back, title bar
+    and close button, where a style took it away, keeping it where it is.
+    """
+    try:
+        if not menu.windowFlags() & QtCore.Qt.FramelessWindowHint:
+            return
+        visible = menu.isVisible()
+        at = menu.pos()
+        menu.setAttribute(QtCore.Qt.WA_TranslucentBackground, False)
+        menu.setWindowFlag(QtCore.Qt.FramelessWindowHint, False)
+        if visible:
+            menu.move(at)
+            menu.show()
+    except RuntimeError:
+        pass  # closed, and so deleted, before this ran
+
+
+class TornOffMenuFramer(QtCore.QObject):
+    """Watches the widgets a torn off menu can be made a child of, and
+    gives each menu torn off its frame back, see frame_torn_off_menu.
+
+    Qt's Windows 11 style makes every menu frameless for its rounded
+    corners, the torn off one too, which left it with no title bar to drag
+    it by or close it with. Qt makes a menu torn off by a click a child of
+    the window, and one torn off in code a child of the menu bar.
+    """
+
+    def __init__(self, *watched):
+        super(TornOffMenuFramer, self).__init__(watched[0])
+        for widget in watched:
+            widget.installEventFilter(self)
+
+    def eventFilter(self, watched, event):
+        if event.type() == QtCore.QEvent.ChildPolished:
+            child = event.child()
+            if (child.isWidgetType() and
+                    child.metaObject().className() == 'QTornOffMenu'):
+                # Not while Qt is still showing it.
+                QtCore.QTimer.singleShot(
+                    0, partial(frame_torn_off_menu, child))
+        return False
 
 
 class MenuBar(QtWidgets.QMenuBar):
