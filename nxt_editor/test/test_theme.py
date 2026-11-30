@@ -7,6 +7,7 @@ macOS than on Windows, and in a host that scales its interface.
 """
 # Builtin
 import sys
+import time
 import unittest
 
 # External
@@ -236,6 +237,15 @@ class OldColors(unittest.TestCase):
                               'selection-color: #F0F0F0; }')
         self.assertIn(theme.ACCENT_STRONG, sheet)
         self.assertIn(theme.TEXT, sheet)
+
+    def test_a_long_sheet_takes_no_time(self):
+        # Each color looks back to its own declaration only. Looking back
+        # over the whole sheet took over a second for the editor's.
+        rule = 'QFrame { background-color: #3E3E3E; color: #F0F0F0; }\n'
+        start = time.time()
+        sheet = theme.restyle(rule * 2000)
+        self.assertLess(time.time() - start, 0.5)
+        self.assertEqual(theme.restyle(rule) * 2000, sheet)
 
     def test_other_colors_are_left_alone(self):
         sheet = 'a { color: #B14A4A; background: #12345678; }'

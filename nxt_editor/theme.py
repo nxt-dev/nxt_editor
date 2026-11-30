@@ -425,7 +425,12 @@ def restyle(sheet):
         return sheet
 
     def swap(match):
-        token = legacy_token(match.group(0), sheet[:match.start()])
+        # Only the declaration the color is in says what it colors: the
+        # text since the last ;, { or }. The whole sheet before it made
+        # this take seconds.
+        start = match.start()
+        begin = max(sheet.rfind(mark, 0, start) for mark in ';{}') + 1
+        token = legacy_token(match.group(0), sheet[begin:start])
         return globals()[token] if token else match.group(0)
     return _HEX.sub(swap, sheet)
 

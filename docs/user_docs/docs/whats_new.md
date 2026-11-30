@@ -90,6 +90,10 @@ Each item links to the part of the docs that explains it in full.
   changed: about 6 seconds an edit at 5,000 nodes, from about 20.
 - **A long chain of roots works out its run order at once**, instead of
   taking seconds, and a build redraws only the node it runs.
+- **The editor opens and changes look seconds sooner.** Putting its
+  stylesheet together took over a second each time, and it is done several
+  times as a window opens; now it takes a few milliseconds. A new window
+  that took about 8 seconds opens in about 3.
 
 **Fixed**
 - The code editor's completion list opens under the line, with its names
