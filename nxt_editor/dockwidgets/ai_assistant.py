@@ -72,7 +72,6 @@ STYLE_TEMPLATE = '''
     color: #7a8494; }
 #aiPanel QPushButton#aiSend[stop="true"] { background: #b0473f; }
 #aiPanel QPushButton#aiSend[stop="true"]:hover { background: #c45850; }
-#aiPanel QSplitter::handle { background: transparent; }
 #aiPanel QFrame#aiAsk { background: #2e2716; border: 1px solid #8a6d32;
     border-radius: 8px; }
 #aiPanel QFrame#aiAsk QLabel { background: transparent; border: none; }

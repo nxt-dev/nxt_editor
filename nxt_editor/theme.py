@@ -455,11 +455,53 @@ def fill(sheet):
                   lambda m: str(values.get(m.group(1), m.group(0))), sheet)
 
 
+# A splitter's grip: three dots in the middle of its handle, upright for a
+# handle between side by side panels, lying down for stacked ones. As
+# narrow as the handle, (shape, width, height): Qt fits an image to the
+# handle, and a square one would shrink to specks.
+_GRIPS = {
+    'GRIP_V_IMAGE': ('<circle cx="4" cy="6" r="0.6"/>'
+                     '<circle cx="4" cy="12" r="0.6"/>'
+                     '<circle cx="4" cy="18" r="0.6"/>', 8, 24),
+    'GRIP_H_IMAGE': ('<circle cx="6" cy="4" r="0.6"/>'
+                     '<circle cx="12" cy="4" r="0.6"/>'
+                     '<circle cx="18" cy="4" r="0.6"/>', 24, 8),
+}
+
+
+def grip_image(name):
+    """The path of a grip from _GRIPS in TEXT_FAINT, for a stylesheet's
+    url(). A stylesheet takes an image only as a file, so each is written
+    once per color and shape to a folder of its own in the temp folder.
+
+    :rtype: str, with forward slashes, or '' when it cannot be written
+    """
+    import tempfile
+    import zlib
+    shape, width, height = _GRIPS[name]
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" '
+           'width="{w}" height="{h}" fill="none" stroke="{c}" '
+           'stroke-width="2.5" stroke-linecap="round">{s}</svg>').format(
+        w=width, h=height, c=TEXT_FAINT, s=shape)
+    folder = os.path.join(tempfile.gettempdir(), 'nxt_editor', 'qss')
+    path = os.path.join(folder, '{}_{:08x}.svg'.format(
+        name.lower(), zlib.crc32(svg.encode('utf-8'))))
+    if not os.path.isfile(path):
+        try:
+            if not os.path.isdir(folder):
+                os.makedirs(folder)
+            with open(path, 'w') as handle:
+                handle.write(svg)
+        except (IOError, OSError):
+            return ''
+    return path.replace(os.sep, '/')
+
+
 def _sheet_names():
-    """Names for whole stylesheets, made only for a sheet that uses them:
-    EDITOR_SHEET, the editor's own, and MODERN_SHAPES, the modern sheet
-    for a workflow's buttons and boxes where a host draws the rest of the
-    editor, and nothing under any other look.
+    """Names made only for a sheet that uses them: EDITOR_SHEET, the
+    editor's own, MODERN_SHAPES, the modern sheet for a workflow's buttons
+    and boxes where a host draws the rest of the editor, and nothing under
+    any other look, and the splitter grips in _GRIPS.
 
     :rtype: dict of name: function of no arguments making the sheet
     """
@@ -469,8 +511,11 @@ def _sheet_names():
         if LOOK == LOOK_HOST and HOST_DRAWS:
             return nxt_editor.modern_shapes()
         return ''
-    return {'EDITOR_SHEET': nxt_editor.stylesheet,
-            'MODERN_SHAPES': modern_shapes}
+    names = {'EDITOR_SHEET': nxt_editor.stylesheet,
+             'MODERN_SHAPES': modern_shapes}
+    for grip in _GRIPS:
+        names[grip] = lambda grip=grip: grip_image(grip)
+    return names
 
 
 # The template a widget's stylesheet was filled from, kept on the widget.

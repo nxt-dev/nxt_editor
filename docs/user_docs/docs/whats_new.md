@@ -70,6 +70,10 @@ Each item links to the part of the docs that explains it in full.
   enough to stand out from what it sits on.
 - **Tabs light up under the mouse** in the Host application look and in
   Workflow Tools, without moving or changing size.
+- **Splitters show a grip instead of a line**, between docked panels and
+  inside them, in the Modern and Host application looks: three faint dots
+  in the middle of a wider handle that is easier to grab, which fills
+  softly under the mouse.
 
 **Faster**
 - **Big graphs show in seconds.** A graph of 5,000 nodes took about a
