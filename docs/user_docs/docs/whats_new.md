@@ -117,6 +117,8 @@ Each item links to the part of the docs that explains it in full.
   grey than the rest.
 - **A menu torn off is a small window again**, with a title bar to drag it
   by and a close button, standalone on Windows. It had neither.
+- **Ctrl and the mouse wheel size the Output Log's text**, as they do the
+  Code Editor's. They did nothing in the log.
 
 ## nxt_editor 4.13.0
 

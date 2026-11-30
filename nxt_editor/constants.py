@@ -2,7 +2,7 @@
 import os
 import json
 # External
-from Qt import QtGui, QtWidgets
+from Qt import QtCore, QtGui, QtWidgets
 # Internal
 from nxt.constants import USER_DIR
 
@@ -77,6 +77,50 @@ def points_to_px(points):
     """Pixels for a size in points, at the 96 dots per inch most screens
     are laid out at."""
     return max(1, int(round(points * 96.0 / 72.0)))
+
+
+class ZoomedFont(object):
+    """Ctrl and the mouse wheel make a text view's font bigger or smaller.
+
+    Mixed in ahead of the Qt class. Qt zooms a read only text view itself,
+    but only a font sized in points, and the editor's fonts are sized in
+    pixels (see FONTS), so the view sizes its own.
+    """
+    ZOOM_STEP = 0.5
+
+    def zoom_font(self, size=None):
+        """Start the view's monospace font at a size in points."""
+        self.font_size = size or FONTS.DEFAULT_SIZE
+        self.setFont(FONTS.monospace_font(self.font_size))
+
+    def set_font_size(self, delta=0.0, default=False):
+        if default:
+            self.font_size = FONTS.DEFAULT_SIZE
+        else:
+            self.font_size = max(1, self.font_size + delta)
+        font = self.font()
+        font.setPixelSize(points_to_px(self.font_size))
+        self.setFont(font)
+
+    def increase_font_size(self):
+        self.set_font_size(delta=self.ZOOM_STEP)
+
+    def decrease_font_size(self):
+        self.set_font_size(delta=-self.ZOOM_STEP)
+
+    def reset_font_size(self):
+        self.set_font_size(default=True)
+
+    def wheelEvent(self, event):
+        if event.modifiers() == QtCore.Qt.ControlModifier:
+            turned = event.angleDelta().y()
+            if turned > 0:
+                self.increase_font_size()
+            elif turned < 0:
+                self.decrease_font_size()
+            event.accept()
+            return
+        super(ZoomedFont, self).wheelEvent(event)
 
 
 FONTS = _FontManager()

@@ -29,7 +29,7 @@ from nxt_editor.dockwidgets import syntax
 from nxt_editor.dockwidgets import code_completion
 from nxt_editor.dockwidgets.code_overlays import (FindOverlay,
                                                   GotoLineOverlay)
-from nxt_editor.constants import FONTS, points_to_px
+from nxt_editor.constants import FONTS, ZoomedFont
 import nxt_editor
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
@@ -567,7 +567,7 @@ class JediAnswer(QtCore.QObject):
     answered = QtCore.Signal(object)
 
 
-class NxtCodeEditor(QtWidgets.QPlainTextEdit):
+class NxtCodeEditor(ZoomedFont, QtWidgets.QPlainTextEdit):
 
     """NxtCodeEditor inherited from QPlainTextEdit providing:
 
@@ -700,8 +700,7 @@ class NxtCodeEditor(QtWidgets.QPlainTextEdit):
         self.setFocusPolicy(QtCore.Qt.ClickFocus)
 
         # font settings
-        self.font_size = FONTS.DEFAULT_SIZE
-        self.setFont(FONTS.monospace_font(self.font_size))
+        self.zoom_font()
         self.setLineWrapMode(QtWidgets.QPlainTextEdit.NoWrap)
 
         # display settings
@@ -2193,15 +2192,6 @@ class NxtCodeEditor(QtWidgets.QPlainTextEdit):
         self.setTextCursor(cursor)
         return True
 
-    def set_font_size(self, delta=0.0, default=False):
-        if default:
-            self.font_size = 10
-        else:
-            self.font_size += delta
-        font = self.font()
-        font.setPixelSize(points_to_px(self.font_size))
-        self.setFont(font)
-
     def update_previous_scroll_positions(self):
         self.prev_v_scroll_value = self.verticalScrollBar().value()
         self.prev_h_scroll_value = self.horizontalScrollBar().value()
@@ -2245,16 +2235,6 @@ class NxtCodeEditor(QtWidgets.QPlainTextEdit):
             if self.standard_menu.isVisible():
                 return QtWidgets.QPlainTextEdit.focusOutEvent(self, event)
         return QtWidgets.QPlainTextEdit.focusOutEvent(self, event)
-
-    def wheelEvent(self, event):
-        delta = event.angleDelta().y() / 8
-        if event.modifiers() == QtCore.Qt.ControlModifier:
-            if delta > 0:
-                self.set_font_size(delta=0.5)
-            elif delta < 0:
-                self.set_font_size(delta=-0.5)
-        else:
-            QtWidgets.QPlainTextEdit.wheelEvent(self, event)
 
     def contextMenuEvent(self, event):
         # Place the cursor under the mouse if nothing is selected
@@ -2531,15 +2511,6 @@ class NxtCodeEditor(QtWidgets.QPlainTextEdit):
             cursor.setPosition(start - diff)
             cursor.setPosition(end - diff, QtGui.QTextCursor.KeepAnchor)
             self.setTextCursor(cursor)
-
-    def increase_font_size(self):
-        self.set_font_size(delta=0.5)
-
-    def decrease_font_size(self):
-        self.set_font_size(delta=-0.5)
-
-    def reset_font_size(self):
-        self.set_font_size(default=True)
 
     def comment_code(self):
         # Fixme: DRY this whole function up

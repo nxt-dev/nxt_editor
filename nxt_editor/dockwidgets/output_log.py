@@ -15,7 +15,7 @@ from Qt import QtWidgets, QtGui, QtCore
 # Internal
 import nxt_editor
 from nxt_editor import theme, user_dir
-from nxt_editor.constants import FONTS
+from nxt_editor.constants import FONTS, ZoomedFont
 from nxt_editor.dockwidgets.dock_widget_base import DockWidgetBase
 from nxt import nxt_log
 from nxt_editor import LoggingSignaler, colors
@@ -640,14 +640,14 @@ class StickToBottom(QtCore.QObject):
             self.set_value(self.bar.maximum() if stuck else value)
 
 
-class OutputTextEdit(QtWidgets.QTextEdit):
+class OutputTextEdit(ZoomedFont, QtWidgets.QTextEdit):
     def __init__(self, parent):
         super(OutputTextEdit, self).__init__(parent=parent)
         self._parent = parent
         self.stick_to_bottom = StickToBottom(self)
         theme.style(self, '{EDITOR_SHEET}')
         self.setReadOnly(True)
-        self.setFont(FONTS.monospace_font(10))
+        self.zoom_font()
 
     def contextMenuEvent(self, event):
         menu = self.createStandardContextMenu()
@@ -655,7 +655,7 @@ class OutputTextEdit(QtWidgets.QTextEdit):
         menu.exec_(event.globalPos())
 
 
-class OutputTextBrowser(QtWidgets.QTextBrowser):
+class OutputTextBrowser(ZoomedFont, QtWidgets.QTextBrowser):
     def __init__(self, parent):
         super(OutputTextBrowser, self).__init__(parent=parent)
         self._parent = parent
@@ -663,7 +663,7 @@ class OutputTextBrowser(QtWidgets.QTextBrowser):
         self.anchorClicked.connect(self.parent().link_clicked)
         theme.style(self, '{EDITOR_SHEET}')
         self.setOpenLinks(False)
-        self.setFont(FONTS.monospace_font(10))
+        self.zoom_font()
 
     def contextMenuEvent(self, event):
         menu = self.createStandardContextMenu()
