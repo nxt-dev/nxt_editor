@@ -33,7 +33,7 @@ class LayerManager(DockWidgetBase):
         self.setWidget(self.main)
 
         self.layout = QtWidgets.QVBoxLayout()
-        self.layout.setContentsMargins(4, 4, 4, 4)
+        self.layout.setContentsMargins(*[self.MARGIN] * 4)
         self.layout.setSpacing(0)
         self.main.setLayout(self.layout)
 

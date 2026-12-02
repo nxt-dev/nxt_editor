@@ -18,6 +18,10 @@ class DockWidgetBase(QDockWidget):
     """All of nxt's dock widgets have a lot in common, this thin class
     mutates QDockWidget to nxt preferences"""
 
+    #: How far a panel's content sits from its dock's edges, the same for
+    #: every panel so panels docked side by side line up.
+    MARGIN = 4
+
     def __init__(self, title, parent=None, graph_model=None,
                  minimum_width=None, minimum_height=None):
         # We have to prefix the object name with Nxt so we don't blow up our

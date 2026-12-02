@@ -60,9 +60,11 @@ PREFERENCES = (
     preference(PREF.FRAME_ON_OPEN, 'Graph', 'Frame All on Open', BOOL, True,
                'Frame all of a graph when it is first shown, rather than '
                'showing the origin.'),
+    # Its name is also its action's, which saved hotkeys are kept under.
     preference(PREF.ANIMATION, 'Graph', 'Animate Nodes', BOOL, False,
-               'Nodes glide to where they go when they are moved for you, '
-               'say by a layout.'),
+               'A node\'s children slide and fade in as it opens, and out '
+               'as it closes. Each child is animated on its own, so a '
+               'parent with a lot of them takes noticeably longer.'),
     preference(PREF.NODE_TOOLTIPS, 'Graph', 'Node Tooltips', BOOL, True,
                'Show a node\'s details when the mouse rests on it.',
                action='view_actions.tooltip_action'),
@@ -267,6 +269,8 @@ class SettingRow(QtWidgets.QFrame):
     :param tag: a word shown beside the name, such as Global
     """
     RESET_TEXT = 'Reset'
+    RESET_ICON = ':icons/icons/reset.png'
+    RESET_HOVER_ICON = ':icons/icons/reset_hover.png'
 
     def __init__(self, title, about, search_text, editor, tag='',
                  tip='', wide_editor=True, parent=None):
@@ -325,7 +329,13 @@ class SettingRow(QtWidgets.QFrame):
         self.extra.setSpacing(4)
         layout.addLayout(self.extra)
         self.reset_button = QtWidgets.QToolButton(self)
-        self.reset_button.setText(self.RESET_TEXT)
+        # The Build View's reset icon, the word for screen readers.
+        icon = QtGui.QIcon(self.RESET_ICON)
+        icon.addPixmap(QtGui.QPixmap(self.RESET_HOVER_ICON),
+                       QtGui.QIcon.Active)
+        self.reset_button.setIcon(icon)
+        self.reset_button.setAutoRaise(True)
+        self.reset_button.setAccessibleName(self.RESET_TEXT)
         # Keeps its room when hidden, so values do not move as it shows.
         policy = self.reset_button.sizePolicy()
         policy.setRetainSizeWhenHidden(True)

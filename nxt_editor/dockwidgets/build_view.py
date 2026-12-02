@@ -45,6 +45,7 @@ class BuildView(DockWidgetBase):
         self.addAction(self.execute_actions.pause_resume_exec_action)
         self.main_widget = QtWidgets.QWidget()
         self.main_layout = QtWidgets.QVBoxLayout()
+        self.main_layout.setContentsMargins(*[self.MARGIN] * 4)
         self.main_widget.setLayout(self.main_layout)
         self.setWidget(self.main_widget)
 

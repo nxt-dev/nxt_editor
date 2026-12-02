@@ -125,6 +125,12 @@ class Editing(unittest.TestCase):
         self.assertEqual(1.0, self.dialog.editors[key].value())
         self.assertTrue(row.reset_button.isHidden())
 
+    def test_reset_is_an_icon(self):
+        button = self.dialog.rows[user_dir.USER_PREF.ZOOM_MULT].reset_button
+        self.assertFalse(button.icon().isNull())
+        self.assertEqual('', button.text())
+        self.assertEqual('Reset', button.accessibleName())
+
     def shown_blocks(self):
         return [name for name, block in self.dialog.blocks.items()
                 if not block.isHidden()]

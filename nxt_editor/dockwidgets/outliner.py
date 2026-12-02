@@ -514,7 +514,7 @@ class Outliner(DockWidgetBase):
                                        minimum_width=150)
         main = QtWidgets.QWidget()
         layout = QtWidgets.QVBoxLayout(main)
-        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setContentsMargins(*[self.MARGIN] * 4)
         layout.setSpacing(4)
         self.search = QtWidgets.QLineEdit()
         self.search.setPlaceholderText('Search nodes: arm*ctrl, leg')
