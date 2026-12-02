@@ -1677,19 +1677,9 @@ class ToolBar(QtWidgets.QToolBar):
             self.size = self.default_size
         else:
             self.size = self.size + delta
-        for action in self.actions():
-            icon = action.icon()
-            if icon.isNull():
-                continue
-            pixmap = icon.pixmap(self.size)
-            new_pixmap = pixmap.scaled(
-                QtCore.QSize(self.size, self.size),
-                QtCore.Qt.IgnoreAspectRatio,
-                QtCore.Qt.SmoothTransformation,
-            )
-
-            action.setIcon(QtGui.QIcon(new_pixmap))
-
+        # Qt asks each action's own icon for this size. Its icon is left
+        # as it is: a copy at one size was resampled again at the next,
+        # blurrier each time, and lost how the icon is drawn disabled.
         self.setIconSize(QtCore.QSize(self.size, self.size))
         self.update()
 
