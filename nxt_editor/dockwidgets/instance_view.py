@@ -24,7 +24,8 @@ from Qt import QtCore, QtGui, QtWidgets
 # Internal
 import nxt_editor
 from nxt import nxt_node, nxt_path
-from nxt_editor import colors, connection_graphics_item, theme, user_dir
+from nxt_editor import (colors, connection_graphics_item, theme, user_dir,
+                        vector_icons)
 from nxt_editor.dockwidgets.dock_widget_base import DockWidgetBase
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
@@ -105,22 +106,17 @@ def layer_colors(model, path):
     return found
 
 
-def icon_button(icon, tooltip, checked_icon=None):
-    """A button that is only an icon, its tooltip saying what it does. A
-    toggle has a second icon for when it is on."""
+def icon_button(icon, tooltip, checkable=False):
+    """A button that is only an icon, its tooltip saying what it does.
+
+    :param icon: QtGui.QIcon, drawn as it is while checked in its On state
+    """
     button = QtWidgets.QToolButton()
     button.setAutoRaise(True)
     button.setIconSize(QtCore.QSize(18, 18))
     button.setToolTip(tooltip)
-    qicon = QtGui.QIcon()
-    qicon.addPixmap(QtGui.QPixmap(':icons/icons/{}.png'.format(icon)),
-                    QtGui.QIcon.Normal, QtGui.QIcon.Off)
-    if checked_icon:
-        button.setCheckable(True)
-        qicon.addPixmap(
-            QtGui.QPixmap(':icons/icons/{}.png'.format(checked_icon)),
-            QtGui.QIcon.Normal, QtGui.QIcon.On)
-    button.setIcon(qicon)
+    button.setCheckable(checkable)
+    button.setIcon(icon)
     return button
 
 
@@ -425,21 +421,23 @@ class InstanceView(DockWidgetBase):
         bar = QtWidgets.QHBoxLayout()
         bar.setSpacing(2)
         self.show_button = icon_button(
-            'instance_node', 'Show Selected: show the instance connections '
+            vector_icons.svg('instance_node'), 'Show Selected: show the instance connections '
             'of the selected node.')
         self.show_button.clicked.connect(self.show_selected)
         bar.addWidget(self.show_button)
         self.follow_button = icon_button(
-            'locate_off', 'Follow Selection: show the instance connections '
-            'of whichever node is selected, as it is selected.',
-            checked_icon='locate_on')
+            vector_icons.svg('locate', on_name='locate_on'),
+            'Follow Selection: show the instance connections of whichever '
+            'node is selected, as it is selected.', checkable=True)
         self.follow_button.setChecked(bool(user_dir.user_prefs.get(
             user_dir.USER_PREF.INSTANCE_VIEW_FOLLOW, True)))
         self.follow_button.toggled.connect(self.on_follow_toggled)
         bar.addWidget(self.follow_button)
         self.sync_button = icon_button(
-            'link', 'Sync Selection: select and frame the nodes picked here '
-            'in the graph and the Outliner too.', checked_icon='link_pressed')
+            vector_icons.svg('link', normal=vector_icons.DARK,
+                             on=vector_icons.GOLD),
+            'Sync Selection: select and frame the nodes picked here in the '
+            'graph and the Outliner too.', checkable=True)
         self.sync_button.setChecked(bool(user_dir.user_prefs.get(
             user_dir.USER_PREF.INSTANCE_VIEW_SYNC, False)))
         self.sync_button.toggled.connect(self.on_sync_toggled)

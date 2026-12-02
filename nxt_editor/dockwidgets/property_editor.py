@@ -21,6 +21,7 @@ from nxt_editor.constants import FONTS
 from nxt_editor.dockwidgets.dock_widget_base import DockWidgetBase
 from nxt_editor.dockwidgets import code_completion
 from nxt_editor.pixmap_button import PixmapButton
+from nxt_editor import vector_icons
 from nxt_editor.label_edit import LabelEdit
 from nxt_editor import colors, theme, typed_keys, LOGGER_NAME
 from nxt_editor.decorator_widgets import OpinionDots
@@ -162,12 +163,11 @@ class PropertyEditor(DockWidgetBase):
         self.name_label.nameChangeRequested.connect(self.edit_name)
         self.name_layout.addWidget(self.name_label, 0, QtCore.Qt.AlignLeft)
 
-        self.name_edit_button = PixmapButton(pixmap=':icons/icons/pencil.png',
-                                             pixmap_hover=':icons/icons/pencil_hover.png',
-                                             pixmap_pressed=':icons/icons/pencil.png',
-                                             size=16,
-                                             parent=self,
-                                             resize_signal=self.main_window.font_size_changed)
+        self.name_edit_button = PixmapButton(
+            icon=vector_icons.rename(),
+            size=16,
+            parent=self,
+            resize_signal=self.main_window.font_size_changed)
         self.name_edit_button.pressed.connect(self.name_label.edit_text)
         self.name_layout.addWidget(self.name_edit_button, 0, QtCore.Qt.AlignLeft)
 
@@ -211,9 +211,8 @@ class PropertyEditor(DockWidgetBase):
         self.instance_field.customContextMenuRequested.connect(self.instance_context_menu)
 
         self.locate_instance_button = PixmapButton(
-            pixmap=':icons/icons/locate_off.png',
-            pixmap_hover=':icons/icons/locate_on_hover.png',
-            pixmap_pressed=':icons/icons/locate_on_pressed.png',
+            icon=vector_icons.svg(
+                'locate', hover=vector_icons.BLUE, hover_name='locate_on'),
             size=16,
             parent=self.properties_frame,
             resize_signal=self.main_window.font_size_changed)
@@ -226,9 +225,7 @@ class PropertyEditor(DockWidgetBase):
         self.instance_opinions = OpinionDots(self, 'Instance Opinions')
         self.instance_layout.addWidget(self.instance_opinions, 0, 2)
         self.revert_instance_button = PixmapButton(
-            pixmap=':icons/icons/delete.png',
-            pixmap_hover=':icons/icons/delete_hover.png',
-            pixmap_pressed=':icons/icons/delete_pressed.png',
+            icon=vector_icons.revert(),
             size=12,
             parent=self.properties_frame,
             resize_signal=self.main_window.font_size_changed)
@@ -260,9 +257,7 @@ class PropertyEditor(DockWidgetBase):
         self.execute_opinions = OpinionDots(self, 'Execute Opinions')
         self.execute_layout.addWidget(self.execute_opinions, 0, 1)
         self.revert_exec_source_button = PixmapButton(
-            pixmap=':icons/icons/delete.png',
-            pixmap_hover=':icons/icons/delete_hover.png',
-            pixmap_pressed=':icons/icons/delete_pressed.png',
+            icon=vector_icons.revert(),
             size=12,
             parent=self.properties_frame,
             resize_signal=self.main_window.font_size_changed)
@@ -294,9 +289,7 @@ class PropertyEditor(DockWidgetBase):
         self.child_order_opinions = OpinionDots(self, 'Child Order Opinions')
         self.child_order_layout.addWidget(self.child_order_opinions, 0, 1)
         self.revert_child_order_button = PixmapButton(
-            pixmap=':icons/icons/delete.png',
-            pixmap_hover=':icons/icons/delete_hover.png',
-            pixmap_pressed=':icons/icons/delete_pressed.png',
+            icon=vector_icons.revert(),
             size=12,
             parent=self.properties_frame,
             resize_signal=self.main_window.font_size_changed)
@@ -348,13 +341,11 @@ class PropertyEditor(DockWidgetBase):
         self.enabled_opinions = OpinionDots(self, 'Enabled Opinions')
         self.position_layout.addWidget(self.enabled_opinions, 0,
                                        QtCore.Qt.AlignLeft)
-        icn = ':icons/icons/'
-        self.revert_enabled_button = PixmapButton(pixmap=icn + 'delete.png',
-                                                  pixmap_hover=icn + 'delete_hover.png',
-                                                  pixmap_pressed=icn + 'delete_pressed.png',
-                                                  size=12,
-                                                  parent=self.properties_frame,
-                                                  resize_signal=self.main_window.font_size_changed)
+        self.revert_enabled_button = PixmapButton(
+            icon=vector_icons.revert(),
+            size=12,
+            parent=self.properties_frame,
+            resize_signal=self.main_window.font_size_changed)
         self.revert_enabled_button.setToolTip('Revert Enabled State')
         theme.style(self.revert_enabled_button, 'QToolTip {color: white; border: 1px solid {BORDER}}')
         self.revert_enabled_button.clicked.connect(self.revert_node_enabled)
@@ -377,9 +368,7 @@ class PropertyEditor(DockWidgetBase):
         self.comment_opinions = OpinionDots(self, 'Comment Opinions', vertical=True)
         self.comment_layout.addWidget(self.comment_opinions, 0, 1)
         self.revert_comment_button = PixmapButton(
-            pixmap=':icons/icons/delete.png',
-            pixmap_hover=':icons/icons/delete_hover.png',
-            pixmap_pressed=':icons/icons/delete_pressed.png',
+            icon=vector_icons.revert(),
             size=12,
             parent=self.properties_frame,
             resize_signal=self.main_window.font_size_changed)
@@ -484,21 +473,19 @@ class PropertyEditor(DockWidgetBase):
 
 
         # Add attr button
-        self.add_attr_button = PixmapButton(pixmap=':icons/icons/plus.png',
-                                            pixmap_hover=':icons/icons/plus_hover.png',
-                                            pixmap_pressed=':icons/icons/plus_hover.png',
-                                            size=10,
-                                            parent=self.properties_frame,
-                                            resize_signal=self.main_window.font_size_changed)
+        self.add_attr_button = PixmapButton(
+            icon=vector_icons.svg('plus', hover=vector_icons.LIGHT),
+            size=10,
+            parent=self.properties_frame,
+            resize_signal=self.main_window.font_size_changed)
         self.add_attr_button.set_action(self.add_attr_action)
         self.property_options_layout.addWidget(self.add_attr_button)
         # Remove attr button
-        self.remove_attr_button = PixmapButton(pixmap=':icons/icons/minus.png',
-                                               pixmap_hover=':icons/icons/minus_hover.png',
-                                               pixmap_pressed=':icons/icons/minus_hover.png',
-                                               size=10,
-                                               parent=self.properties_frame,
-                                               resize_signal=self.main_window.font_size_changed)
+        self.remove_attr_button = PixmapButton(
+            icon=vector_icons.svg('minus', hover=vector_icons.LIGHT),
+            size=10,
+            parent=self.properties_frame,
+            resize_signal=self.main_window.font_size_changed)
         self.remove_attr_button.set_action(self.remove_attr_action)
         self.property_options_layout.addWidget(self.remove_attr_button)
 

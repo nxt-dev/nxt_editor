@@ -3,7 +3,7 @@ import json
 import logging
 
 # External
-from Qt import QtWidgets, QtGui, QtCore
+from Qt import QtCore, QtGui, QtSvg, QtWidgets
 
 # Internal
 import nxt_editor
@@ -309,16 +309,17 @@ class NodeTree(QtWidgets.QTreeWidget):
         item = self.itemFromIndex(index)
         if item is not None and item.childCount():
             name = 'branch_open' if item.isExpanded() else 'branch_closed'
-            pixmap = QtGui.QPixmap(
-                ':/dark_style/styles/dark/rc/{}.png'.format(name))
-            if not pixmap.isNull():
+            # The stylesheet's arrow, drawn for the screen's scale.
+            renderer = QtSvg.QSvgRenderer(
+                ':/dark_style/styles/dark/rc/{}.svg'.format(name))
+            if renderer.isValid():
                 indent = self.indentation()
                 space = QtCore.QRect(left - indent, rect.top(), indent,
                                      rect.height())
-                size = pixmap.size() / max(pixmap.devicePixelRatio(), 1.0)
-                target = QtCore.QRect(QtCore.QPoint(0, 0), size)
-                target.moveCenter(space.center())
-                painter.drawPixmap(target, pixmap)
+                target = QtCore.QRectF(QtCore.QPointF(0, 0),
+                                       QtCore.QSizeF(renderer.defaultSize()))
+                target.moveCenter(QtCore.QRectF(space).center())
+                renderer.render(painter, target)
         painter.restore()
 
     def arrow_at(self, pos):

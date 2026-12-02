@@ -19,6 +19,7 @@ from Qt import QtCore
 # Internal
 from nxt_editor.dockwidgets.dock_widget_base import DockWidgetBase
 from nxt_editor.pixmap_button import PixmapButton
+from nxt_editor import vector_icons
 from nxt_editor.label_edit import LabelEdit
 from nxt_editor import colors, theme, user_dir
 from nxt_editor.decorator_widgets import OpinionDots
@@ -90,12 +91,11 @@ class CodeEditor(DockWidgetBase):
         self.name_label.nameChangeRequested.connect(self.edit_name)
         self.name_layout.addWidget(self.name_label, 0, QtCore.Qt.AlignLeft)
 
-        self.name_edit_button = PixmapButton(pixmap=':icons/icons/pencil.png',
-                                             pixmap_hover=':icons/icons/pencil_hover.png',
-                                             pixmap_pressed=':icons/icons/pencil.png',
-                                             size=16,
-                                             parent=self.details_frame,
-                                             resize_signal=self.main_window.font_size_changed)
+        self.name_edit_button = PixmapButton(
+            icon=vector_icons.rename(),
+            size=16,
+            parent=self.details_frame,
+            resize_signal=self.main_window.font_size_changed)
         self.name_edit_button.pressed.connect(self.name_label.edit_text)
         self.name_layout.addWidget(self.name_edit_button, 0, QtCore.Qt.AlignLeft)
 
@@ -159,9 +159,7 @@ class CodeEditor(DockWidgetBase):
 
         # copy resolved code button
         self.copy_resolved_button = PixmapButton(
-            pixmap=':icons/icons/copy_resolved_12.png',
-            pixmap_hover=':icons/icons/copy_resolved_hover_12.png',
-            pixmap_pressed=':icons/icons/copy_resolved_hover_12.png',
+            icon=vector_icons.svg('copy_resolved', hover=vector_icons.LIGHT),
             size=12,
             parent=self.code_frame,
             resize_signal=self.main_window.font_size_changed)
@@ -174,12 +172,9 @@ class CodeEditor(DockWidgetBase):
 
         # display format characters
         self.format_button = PixmapButton(
-            pixmap=':icons/icons/paragraph_off_12.png',
-            pixmap_hover=':icons/icons/paragraph_off_hover_12.png',
-            pixmap_pressed=':icons/icons/paragraph_on_hover_12.png',
-            pixmap_checked=':icons/icons/paragraph_on_12.png',
-            pixmap_checked_hover=':icons/icons/paragraph_on_hover_12.png',
-            pixmap_checked_pressed=':icons/icons/paragraph_off_hover_12.png',
+            icon=vector_icons.svg(
+                'paragraph',
+                hover=vector_icons.LIGHT, on_name='paragraph_on'),
             checkable=True,
             size=12,
             parent=self.code_frame,
@@ -194,12 +189,12 @@ class CodeEditor(DockWidgetBase):
                                       QtCore.Qt.AlignRight)
 
         # accept button
-        self.accept_button = PixmapButton(pixmap=':icons/icons/accept.png',
-                                          pixmap_hover=':icons/icons/accept_hover.png',
-                                          pixmap_pressed=':icons/icons/accept_pressed.png',
-                                          size=12,
-                                          parent=self.code_frame,
-                                          resize_signal=self.main_window.font_size_changed)
+        self.accept_button = PixmapButton(
+            icon=vector_icons.svg(
+                'accept', normal=vector_icons.DARK, hover=vector_icons.GREEN),
+            size=12,
+            parent=self.code_frame,
+            resize_signal=self.main_window.font_size_changed)
         self.accept_button.setToolTip('Accept Edit')
         theme.style(self.accept_button, 'QToolTip {color: white; border: 1px solid {BORDER}}')
         self.accept_button.clicked.connect(self.accept_edit)
@@ -207,12 +202,12 @@ class CodeEditor(DockWidgetBase):
                                       QtCore.Qt.AlignRight)
 
         # cancel button
-        self.cancel_button = PixmapButton(pixmap=':icons/icons/cancel.png',
-                                          pixmap_hover=':icons/icons/cancel_hover.png',
-                                          pixmap_pressed=':icons/icons/cancel_pressed.png',
-                                          size=12,
-                                          parent=self.code_frame,
-                                          resize_signal=self.main_window.font_size_changed)
+        self.cancel_button = PixmapButton(
+            icon=vector_icons.svg(
+                'cancel', normal=vector_icons.DARK, hover=vector_icons.RED),
+            size=12,
+            parent=self.code_frame,
+            resize_signal=self.main_window.font_size_changed)
         self.cancel_button.setToolTip('Cancel Edit')
         theme.style(self.cancel_button, 'QToolTip {color: white; border: 1px solid {BORDER}}')
         self.cancel_button.setFocusPolicy(QtCore.Qt.NoFocus)
@@ -222,9 +217,7 @@ class CodeEditor(DockWidgetBase):
 
         # remove code button
         self.revert_code_button = PixmapButton(
-            pixmap=':icons/icons/delete.png',
-            pixmap_hover=':icons/icons/delete_hover.png',
-            pixmap_pressed=':icons/icons/delete_pressed.png',
+            icon=vector_icons.revert(),
             size=12,
             parent=self.code_frame,
             resize_signal=self.main_window.font_size_changed)

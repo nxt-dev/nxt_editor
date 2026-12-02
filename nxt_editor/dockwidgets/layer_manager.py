@@ -8,7 +8,7 @@ from Qt import QtCore
 
 # Internal
 import nxt_editor
-from nxt_editor import theme, user_dir
+from nxt_editor import theme, user_dir, vector_icons
 from nxt_editor.dockwidgets.dock_widget_base import DockWidgetBase
 from nxt import nxt_path
 
@@ -64,8 +64,8 @@ class LayerTreeView(QtWidgets.QTreeView):
         super(LayerTreeView, self).__init__()
         self.actions = layer_actions
         self.alias_delegate = AliasDelegate()
-        pencil_pix = QtGui.QPixmap(':icons/icons/pencil_hover.png')
-        self.target_delegate = PixMapCheckboxDelegate(pencil_pix)
+        self.target_delegate = PixMapCheckboxDelegate(
+            vector_icons.svg('pencil', normal=vector_icons.LIGHT))
         self.display_delegate = DisplayIconDelegate()
         self.mute_delgate = MuteIconDelegate()
         self.solo_delegate = SoloIconDelegate()
@@ -737,13 +737,13 @@ class LayerModel(QtCore.QAbstractItemModel):
 
 
 class PixMapCheckboxDelegate(QtWidgets.QStyledItemDelegate):
-    def __init__(self, pixmap):
-        """Paints given `pixmap` as checked and a grey cirlce as unchecked.
+    def __init__(self, icon):
+        """Paints given `icon` as checked and a grey cirlce as unchecked.
 
-        :param pixmap: pixmap for checked
-        :type pixmap: QtGui.QPixmap
+        :param icon: icon for checked, drawn for the size it is shown
+        :type icon: QtGui.QIcon
         """
-        self.pixmap = pixmap
+        self.icon = icon
         self.height = LayerTreeView.SIZE
         super(PixMapCheckboxDelegate, self).__init__()
 
@@ -756,10 +756,7 @@ class PixMapCheckboxDelegate(QtWidgets.QStyledItemDelegate):
             inner_rect = inner_rect.marginsRemoved(QtCore.QMargins(1, 1, 1, 1))
             painter.drawRoundedRect(inner_rect, 2, 2)
             inner_rect = inner_rect.marginsRemoved(QtCore.QMargins(2, 2, 2, 2))
-            scaled = self.pixmap.size().scaled(inner_rect.size(),
-                                               QtCore.Qt.KeepAspectRatio)
-            painter.drawPixmap(inner_rect.x(), inner_rect.y(),
-                               scaled.width(), scaled.height(), self.pixmap)
+            self.icon.paint(painter, inner_rect)
         else:
             painter.setBrush(QtCore.Qt.gray)
             center = option.rect.center()

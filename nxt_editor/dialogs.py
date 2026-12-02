@@ -9,7 +9,7 @@ from Qt import QtCore, QtWidgets, QtGui
 
 # Internal
 import nxt_editor
-from nxt_editor import theme, user_dir
+from nxt_editor import theme, user_dir, vector_icons
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
 
@@ -29,8 +29,7 @@ class FilePathPrefEditor(QtWidgets.QDialog):
         self.line_layout = QtWidgets.QHBoxLayout()
         self.layout.addLayout(self.line_layout)
 
-        pixmap = QtGui.QPixmap(':icons/icons/copy_resolved_12.png')
-        icon = QtGui.QIcon(pixmap)
+        icon = vector_icons.svg('copy_resolved', hover=vector_icons.LIGHT)
         self.file_button = QtWidgets.QPushButton(icon, '')
         self.file_button.released.connect(self.choose_file)
         self.line_layout.addWidget(self.file_button)
@@ -265,7 +264,10 @@ class NxtWarningDialog(QtWidgets.QDialog):
 
     def build_widgets(self):
         self.icon = QtWidgets.QLabel("Pretend this is\nan icon")
-        pixmap = QtGui.QPixmap(':icons/icons/nxt_err_128.png')
+        # Drawn from the SVG for the screen's scale, so it is sharp.
+        scale = self.devicePixelRatioF()
+        pixmap = QtGui.QIcon(':icons/icons/nxt_err.svg').pixmap(
+            QtCore.QSize(128, 128), scale)
         self.icon.setPixmap(pixmap)
         self.text_label = QtWidgets.QLabel()
         self.text_label.setTextFormat(QtCore.Qt.RichText)

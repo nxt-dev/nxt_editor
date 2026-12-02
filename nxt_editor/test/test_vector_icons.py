@@ -83,6 +83,19 @@ class Drawn(unittest.TestCase):
                                     QtGui.QIcon.Active), name)
 
 
+class NoPictures(unittest.TestCase):
+
+    def test_only_the_tiled_patterns_are_pictures(self):
+        resources = os.path.join(os.path.dirname(vector_icons.SVG_DIR),
+                                 os.pardir)
+        pictures = []
+        for folder, _, names in os.walk(resources):
+            pictures += [name for name in names if name.endswith('.png')]
+        # Patterns repeat pixel for pixel, they are not drawn at a size.
+        self.assertEqual(['BDiagPattern.png', 'diagline_pattern.png'],
+                         sorted(pictures))
+
+
 class InTheEditor(unittest.TestCase):
 
     @classmethod
@@ -120,6 +133,16 @@ class InTheEditor(unittest.TestCase):
         for icon in (view.restart_icon, view.find_icon, view.pause_icon,
                      view.play_icon, view.step_button.icon()):
             self.assertEqual([], icon.availableSizes())
+
+    def test_the_panels_small_buttons_are_drawn(self):
+        view = self.win.instance_view
+        for button in (view.show_button, view.follow_button,
+                       view.sync_button):
+            self.assertFalse(button.icon().isNull(), button.toolTip())
+            self.assertEqual([], button.icon().availableSizes())
+        # Sync Selection's link goes gold while on.
+        self.assertIn(vector_icons.GOLD, colors_in(
+            view.sync_button.icon(), state=QtGui.QIcon.On))
 
     def test_pause_shows_what_a_click_does(self):
         icon = self.win.execute_actions.pause_resume_exec_action.icon()

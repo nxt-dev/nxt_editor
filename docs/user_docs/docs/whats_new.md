@@ -135,9 +135,10 @@ Each item links to the part of the docs that explains it in full.
   editor open.
 - The Build View and History View line up with the other panels, and a
   preference's **Reset** is an icon.
-- **Toolbar and Build View icons are sharp at any size**: on a high DPI
-  screen, in a host that scales its interface, and as the font size grows.
-  They are drawn for the size they are shown at, in the colors they had.
+- **Every icon is sharp at any size**: on a high DPI screen, in a host
+  that scales its interface, and as the font size grows. Toolbar, Build
+  View and panel buttons, checkboxes, radio buttons and arrows are drawn
+  for the size they are shown at, in the colors and shapes they had.
 
 ## nxt_editor 4.13.0
 

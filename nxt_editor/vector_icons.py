@@ -6,10 +6,11 @@ pixels again. A picture made at one size is stretched to all of those and
 goes soft. An icon here is drawn again for each size it is asked for: from
 an SVG in resources/icons/vector, or by a function that paints it.
 
-Both are drawn on the toolbar's 17 by 16 grid. An SVG names its colors
-{BODY}, {BACK} and {MARK}: BODY is a node, BACK one behind it, and MARK
-the part that says what the button does, which changes color under the
-mouse and when the button is checked.
+Each is drawn on a grid of its own, the toolbar's 17 by 16 unless it
+says otherwise; an SVG's is its viewBox. An SVG names its colors {BODY},
+{BACK} and {MARK}: BODY is a node, BACK one behind it, and MARK the part
+that says what the button does, which changes color under the mouse and
+when the button is checked.
 """
 # Builtin
 import os
@@ -29,7 +30,11 @@ SNAP_RED = '#b33e3e'
 BRIGHT_BLUE = '#31c5ff'
 WHITE = '#f4f4f4'
 SNAP_RED_HOVER = '#ea3434'
-# The grid every icon is drawn on.
+# The small buttons in the editors' panels: grey, lighter under the mouse.
+LIGHT = '#dddddd'
+# Sync Selection's link, while on.
+GOLD = '#eabe03'
+# The grid an icon is drawn on, unless it says otherwise.
 SIZE = QtCore.QSize(17, 16)
 # How strongly an icon is drawn while its button can not be used.
 DISABLED_OPACITY = 0.4
@@ -40,23 +45,26 @@ SVG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 class VectorIconEngine(QtGui.QIconEngine):
     """Draws an icon at whatever size and screen scale it is asked for.
 
-    :param draw: draw(painter, mode, state), painting the icon on SIZE
+    :param draw: draw(painter, mode, state), painting the icon on size
+    :param size: the grid it is drawn on, QtCore.QSizeF
     """
 
-    def __init__(self, draw):
+    def __init__(self, draw, size=SIZE):
         super(VectorIconEngine, self).__init__()
         self.draw = draw
+        self.size = QtCore.QSizeF(size)
 
     def paint(self, painter, rect, mode, state):
         painter.save()
         painter.setRenderHint(QtGui.QPainter.Antialiasing)
         painter.setRenderHint(QtGui.QPainter.SmoothPixmapTransform)
         # As big as fits, in the middle, the grid's shape kept.
-        scale = min(rect.width() / float(SIZE.width()),
-                    rect.height() / float(SIZE.height()))
+        grid = self.size
+        scale = min(rect.width() / grid.width(),
+                    rect.height() / grid.height())
         painter.translate(
-            rect.x() + (rect.width() - SIZE.width() * scale) / 2.0,
-            rect.y() + (rect.height() - SIZE.height() * scale) / 2.0)
+            rect.x() + (rect.width() - grid.width() * scale) / 2.0,
+            rect.y() + (rect.height() - grid.height() * scale) / 2.0)
         painter.scale(scale, scale)
         if mode == QtGui.QIcon.Disabled:
             painter.setOpacity(painter.opacity() * DISABLED_OPACITY)
@@ -79,36 +87,41 @@ class VectorIconEngine(QtGui.QIconEngine):
         return self.scaledPixmap(size, mode, state, 1.0)
 
     def clone(self):
-        return VectorIconEngine(self.draw)
+        return VectorIconEngine(self.draw, self.size)
 
 
-def drawn(draw):
-    """An icon painted by draw(painter, mode, state) on SIZE.
+def drawn(draw, size=SIZE):
+    """An icon painted by draw(painter, mode, state) on a grid of size.
 
     :rtype: QtGui.QIcon
     """
-    return QtGui.QIcon(VectorIconEngine(draw))
+    return QtGui.QIcon(VectorIconEngine(draw, size))
 
 
-def colored(paint, normal, hover=None, on=None, on_hover=None):
-    """An icon painted by paint(painter, color) on SIZE, in the color for
+def _colors(normal, hover=None, on=None, on_hover=None):
+    """{(state, under the mouse): color}, see colored."""
+    hover = hover or normal
+    on = on or normal
+    on_hover = on_hover or (hover if on == normal else on)
+    return {(QtGui.QIcon.Off, False): normal,
+            (QtGui.QIcon.Off, True): hover,
+            (QtGui.QIcon.On, False): on,
+            (QtGui.QIcon.On, True): on_hover}
+
+
+def colored(paint, normal, hover=None, on=None, on_hover=None, size=SIZE):
+    """An icon painted by paint(painter, color) on size, in the color for
     how its button is: normal, hover under the mouse, on when checked and
     on_hover when checked and under the mouse. Each falls back to the one
     before it.
 
     :rtype: QtGui.QIcon
     """
-    hover = hover or normal
-    on = on or normal
-    on_hover = on_hover or (hover if on == normal else on)
-    colors = {(QtGui.QIcon.Off, False): normal,
-              (QtGui.QIcon.Off, True): hover,
-              (QtGui.QIcon.On, False): on,
-              (QtGui.QIcon.On, True): on_hover}
+    colors = _colors(normal, hover, on, on_hover)
 
     def draw(painter, mode, state):
         paint(painter, colors[(state, mode == QtGui.QIcon.Active)])
-    return drawn(draw)
+    return drawn(draw, size)
 
 
 _templates = {}
@@ -129,19 +142,55 @@ def _renderer(name, color):
     return renderer
 
 
-def paint_svg(painter, name, color):
-    """Paint resources/icons/vector/<name>.svg on SIZE, its {MARK} in color.
+def grid(name):
+    """The grid resources/icons/vector/<name>.svg is drawn on, its viewBox.
+
+    :rtype: QtCore.QSizeF
     """
+    return _renderer(name, GREY).viewBoxF().size()
+
+
+def paint_svg(painter, name, color):
+    """Paint resources/icons/vector/<name>.svg on its grid, its {MARK} in
+    color."""
+    size = grid(name)
     _renderer(name, color).render(painter, QtCore.QRectF(
-        0, 0, SIZE.width(), SIZE.height()))
+        0, 0, size.width(), size.height()))
 
 
-def svg(name, normal=GREY, hover=None, on=None, on_hover=None):
+def svg(name, normal=GREY, hover=None, on=None, on_hover=None,
+        hover_name=None, on_name=None):
     """The icon in resources/icons/vector/<name>.svg, its {MARK} in the
     color for how its button is, see colored.
 
+    :param hover_name: another drawing for under the mouse
+    :param on_name: another drawing for while checked
     :rtype: QtGui.QIcon
     """
-    def paint(painter, color):
-        paint_svg(painter, name, color)
-    return colored(paint, normal, hover, on, on_hover)
+    colors = _colors(normal, hover, on, on_hover)
+
+    def draw(painter, mode, state):
+        hovered = mode == QtGui.QIcon.Active
+        shown = name
+        if state == QtGui.QIcon.On and on_name:
+            shown = on_name
+        elif hovered and hover_name:
+            shown = hover_name
+        paint_svg(painter, shown, colors[(state, hovered)])
+    return drawn(draw, grid(name))
+
+
+def revert():
+    """A cross in a circle, red under the mouse: put a value back.
+
+    :rtype: QtGui.QIcon
+    """
+    return svg('delete', normal=DARK, hover=RED)
+
+
+def rename():
+    """A pencil, lighter under the mouse: rename what it is beside.
+
+    :rtype: QtGui.QIcon
+    """
+    return svg('pencil', hover=LIGHT)
