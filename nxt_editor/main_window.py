@@ -2839,6 +2839,9 @@ def nxt_execpthook(typ, value, tb):
     # have to make sure tb is not None, because it will cause an infinite loop if it is
     if not tb:
         return og_excepthook(typ, value, tb)
+    # Ctrl+C asks to stop, it is not an error to report.
+    if issubclass(typ, KeyboardInterrupt):
+        return og_excepthook(typ, value, tb)
     # have to make sure the exception is actually from nxt
     if "nxt" not in tb.tb_frame.f_code.co_filename:
         return og_excepthook(typ, value, tb)

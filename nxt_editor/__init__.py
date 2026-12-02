@@ -1,6 +1,7 @@
 # Builtin
 import os
 import logging
+import signal
 import sys
 
 # Optional components installed in nxt's own folder, jedi say, made
@@ -161,7 +162,12 @@ def launch_editor(paths=None, start_rpc=False):
     instance = show_new_editor(paths, start_rpc)
     app.setActiveWindow(instance)
     if not existing:
-        app.exec_()
+        before = close_on_interrupt(app)
+        try:
+            app.exec_()
+        finally:
+            if before is not None:
+                signal.signal(signal.SIGINT, before)
         # Delete the windows while Qt is still running. Left to Python's
         # exit, Qt's objects can go in the wrong order and crash.
         from nxt_editor.main_window import MainWindow
@@ -169,6 +175,30 @@ def launch_editor(paths=None, start_rpc=False):
             if isinstance(window, MainWindow):
                 QtCompat.delete(window)
     return instance
+
+
+def close_on_interrupt(app):
+    """Ctrl+C in the terminal closes nxt's own application as its close
+    button does, asking about unsaved work first. It raised
+    KeyboardInterrupt in whatever ran next, which showed as an error and
+    left the editor open. Never for a host's application.
+
+    Python runs a signal handler only between Python calls, and Qt can
+    wait for events a long time with none, so a timer wakes it.
+
+    :return: the handler there was before, to put back, or None when
+        there is no handling signals here
+    """
+    def interrupted(signum, frame):
+        QtCore.QTimer.singleShot(0, app.closeAllWindows)
+    try:
+        before = signal.signal(signal.SIGINT, interrupted)
+    except ValueError:
+        return None  # Not the main thread.
+    waker = QtCore.QTimer(app)
+    waker.timeout.connect(lambda: None)
+    waker.start(250)
+    return before
 
 
 def show_new_editor(paths=None, start_rpc=False):
