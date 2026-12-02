@@ -123,6 +123,18 @@ Each item links to the part of the docs that explains it in full.
   by and a close button, standalone on Windows. It had neither.
 - **Ctrl and the mouse wheel size the Output Log's text**, as they do the
   Code Editor's. They did nothing in the log.
+- **Referencing a graph leaves its files as they are.** The graph and
+  every file it references were written again as the reference was added,
+  so files no one had changed showed as modified in version control, and
+  the editor said they had changed on disk.
+- **Toolbar icons stay sharp** after View > Increase or Decrease Font
+  Size, and Stop keeps its red. They went blurry until the editor was
+  opened again.
+- **Ctrl+C in the terminal closes `nxt ui`** as its close button does,
+  asking about unsaved work. It showed an Uncaught Exception and left the
+  editor open.
+- The Build View and History View line up with the other panels, and a
+  preference's **Reset** is an icon.
 
 ## nxt_editor 4.13.0
 
