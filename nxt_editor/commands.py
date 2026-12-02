@@ -1880,8 +1880,13 @@ class NewLayer(NxtCommand):
                       SAVE_KEY.COLOR: layer_color,
                       SAVE_KEY.ALIAS: self.file_name
                       }
+        # A new layer over a file chosen to be replaced: the stage only
+        # writes a layer that has no file yet.
+        replaces = os.path.isfile(real_path)
         new_layer = self.stage.new_sublayer(layer_data=layer_data,
                                             idx=self.insert_idx)
+        if replaces:
+            new_layer.save()
         self.new_layer_path = new_layer.real_path
         self.redo_effected_layer(new_layer.real_path)
         # Fixme: The next 2 lines each build once
