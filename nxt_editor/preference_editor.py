@@ -24,7 +24,7 @@ from collections import namedtuple
 from Qt import QtCore, QtGui, QtWidgets
 
 # Internal
-from nxt_editor import theme, user_dir
+from nxt_editor import theme, user_dir, vector_icons
 from nxt_editor.dockwidgets import code_completion
 from nxt_editor.stage_model import EXEC_FRAMING
 
@@ -269,8 +269,6 @@ class SettingRow(QtWidgets.QFrame):
     :param tag: a word shown beside the name, such as Global
     """
     RESET_TEXT = 'Reset'
-    RESET_ICON = ':icons/icons/reset.png'
-    RESET_HOVER_ICON = ':icons/icons/reset_hover.png'
 
     def __init__(self, title, about, search_text, editor, tag='',
                  tip='', wide_editor=True, parent=None):
@@ -330,10 +328,8 @@ class SettingRow(QtWidgets.QFrame):
         layout.addLayout(self.extra)
         self.reset_button = QtWidgets.QToolButton(self)
         # The Build View's reset icon, the word for screen readers.
-        icon = QtGui.QIcon(self.RESET_ICON)
-        icon.addPixmap(QtGui.QPixmap(self.RESET_HOVER_ICON),
-                       QtGui.QIcon.Active)
-        self.reset_button.setIcon(icon)
+        self.reset_button.setIcon(
+            vector_icons.svg('reset', hover=vector_icons.BLUE))
         self.reset_button.setAutoRaise(True)
         self.reset_button.setAccessibleName(self.RESET_TEXT)
         # Keeps its room when hidden, so values do not move as it shows.

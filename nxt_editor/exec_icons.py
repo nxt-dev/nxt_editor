@@ -19,8 +19,9 @@ from functools import partial
 # External
 from Qt import QtCore, QtGui
 
-GREY = '#a09e9e'
-GREEN = '#49cc54'
+from nxt_editor import vector_icons
+from nxt_editor.vector_icons import BLUE, GREEN, GREY
+
 STOP_RED = '#c62222'
 STOP_RED_HOVER = '#ea3434'
 # Stop's reds, turned to green.
@@ -29,13 +30,6 @@ PLAY_GREEN_HOVER = '#34eb43'
 NODE = '#c8c6c6'
 # The breakpoint buttons' red, and the blue they go under the mouse.
 BREAK_RED = '#ec1c24'
-BLUE = '#39aae0'
-# The size the toolbar's other icons are drawn at, and how many times over
-# to draw them, so they are sharp on a high DPI screen too.
-SIZE = QtCore.QSize(17, 16)
-SCALE = 4
-# How strongly an icon that keeps its color is drawn while disabled.
-DISABLED_OPACITY = 0.4
 # The play triangle: the whole icon for Execute Graph, and the left half
 # for a button with what it runs beside it.
 PLAY = ((2.5, 0.5), (16.5, 8.0), (2.5, 15.5))
@@ -102,39 +96,12 @@ def _ignore_breaks(painter, line_color):
     painter.drawLine(QtCore.QPointF(1.5, 14.5), QtCore.QPointF(15.5, 1.5))
 
 
-def _pixmap(paint, color, opacity=1.0):
-    """An icon's picture: paint(painter, color) on SIZE, drawn SCALE times
-    over."""
-    pixmap = QtGui.QPixmap(SIZE * SCALE)
-    pixmap.fill(QtCore.Qt.transparent)
-    painter = QtGui.QPainter(pixmap)
-    painter.setRenderHint(QtGui.QPainter.Antialiasing)
-    painter.scale(SCALE, SCALE)
-    painter.setOpacity(opacity)
-    painter.setPen(QtCore.Qt.NoPen)
-    paint(painter, color)
-    painter.end()
-    return pixmap
-
-
-def _icon(paint, color, hover_color, keep_color=False,
-          states=(QtGui.QIcon.Off,)):
-    """An icon painted in color, and in hover_color under the mouse.
-
-    :param keep_color: disabled, draw it in color, fainter, rather than
-        leave Qt to draw it grey
-    :param states: the check states it is the same in
+def _icon(paint, color, hover_color):
+    """An icon painted in color, and in hover_color under the mouse, drawn
+    at the size it is shown, see vector_icons. It keeps its color while
+    its button can not be used, only fainter.
     """
-    icon = QtGui.QIcon()
-    modes = [(QtGui.QIcon.Normal, _pixmap(paint, color)),
-             (QtGui.QIcon.Active, _pixmap(paint, hover_color))]
-    if keep_color:
-        modes.append((QtGui.QIcon.Disabled,
-                      _pixmap(paint, color, DISABLED_OPACITY)))
-    for state in states:
-        for mode, pixmap in modes:
-            icon.addPixmap(pixmap, mode, state)
-    return icon
+    return vector_icons.colored(paint, color, hover_color)
 
 
 def execute_graph():
@@ -142,8 +109,7 @@ def execute_graph():
 
     :rtype: QtGui.QIcon
     """
-    return _icon(partial(_play, points=PLAY), PLAY_GREEN, PLAY_GREEN_HOVER,
-                 keep_color=True)
+    return _icon(partial(_play, points=PLAY), PLAY_GREEN, PLAY_GREEN_HOVER)
 
 
 def stop():
@@ -151,7 +117,7 @@ def stop():
 
     :rtype: QtGui.QIcon
     """
-    return _icon(_stop, STOP_RED, STOP_RED_HOVER, keep_color=True)
+    return _icon(_stop, STOP_RED, STOP_RED_HOVER)
 
 
 def execute_selected():
@@ -184,5 +150,4 @@ def ignore_breakpoints():
 
     :rtype: QtGui.QIcon
     """
-    return _icon(_ignore_breaks, GREY, BLUE,
-                 states=(QtGui.QIcon.Off, QtGui.QIcon.On))
+    return _icon(_ignore_breaks, GREY, BLUE)

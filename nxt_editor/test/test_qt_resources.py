@@ -33,7 +33,7 @@ def read(path):
 class TestQtResources(unittest.TestCase):
     def test_every_listed_file_reads_back_as_it_is_on_disk(self):
         files = qt_resources.read_qrc()
-        self.assertGreater(len(files), 200)
+        self.assertGreater(len(files), 150)
         for path, source in files.items():
             with open(source, 'rb') as fp:
                 self.assertEqual(read(':' + path), fp.read(), path)

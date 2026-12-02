@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 17 16">
+  <path d="M1 4.5v-3a1 1 0 0 1 1-1h3M12 0.5h3a1 1 0 0 1 1 1v3M16 11.5v3a1 1 0 0 1-1 1h-3M5 15.5h-3a1 1 0 0 1-1-1v-3" stroke="{MARK}" fill="none"/>
+  <path d="M2.8 5.3h4.6v2h-4.6zM9.6 5.3h4.6v2h-4.6zM3.8 8.2h4.2v1.4h-4.2zM10.3 8.2h4.6v1.4h-4.6zM5.2 10.2h4.6v1.4h-4.6z" fill="{MARK}"/>
+</svg>

@@ -1,5 +1,5 @@
 """Icons for lining up nodes and selecting them, drawn rather than shipped
-as images, so they are sharp on a high DPI screen.
+as images, so they are sharp at any size, see vector_icons.
 
 Grey, with the parts that move going blue under the mouse, as the toolbar's
 other icons do.
@@ -7,15 +7,10 @@ other icons do.
 # External
 from Qt import QtCore, QtGui
 
-from nxt_editor import align
+from nxt_editor import align, vector_icons
+from nxt_editor.vector_icons import BLUE, GREY, SIZE
 
-GREY = '#a09e9e'
-BLUE = '#39aae0'
 NODE = '#c8c6c6'
-# The size the toolbar's other icons are drawn at, and how many times over
-# to draw them.
-SIZE = QtCore.QSize(17, 16)
-SCALE = 4
 
 
 def _bar(painter, color, x, y, w, h):
@@ -103,23 +98,8 @@ def _bookmark(painter, color):
         QtCore.QPointF(4.0, 15.0)]))
 
 
-def _pixmap(draw, color):
-    pixmap = QtGui.QPixmap(SIZE * SCALE)
-    pixmap.fill(QtCore.Qt.transparent)
-    painter = QtGui.QPainter(pixmap)
-    painter.setRenderHint(QtGui.QPainter.Antialiasing)
-    painter.scale(SCALE, SCALE)
-    painter.setPen(QtCore.Qt.NoPen)
-    draw(painter, color)
-    painter.end()
-    return pixmap
-
-
 def _icon(draw):
-    icon = QtGui.QIcon()
-    icon.addPixmap(_pixmap(draw, GREY), QtGui.QIcon.Normal, QtGui.QIcon.Off)
-    icon.addPixmap(_pixmap(draw, BLUE), QtGui.QIcon.Active, QtGui.QIcon.Off)
-    return icon
+    return vector_icons.colored(draw, GREY, BLUE)
 
 
 def align_icon(edge):

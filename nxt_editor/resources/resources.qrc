@@ -82,41 +82,13 @@
         <file>icons/paragraph_on_hover_12.png</file>
         <file>icons/paragraph_off_12.png</file>
         <file>icons/paragraph_off_hover_12.png</file>
-        <file>icons/play.png</file>
-        <file>icons/play_pressed.png</file>
         <file>icons/step_backward.png</file>
         <file>icons/step_backward_hover.png</file>
         <file>icons/step_backward_pressed.png</file>
-        <file>icons/step_forward.png</file>
-        <file>icons/step_forward_hover.png</file>
-        <file>icons/step_forward_pressed.png</file>
-        <file>icons/pause.png</file>
-        <file>icons/pause_hover.png</file>
         <file>icons/stop_pressed.png</file>
-        <file>icons/clear_breakpoints.png</file>
-        <file>icons/clear_breakpoints_hover.png</file>
-        <file>icons/clear_breakpoints_pressed.png</file>
-        <file>icons/remove_breakpoint.png</file>
-        <file>icons/remove_breakpoint_hover.png</file>
-        <file>icons/remove_breakpoint_pressed.png</file>
-        <file>icons/add_breakpoint.png</file>
-        <file>icons/add_breakpoint_hover.png</file>
-        <file>icons/add_breakpoint_pressed.png</file>
         <file>icons/resume.png</file>
         <file>icons/resume_hover.png</file>
         <file>icons/resume_pressed.png</file>
-        <file>icons/reset_pressed.png</file>
-        <file>icons/reset_hover.png</file>
-        <file>icons/reset.png</file>
-        <file>icons/remove_startpoint.png</file>
-        <file>icons/remove_startpoint_hover.png</file>
-        <file>icons/remove_startpoint_pressed.png</file>
-        <file>icons/add_startpoint.png</file>
-        <file>icons/add_startpoint_hover.png</file>
-        <file>icons/add_startpoint_pressed.png</file>
-        <file>icons/find_startpoint.png</file>
-        <file>icons/find_startpoint_hover.png</file>
-        <file>icons/find_startpoint_pressed.png</file>
         <file>icons/locate_off.png</file>
         <file>icons/locate_off_hover.png</file>
         <file>icons/locate_off_pressed.png</file>
@@ -147,57 +119,9 @@
         <file>icons/distribute_vertical.png</file>
         <file>icons/distribute_vertical_hover.png</file>
         <file>icons/distribute_vertical_pressed.png</file>
-        <file>icons/gridsnap_off.png</file>
-        <file>icons/gridsnap_off_hover.png</file>
-        <file>icons/gridsnap_off_pressed.png</file>
-        <file>icons/gridsnap_on.png</file>
-        <file>icons/gridsnap_on_hover.png</file>
-        <file>icons/gridsnap_on_pressed.png</file>
-        <file>icons/localize_node.png</file>
-        <file>icons/localize_node_hover.png</file>
-        <file>icons/localize_node_pressed.png</file>
-        <file>icons/delete_node.png</file>
-        <file>icons/delete_node_hover.png</file>
-        <file>icons/delete_node_pressed.png</file>
-        <file>icons/paste_node.png</file>
-        <file>icons/paste_node_hover.png</file>
-        <file>icons/paste_node_pressed.png</file>
-        <file>icons/duplicate_node.png</file>
-        <file>icons/duplicate_node_hover.png</file>
-        <file>icons/duplicate_node_pressed.png</file>
-        <file>icons/add_node.png</file>
-        <file>icons/add_node_hover.png</file>
-        <file>icons/add_node_pressed.png</file>
         <file>icons/delete_items.png</file>
         <file>icons/delete_items_hover.png</file>
         <file>icons/delete_items_pressed.png</file>
-        <file>icons/uninstance_node.png</file>
-        <file>icons/uninstance_node_hover.png</file>
-        <file>icons/uninstance_node_pressed.png</file>
-        <file>icons/cut_node.png</file>
-        <file>icons/cut_node_hover.png</file>
-        <file>icons/cut_node_pressed.png</file>
-        <file>icons/clean_node.png</file>
-        <file>icons/clean_node_hover.png</file>
-        <file>icons/clean_node_pressed.png</file>
-        <file>icons/copy_node.png</file>
-        <file>icons/copy_node_hover.png</file>
-        <file>icons/copy_node_pressed.png</file>
-        <file>icons/instance_node.png</file>
-        <file>icons/instance_node_hover.png</file>
-        <file>icons/instance_node_pressed.png</file>
-        <file>icons/global_resolved.png</file>
-        <file>icons/global_resolved_hover.png</file>
-        <file>icons/global_resolved_pressed.png</file>
-        <file>icons/global_unresolved.png</file>
-        <file>icons/global_unresolved_hover.png</file>
-        <file>icons/global_unresolved_pressed.png</file>
-        <file>icons/grid.png</file>
-        <file>icons/grid_hover.png</file>
-        <file>icons/grid_pressed.png</file>
-        <file>icons/implicit_connections.png</file>
-        <file>icons/implicit_connections_hover.png</file>
-        <file>icons/implicit_connections_pressed.png</file>
         <file>icons/accept.png</file>
         <file>icons/accept_hover.png</file>
         <file>icons/accept_pressed.png</file>
@@ -207,12 +131,6 @@
         <file>icons/delete.png</file>
         <file>icons/delete_hover.png</file>
         <file>icons/delete_pressed.png</file>
-        <file>icons/cache.png</file>
-        <file>icons/cache_hover.png</file>
-        <file>icons/frame_sel.png</file>
-        <file>icons/frame_sel_hover.png</file>
-        <file>icons/frame_all.png</file>
-        <file>icons/frame_all_hover.png</file>
         <file>icons/BDiagPattern.png</file>
         <file>icons/diagline_pattern.png</file>
     </qresource>

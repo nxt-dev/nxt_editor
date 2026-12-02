@@ -1,0 +1,147 @@
+"""Icons drawn at the size they are shown, so they are sharp at any size.
+
+A toolbar's icons grow with the editor's font size, and a high DPI screen
+or a host that scales its interface asks for two or three times as many
+pixels again. A picture made at one size is stretched to all of those and
+goes soft. An icon here is drawn again for each size it is asked for: from
+an SVG in resources/icons/vector, or by a function that paints it.
+
+Both are drawn on the toolbar's 17 by 16 grid. An SVG names its colors
+{BODY}, {BACK} and {MARK}: BODY is a node, BACK one behind it, and MARK
+the part that says what the button does, which changes color under the
+mouse and when the button is checked.
+"""
+# Builtin
+import os
+
+# External
+from Qt import QtCore, QtGui, QtSvg
+
+GREY = '#a09e9e'
+DARK = '#808080'
+GREEN = '#49cc54'
+RED = '#c62222'
+BLUE = '#39aae0'
+YELLOW = '#d6b422'
+SNAP_RED = '#b33e3e'
+# The view toggles: a checked grid or lines toggle, and the white of the
+# framing and cache buttons.
+BRIGHT_BLUE = '#31c5ff'
+WHITE = '#f4f4f4'
+SNAP_RED_HOVER = '#ea3434'
+# The grid every icon is drawn on.
+SIZE = QtCore.QSize(17, 16)
+# How strongly an icon is drawn while its button can not be used.
+DISABLED_OPACITY = 0.4
+SVG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                       'resources', 'icons', 'vector')
+
+
+class VectorIconEngine(QtGui.QIconEngine):
+    """Draws an icon at whatever size and screen scale it is asked for.
+
+    :param draw: draw(painter, mode, state), painting the icon on SIZE
+    """
+
+    def __init__(self, draw):
+        super(VectorIconEngine, self).__init__()
+        self.draw = draw
+
+    def paint(self, painter, rect, mode, state):
+        painter.save()
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        painter.setRenderHint(QtGui.QPainter.SmoothPixmapTransform)
+        # As big as fits, in the middle, the grid's shape kept.
+        scale = min(rect.width() / float(SIZE.width()),
+                    rect.height() / float(SIZE.height()))
+        painter.translate(
+            rect.x() + (rect.width() - SIZE.width() * scale) / 2.0,
+            rect.y() + (rect.height() - SIZE.height() * scale) / 2.0)
+        painter.scale(scale, scale)
+        if mode == QtGui.QIcon.Disabled:
+            painter.setOpacity(painter.opacity() * DISABLED_OPACITY)
+            mode = QtGui.QIcon.Normal
+        painter.setPen(QtCore.Qt.NoPen)
+        self.draw(painter, mode, state)
+        painter.restore()
+
+    def scaledPixmap(self, size, mode, state, scale):
+        pixmap = QtGui.QPixmap(max(1, int(round(size.width() * scale))),
+                               max(1, int(round(size.height() * scale))))
+        pixmap.fill(QtCore.Qt.transparent)
+        pixmap.setDevicePixelRatio(scale)
+        painter = QtGui.QPainter(pixmap)
+        self.paint(painter, QtCore.QRect(QtCore.QPoint(), size), mode, state)
+        painter.end()
+        return pixmap
+
+    def pixmap(self, size, mode, state):
+        return self.scaledPixmap(size, mode, state, 1.0)
+
+    def clone(self):
+        return VectorIconEngine(self.draw)
+
+
+def drawn(draw):
+    """An icon painted by draw(painter, mode, state) on SIZE.
+
+    :rtype: QtGui.QIcon
+    """
+    return QtGui.QIcon(VectorIconEngine(draw))
+
+
+def colored(paint, normal, hover=None, on=None, on_hover=None):
+    """An icon painted by paint(painter, color) on SIZE, in the color for
+    how its button is: normal, hover under the mouse, on when checked and
+    on_hover when checked and under the mouse. Each falls back to the one
+    before it.
+
+    :rtype: QtGui.QIcon
+    """
+    hover = hover or normal
+    on = on or normal
+    on_hover = on_hover or (hover if on == normal else on)
+    colors = {(QtGui.QIcon.Off, False): normal,
+              (QtGui.QIcon.Off, True): hover,
+              (QtGui.QIcon.On, False): on,
+              (QtGui.QIcon.On, True): on_hover}
+
+    def draw(painter, mode, state):
+        paint(painter, colors[(state, mode == QtGui.QIcon.Active)])
+    return drawn(draw)
+
+
+_templates = {}
+_renderers = {}
+
+
+def _renderer(name, color):
+    key = (name, color)
+    renderer = _renderers.get(key)
+    if renderer is None:
+        if name not in _templates:
+            with open(os.path.join(SVG_DIR, name + '.svg')) as handle:
+                _templates[name] = handle.read()
+        svg = (_templates[name].replace('{BODY}', GREY)
+               .replace('{BACK}', DARK).replace('{MARK}', color))
+        renderer = QtSvg.QSvgRenderer(QtCore.QByteArray(svg.encode('utf-8')))
+        _renderers[key] = renderer
+    return renderer
+
+
+def paint_svg(painter, name, color):
+    """Paint resources/icons/vector/<name>.svg on SIZE, its {MARK} in color.
+    """
+    _renderer(name, color).render(painter, QtCore.QRectF(
+        0, 0, SIZE.width(), SIZE.height()))
+
+
+def svg(name, normal=GREY, hover=None, on=None, on_hover=None):
+    """The icon in resources/icons/vector/<name>.svg, its {MARK} in the
+    color for how its button is, see colored.
+
+    :rtype: QtGui.QIcon
+    """
+    def paint(painter, color):
+        paint_svg(painter, name, color)
+    return colored(paint, normal, hover, on, on_hover)

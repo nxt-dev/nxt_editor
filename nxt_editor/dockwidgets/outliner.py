@@ -9,7 +9,7 @@ from Qt import QtWidgets, QtGui, QtCore
 import nxt_editor
 from nxt import nxt_path
 from nxt.nxt_layer import LayerReturnTypes
-from nxt_editor import colors, node_search, theme, user_dir
+from nxt_editor import colors, node_search, theme, user_dir, vector_icons
 from nxt_editor.dockwidgets.dock_widget_base import DockWidgetBase
 from nxt_editor.label_edit import NameEditDialog
 
@@ -553,8 +553,7 @@ class Outliner(DockWidgetBase):
         self.main_window = parent
         self.add_node_hotkeys()
         self.setWidget(main)
-        self.start_icon = QtGui.QIcon(
-            QtGui.QPixmap(':icons/icons/add_startpoint.png'))
+        self.start_icon = vector_icons.svg('add_startpoint')
         self.items = {}
         self.sections = {}
         self.matches = []
