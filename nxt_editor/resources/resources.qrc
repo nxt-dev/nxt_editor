@@ -39,7 +39,6 @@
         <file>icons/nxt.svg</file>
         <file>icons/nxt_err.svg</file>
         <file>icons/browse.svg</file>
-        <file>icons/BDiagPattern.png</file>
         <file>icons/diagline_pattern.png</file>
     </qresource>
     <qresource prefix="dark_style">

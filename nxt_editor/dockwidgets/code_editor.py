@@ -237,7 +237,7 @@ class CodeEditor(DockWidgetBase):
         if self.editor.isReadOnly():
             style = '''
             background-color: {BASE};
-            background-image: url(:icons/icons/BDiagPattern.png);
+            background-image: url({STRIPES_IMAGE});
             background-repeat: repeat-xy;
             background-attachment: fixed;'''
         else:

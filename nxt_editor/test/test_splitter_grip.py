@@ -24,11 +24,22 @@ class SplitterGrip(unittest.TestCase):
     def test_each_grip_is_a_file_in_the_faint_text_color(self):
         sheet = nxt_editor.stylesheet()
         for name in ('GRIP_V_IMAGE', 'GRIP_H_IMAGE'):
-            path = theme.grip_image(name)
+            path = theme.sheet_image(name)
             self.assertIn('url(%s)' % path, sheet)
             self.assertTrue(os.path.isfile(path), path)
             with open(path) as handle:
                 self.assertIn(theme.TEXT_FAINT, handle.read())
+
+    def test_read_only_codes_stripes_are_faint_in_the_looks_colors(self):
+        # Black stripes ran through the code on a host's lighter panel.
+        sheet = theme.fill('background-image: url({STRIPES_IMAGE});')
+        path = theme.sheet_image('STRIPES_IMAGE')
+        self.assertIn(path, sheet)
+        with open(path) as handle:
+            svg = handle.read()
+        stripe = theme.mix(theme.BASE, theme.TEXT, 0.09)
+        self.assertIn(stripe.name(), svg)
+        self.assertLess(theme.contrast(stripe, theme.BASE), 1.3)
 
     def test_a_handle_shows_dots_and_no_line(self):
         window = QtWidgets.QWidget()
