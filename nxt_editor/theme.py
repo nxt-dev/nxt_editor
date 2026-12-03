@@ -460,34 +460,43 @@ def fill(sheet):
                   lambda m: str(values.get(m.group(1), m.group(0))), sheet)
 
 
+# Images a stylesheet names, as (shape, width, height, color, line width),
+# the color a function, so it is the look's at the time.
 # A splitter's grip: three dots in the middle of its handle, upright for a
 # handle between side by side panels, lying down for stacked ones. As
-# narrow as the handle, (shape, width, height): Qt fits an image to the
-# handle, and a square one would shrink to specks.
-_GRIPS = {
+# narrow as the handle: Qt fits an image to the handle, and a square one
+# would shrink to specks.
+# Read only code's stripes: thin lines a step from the panel toward the
+# text, far enough apart to read the code through.
+_SHEET_IMAGES = {
     'GRIP_V_IMAGE': ('<circle cx="4" cy="6" r="0.6"/>'
                      '<circle cx="4" cy="12" r="0.6"/>'
-                     '<circle cx="4" cy="18" r="0.6"/>', 8, 24),
+                     '<circle cx="4" cy="18" r="0.6"/>', 8, 24,
+                     lambda: TEXT_FAINT, 2.5),
     'GRIP_H_IMAGE': ('<circle cx="6" cy="4" r="0.6"/>'
                      '<circle cx="12" cy="4" r="0.6"/>'
-                     '<circle cx="18" cy="4" r="0.6"/>', 24, 8),
+                     '<circle cx="18" cy="4" r="0.6"/>', 24, 8,
+                     lambda: TEXT_FAINT, 2.5),
+    'STRIPES_IMAGE': ('<path d="M0 16L16 0M-1 1L1 -1M15 17L17 15"/>',
+                      16, 16, lambda: mix(BASE, TEXT, 0.09).name(), 1),
 }
 
 
-def grip_image(name):
-    """The path of a grip from _GRIPS in TEXT_FAINT, for a stylesheet's
-    url(). A stylesheet takes an image only as a file, so each is written
-    once per color and shape to a folder of its own in the temp folder.
+def sheet_image(name):
+    """The path of an image from _SHEET_IMAGES in the look's colors, for a
+    stylesheet's url(). A stylesheet takes an image only as a file, so
+    each is written once per color and shape to a folder of its own in
+    the temp folder.
 
     :rtype: str, with forward slashes, or '' when it cannot be written
     """
     import tempfile
     import zlib
-    shape, width, height = _GRIPS[name]
+    shape, width, height, color_of, line = _SHEET_IMAGES[name]
     svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" '
            'width="{w}" height="{h}" fill="none" stroke="{c}" '
-           'stroke-width="2.5" stroke-linecap="round">{s}</svg>').format(
-        w=width, h=height, c=TEXT_FAINT, s=shape)
+           'stroke-width="{l}" stroke-linecap="round">{s}</svg>').format(
+        w=width, h=height, c=color_of(), l=line, s=shape)
     folder = os.path.join(tempfile.gettempdir(), 'nxt_editor', 'qss')
     path = os.path.join(folder, '{}_{:08x}.svg'.format(
         name.lower(), zlib.crc32(svg.encode('utf-8'))))
@@ -506,7 +515,7 @@ def _sheet_names():
     """Names made only for a sheet that uses them: EDITOR_SHEET, the
     editor's own, MODERN_SHAPES, the modern sheet for a workflow's buttons
     and boxes where a host draws the rest of the editor, and nothing under
-    any other look, and the splitter grips in _GRIPS.
+    any other look, and the images in _SHEET_IMAGES.
 
     :rtype: dict of name: function of no arguments making the sheet
     """
@@ -518,8 +527,8 @@ def _sheet_names():
         return ''
     names = {'EDITOR_SHEET': nxt_editor.stylesheet,
              'MODERN_SHAPES': modern_shapes}
-    for grip in _GRIPS:
-        names[grip] = lambda grip=grip: grip_image(grip)
+    for image in _SHEET_IMAGES:
+        names[image] = lambda image=image: sheet_image(image)
     return names
 
 
@@ -810,21 +819,6 @@ QTabBar::tab:selected {
     border-bottom: 2px solid {ACCENT};
 }
 '''
-
-
-def readable_on(value, background, least=4.0):
-    """A color moved toward the text color until it reads on a background.
-
-    Layer colors are dimmed for values that come from elsewhere, which is
-    made for the editor's own dark panels. On a host's panel the dimmed
-    color can all but vanish.
-
-    :param value: the color to keep as much of as can be
-    :param background: what it is drawn on
-    :param least: the contrast ratio to reach
-    :rtype: QtGui.QColor
-    """
-    return lifted(value, (background,), least, TEXT)
 
 
 def lifted(value, backgrounds, least, toward):

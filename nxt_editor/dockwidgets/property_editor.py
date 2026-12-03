@@ -242,7 +242,7 @@ class PropertyEditor(DockWidgetBase):
         self.details_layout.addLayout(self.execute_layout, 2, 1)
 
         self.execute_field = LineEdit(parent=self)
-        theme.style(self.execute_field, line_edit_style_factory('white'))
+        theme.style(self.execute_field, line_edit_style_factory())
         self.execute_field.setAlignment(QtCore.Qt.AlignVCenter)
         self.execute_field.editingFinished.connect(self.edit_exec_source)
         self.execute_field.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
@@ -803,36 +803,19 @@ class PropertyEditor(DockWidgetBase):
         errors = self.stage_model.get_node_error(self.node_path,
                                                  self.stage_model.comp_layer)
 
-        # other fields
-        ec = self.stage_model.get_layer_color(self.node_exec_source[0])
-        e_s = line_edit_style_factory(ec, tgt_layer_color)
-        theme.style(self.execute_field, e_s)
-        co_s = line_edit_style_factory(tgt_layer_color=tgt_layer_color)
-        theme.style(self.child_order_field, co_s)
-        cc = self.stage_model.get_layer_color(self.node_comment_source[0])
-        c_s = line_edit_style_factory(cc, tgt_layer_color)
-        theme.style(self.comment_field, c_s)
-
-        # instance field
-        inst_color = self.stage_model.get_layer_color(self.node_inst_source[0])
-        inst_style = line_edit_style_factory(inst_color, tgt_layer_color)
-        theme.style(self.instance_field, inst_style)
-        for error in errors:
-            if error == NODE_ERRORS.INSTANCE:
-                error_style = line_edit_style_factory(inst_color,
-                                                      tgt_layer_color,
-                                                      colors.ERROR.getRgb())
-                theme.style(self.instance_field, error_style)
-            elif error == NODE_ERRORS.EXEC:
-                error_style = line_edit_style_factory(ec,
-                                                      tgt_layer_color,
-                                                      colors.ERROR.getRgb())
-                theme.style(self.execute_field, error_style)
-            elif error == NODE_ERRORS.ORPHANS:
-                error_style = line_edit_style_factory('white',
-                                                      tgt_layer_color,
-                                                      colors.ERROR.getRgb())
-                theme.style(self.child_order_field, error_style)
+        # The fields above the attributes are in plain text: the dots
+        # beside each say which layer its value comes from, and text in
+        # a layer's color was hard to read on the panel.
+        fields = {NODE_ERRORS.EXEC: self.execute_field,
+                  NODE_ERRORS.INSTANCE: self.instance_field,
+                  NODE_ERRORS.ORPHANS: self.child_order_field,
+                  None: self.comment_field}
+        for error, field in fields.items():
+            background = '{BASE}'
+            if error is not None and error in errors:
+                background = colors.ERROR.getRgb()
+            theme.style(field, line_edit_style_factory(
+                tgt_layer_color=tgt_layer_color, bg_color=background))
 
     def display_properties(self):
         # display properties if the node path is valid
@@ -1668,17 +1651,13 @@ class PropertyModel(QtCore.QAbstractTableModel):
         neutral = neutral_text()
         if role == QtCore.Qt.ForegroundRole:
             if not neutral:
+                # The color of the layer the value comes from, exactly as
+                # the graph and the Layer Manager show it. Where it comes
+                # from is in the Locality column, and instanced values
+                # are in italics.
                 attr_name = self._data[row][COLUMNS.name]
-                color = self.node_attr_draw_details[attr_name]['color']
-                if is_local:
-                    shade = QtGui.QColor(color).lighter(150)
-                else:
-                    shade = QtGui.QColor(color).darker(150)
-                if theme.LOOK == theme.LOOK_HOST:
-                    # Dimmed for the editor's own panels, not the host's.
-                    least = 4.0 if is_local else 2.6
-                    return theme.readable_on(shade, theme.BASE, least)
-                return shade
+                return QtGui.QColor(
+                    self.node_attr_draw_details[attr_name]['color'])
             # Bright where this node sets the value, softer where it comes
             # from elsewhere, and both read on the dark panel whatever the
             # layer's color. The type's word is always the softer one.
@@ -1805,6 +1784,7 @@ class AttrsTableView(QtWidgets.QTableView):
                             outline: none;
                             border-radius: 11px;
                             border: 1px solid transparent;
+                            gridline-color: {BORDER};
                         }
 
                         QTableView::item {
@@ -2465,7 +2445,7 @@ class COLUMNS:
         return columns
 
 
-def line_edit_style_factory(txt_color='white', tgt_layer_color='white',
+def line_edit_style_factory(txt_color='{TEXT}', tgt_layer_color='white',
                             bg_color='{BASE}'):
     """Generates a string of a qss style sheet for a line edit. Colors can be
     supplied as strings of color name or hex value. If a color arg receives

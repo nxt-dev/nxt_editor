@@ -188,12 +188,6 @@ class Host(LookCase):
         self.assertEqual(app.font().pointSizeF(), theme.font().pointSizeF())
         self.assertEqual(20, theme.font(20).pixelSize())
 
-    def test_a_dimmed_layer_color_still_reads_on_the_hosts_panel(self):
-        dimmed = QtGui.QColor('#cc3333').darker(150)
-        self.assertLess(theme.contrast(dimmed, theme.BASE), 2.6)
-        shown = theme.readable_on(dimmed, theme.BASE, 2.6)
-        self.assertGreaterEqual(theme.contrast(shown, theme.BASE), 2.6)
-
     def test_colors_are_the_hosts(self):
         self.assertEqual('#444444', theme.BASE)
         self.assertEqual('#2b2b2b', theme.GRAPH)

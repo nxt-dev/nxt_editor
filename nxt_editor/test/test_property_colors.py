@@ -131,13 +131,33 @@ class Rows(unittest.TestCase):
             self.win.model.top_layer))
         local = self.data('name', COLUMNS.value, QtCore.Qt.ForegroundRole)
         inherited = self.data('side', COLUMNS.value, QtCore.Qt.ForegroundRole)
-        self.assertEqual(layer.lighter(150).name(), local.name())
-        self.assertEqual(layer.darker(150).name(), inherited.name())
+        # Exactly the layer's color, as the graph shows it, set here or
+        # not.
+        self.assertEqual(layer.name(), local.name())
+        self.assertEqual(layer.name(), inherited.name())
         self.assertIsNone(self.data('name', COLUMNS.name,
                                     QtCore.Qt.FontRole))
         action.setChecked(True)
         self.assertIs(True, user_dir.user_prefs.get(
             user_dir.USER_PREF.NEUTRAL_PROPERTY_TEXT))
+
+
+class Fields(Rows):
+    """The node's own fields, above its attributes, and the table."""
+
+    def test_the_fields_above_the_attributes_are_in_plain_text(self):
+        self.editor.update_styles()
+        for field in (self.editor.comment_field, self.editor.execute_field,
+                      self.editor.instance_field,
+                      self.editor.child_order_field):
+            sheet = field.styleSheet()
+            self.assertIn('color: %s' % theme.TEXT, sheet,
+                          field.objectName())
+
+    def test_the_table_has_grid_lines_in_every_look(self):
+        # Set on the table itself, so a host drawing it keeps them.
+        self.assertIn('gridline-color: %s' % theme.BORDER,
+                      self.editor.table_view.styleSheet())
 
 
 class TheRowHeader(unittest.TestCase):
