@@ -85,13 +85,15 @@ class Drawn(unittest.TestCase):
 
 class NoPictures(unittest.TestCase):
 
-    def test_no_icon_is_a_picture(self):
+    def test_only_the_unreal_icon_is_a_picture(self):
         resources = os.path.join(os.path.dirname(vector_icons.SVG_DIR),
                                  os.pardir)
         pictures = []
         for folder, _, names in os.walk(resources):
             pictures += [name for name in names if name.endswith('.png')]
-        self.assertEqual([], sorted(pictures))
+        # Unreal takes a plugin's icon only as a 128 pixel picture (see
+        # build/make_unreal_plugin.nxt).
+        self.assertEqual(['nxt_128.png'], sorted(pictures))
 
 
 class InTheEditor(unittest.TestCase):
