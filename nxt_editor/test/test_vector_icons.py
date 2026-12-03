@@ -85,14 +85,13 @@ class Drawn(unittest.TestCase):
 
 class NoPictures(unittest.TestCase):
 
-    def test_only_the_tiled_pattern_is_a_picture(self):
+    def test_no_icon_is_a_picture(self):
         resources = os.path.join(os.path.dirname(vector_icons.SVG_DIR),
                                  os.pardir)
         pictures = []
         for folder, _, names in os.walk(resources):
             pictures += [name for name in names if name.endswith('.png')]
-        # A pattern repeats pixel for pixel, it is not drawn at a size.
-        self.assertEqual(['diagline_pattern.png'], sorted(pictures))
+        self.assertEqual([], sorted(pictures))
 
 
 class InTheEditor(unittest.TestCase):

@@ -14,7 +14,7 @@ import unittest
 from Qt import QtCore, QtGui, QtWidgets
 
 # Internal
-from nxt_editor import theme
+from nxt_editor import colors, theme
 from nxt_editor.constants import FONTS, points_to_px
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
@@ -163,6 +163,46 @@ class Stripes(unittest.TestCase):
         darker = [c for c in seen if theme.luminance(c) <
                   theme.luminance(base) * 0.7]
         self.assertTrue(darker)
+
+    COLORS = ['#ffd800', '#ffffff', '#00e5ff', '#7f7f7f', '#000000',
+              '#1a1a1a', '#00a881'] + [c.name() for c in colors.LAYER_COLORS]
+
+    def test_text_reads_on_a_stripe_at_least_as_well_as_on_the_color(self):
+        # A bright layer's stripes were the panel's dark grey showing
+        # through, under dark text, and some matched the text.
+        for base in self.COLORS:
+            for text in (theme.readable_text(base),
+                         theme.color(theme.NODE_TEXT),
+                         theme.color(theme.DARK_TEXT)):
+                stripe = theme.stripe_color(base, text)
+                with self.subTest(base=base, text=text.name()):
+                    self.assertGreaterEqual(
+                        theme.contrast(stripe, text) + 1e-6,
+                        theme.contrast(base, text))
+                    self.assertNotEqual(stripe.name(), text.name())
+
+    def test_an_unsaved_layers_row_is_its_color_with_no_gaps(self):
+        from nxt_editor.dockwidgets.layer_manager import AliasDelegate
+        panel = QtGui.QColor('#202020')
+        for base in self.COLORS:
+            delegate = AliasDelegate()
+            delegate.is_tgt, delegate.unsaved = True, True
+            image = QtGui.QImage(120, 20,
+                                 QtGui.QImage.Format_ARGB32_Premultiplied)
+            image.fill(panel)
+            painter = QtGui.QPainter(image)
+            delegate.paint_shape(painter, QtGui.QColor(base),
+                                 QtCore.QRect(0, 0, 120, 20))
+            painter.end()
+            text = delegate.text_color(QtGui.QColor(base))
+            stripe = theme.stripe_color(base, text)
+            seen = {QtGui.QColor(image.pixel(x, 10)).name()
+                    for x in range(4, 116)}
+            with self.subTest(base=base):
+                self.assertIn(stripe.name(), seen)
+                worst = min(theme.contrast(c, text) for c in seen)
+                self.assertGreaterEqual(
+                    worst + 0.05, theme.contrast(base, text))
 
 
 class ExecuteIcons(unittest.TestCase):

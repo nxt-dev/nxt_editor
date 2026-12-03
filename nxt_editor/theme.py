@@ -276,23 +276,38 @@ def readable_text(background):
     return color(NODE_TEXT)
 
 
-# Diagonal stripes across an instanced node, so it can be told from one
-# that is not at a glance. Darker than the node, so its white text reads.
+# Diagonal stripes across an instanced node, or a layer with unsaved
+# changes, so it can be told from one that is not at a glance. A shade of
+# the color under them, stepped away from the text on it: darker under
+# light text, lighter under dark text. The text then reads on a stripe at
+# least as well as on the color itself, and never matches one.
 STRIPE_WIDTH = 3.0
 STRIPE_GAP = 6.0
-STRIPE_DARKER = 140
+STRIPE_STEP = 0.3
 
 
-def paint_stripes(painter, rect, base):
-    """Diagonal stripes, a darker shade of base, across rect.
+def stripe_color(base, text=NODE_TEXT):
+    """The stripes' color on base, for text of the given color.
+
+    :rtype: QtGui.QColor
+    """
+    base = QtGui.QColor(base)
+    away = '#000000' if luminance(text) >= luminance(base) else '#ffffff'
+    stripe = mix(base, away, STRIPE_STEP)
+    stripe.setAlpha(base.alpha())
+    return stripe
+
+
+def paint_stripes(painter, rect, base, text=NODE_TEXT):
+    """Diagonal stripes of stripe_color across rect.
 
     :param painter: QPainter, clipped as wanted by the caller
     :param rect: QRectF to stripe
     :param base: the color under them
+    :param text: the color of the text drawn over them
     """
     rect = QtCore.QRectF(rect)
-    stripe = QtGui.QColor(base).darker(STRIPE_DARKER)
-    stripe.setAlpha(QtGui.QColor(base).alpha())
+    stripe = stripe_color(base, text)
     painter.save()
     painter.setClipRect(rect, QtCore.Qt.IntersectClip)
     painter.setRenderHint(QtGui.QPainter.Antialiasing)

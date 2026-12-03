@@ -1059,23 +1059,30 @@ class AliasDelegate(QtWidgets.QStyledItemDelegate):
         self.is_tgt = False
         self.has_selected = False
         self.unsaved = False
-        self.diag_bitmap = QtGui.QBitmap(':icons/icons/diagline_pattern.png')
+
+    def paint_shape(self, painter, color, rect, ellipse=False):
+        """The swatch or the row: filled with the layer's color, and
+        striped when the layer has unsaved changes, the stripes as on an
+        instanced node, stepped away from the text on them."""
+        path = QtGui.QPainterPath()
+        rect = QtCore.QRectF(rect)
+        if ellipse:
+            path.addEllipse(rect)
+        else:
+            path.addRoundedRect(rect, 2, 2)
+        painter.save()
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        painter.fillPath(path, color)
+        if self.unsaved:
+            painter.setClipPath(path)
+            theme.paint_stripes(painter, rect, color, self.text_color(color))
+        painter.restore()
 
     def paint_swatch(self, painter, brush, rect):
         swatch_size = QtCore.QSize(rect.height(), rect.height())
         swatch_rect = QtCore.QRect(rect.topLeft(), swatch_size)
-        painter.setPen(QtCore.Qt.NoPen)
-        if not self.is_tgt:
-            painter.setPen(brush.color())
-        if self.unsaved:
-            diag_brush = QtGui.QBrush(brush.color(), self.diag_bitmap)
-            painter.setBrush(diag_brush)
-        else:
-            painter.setBrush(brush)
-        if self.soloed:
-            painter.drawEllipse(swatch_rect)
-        else:
-            painter.drawRoundedRect(swatch_rect, 2, 2)
+        self.paint_shape(painter, brush.color(), swatch_rect,
+                         ellipse=self.soloed)
 
     def paint_bg(self, painter, bg_brush, rect):
         if self.muted:
@@ -1085,13 +1092,16 @@ class AliasDelegate(QtWidgets.QStyledItemDelegate):
             if not self.is_tgt:
                 pen.setStyle(QtCore.Qt.DashLine)
             painter.setPen(pen)
+            painter.drawRoundedRect(rect, 2, 2)
         elif self.is_tgt:
-            if self.unsaved:
-                diag_brush = QtGui.QBrush(bg_brush.color(), self.diag_bitmap)
-                painter.setBrush(diag_brush)
-            else:
-                painter.setBrush(bg_brush)
-        painter.drawRoundedRect(rect, 2, 2)
+            self.paint_shape(painter, bg_brush.color(), rect)
+
+    def text_color(self, background=None):
+        """Only the target layer's row is filled with its color. Its text
+        is light or dark, whichever reads on that color."""
+        if self.is_tgt and not self.muted and background is not None:
+            return theme.readable_text(background)
+        return QtGui.QColor(QtCore.Qt.white)
 
     def paint_text(self, painter, text, text_rect, background=None):
         if self.soloed:
@@ -1104,12 +1114,7 @@ class AliasDelegate(QtWidgets.QStyledItemDelegate):
             painter.setFont(font)
         if self.unsaved:
             text += '*'
-        # Only the target layer's row is filled with its color. Its text is
-        # light or dark, whichever reads on that color.
-        if self.is_tgt and not self.muted and background is not None:
-            painter.setPen(theme.readable_text(background))
-        else:
-            painter.setPen(QtCore.Qt.white)
+        painter.setPen(self.text_color(background))
         painter.drawText(text_rect, QtCore.Qt.AlignVCenter, text)
 
     def paint(self, painter, option, index):
