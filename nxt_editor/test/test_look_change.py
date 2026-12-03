@@ -89,6 +89,23 @@ class PutInPlace(LookChange):
         self.assertEqual(QtGui.QColor(theme.GRAPH), colors.GRAPH_BG_COLOR)
         self.assertEqual(theme.NODE_RADIUS, NodeGraphicsItem.ROUND_X)
 
+    def test_a_host_widget_hiding_qts_methods_does_not_stop_it(self):
+        # A host's widget, Maya's for one, can have a font attribute where
+        # QWidget has font(). Changing the look went through it and broke.
+        class Hiding(QtWidgets.QLabel):
+            pass
+        widget = Hiding()
+        self.addCleanup(widget.deleteLater)
+        widget.setFont(theme.font())
+        widget.font = QtGui.QFont()
+        widget.property = 'not a method'
+        self.choose(theme.LOOK_MODERN)
+        with mock.patch.object(theme, 'running_host',
+                               return_value=theme.BLENDER):
+            self.choose(theme.LOOK_HOST)
+        self.assertEqual(theme.font_family(),
+                         QtWidgets.QWidget.font(widget).family())
+
     def test_host_on_its_own_is_modern(self):
         self.choose(theme.LOOK_CLASSIC)
         with mock.patch.object(theme, 'running_host', return_value=''),                 mock.patch.object(theme, 'host_colors', return_value={}):

@@ -563,17 +563,22 @@ def redress(old_family=None):
     if app is None:
         return
     family = font_family()
-    widgets = app.allWidgets()
-    for widget in widgets:
-        template = widget.property(STYLE_PROPERTY)
+    # Every widget there is, a host's too, so QWidget's own methods are
+    # called: a host's widget can have put something else under the same
+    # name, such as a font attribute where font() was.
+    qwidget = QtWidgets.QWidget
+    for widget in app.allWidgets():
+        template = qwidget.property(widget, STYLE_PROPERTY)
         if template:
-            widget.setStyleSheet(fill(template))
-        if (old_family and old_family != family and
-                widget.testAttribute(QtCore.Qt.WA_SetFont) and
-                widget.font().family() == old_family):
-            changed = QtGui.QFont(widget.font())
+            qwidget.setStyleSheet(widget, fill(template))
+        if not (old_family and old_family != family and
+                qwidget.testAttribute(widget, QtCore.Qt.WA_SetFont)):
+            continue
+        font = qwidget.font(widget)
+        if font.family() == old_family:
+            changed = QtGui.QFont(font)
             changed.setFamily(family)
-            widget.setFont(changed)
+            qwidget.setFont(widget, changed)
     signals.changed.emit()
     # Asked again: what took the look again can have made new widgets.
     for widget in app.allWidgets():
