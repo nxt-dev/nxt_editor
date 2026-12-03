@@ -1068,7 +1068,9 @@ class AliasDelegate(QtWidgets.QStyledItemDelegate):
     def paint_shape(self, painter, color, rect, ellipse=False):
         """The swatch or the row: filled with the layer's color, and
         striped when the layer has unsaved changes, the stripes as on an
-        instanced node, stepped away from the text on them."""
+        instanced node. They are stepped away from the text the color
+        takes when filling the target row, and drawn so on the swatch too,
+        so they look the same whether or not the layer is the target."""
         path = QtGui.QPainterPath()
         rect = QtCore.QRectF(rect)
         if ellipse:
@@ -1080,7 +1082,8 @@ class AliasDelegate(QtWidgets.QStyledItemDelegate):
         painter.fillPath(path, color)
         if self.unsaved:
             painter.setClipPath(path)
-            theme.paint_stripes(painter, rect, color, self.text_color(color),
+            theme.paint_stripes(painter, rect, color,
+                                theme.readable_text(color),
                                 self.STRIPE_WIDTH, self.STRIPE_GAP)
         painter.restore()
 

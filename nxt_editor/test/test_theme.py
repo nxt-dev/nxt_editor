@@ -204,6 +204,24 @@ class Stripes(unittest.TestCase):
                 self.assertGreaterEqual(
                     worst + 0.05, theme.contrast(base, text))
 
+    def test_a_layers_stripes_stay_the_same_when_it_becomes_the_target(self):
+        from nxt_editor.dockwidgets.layer_manager import AliasDelegate
+
+        def swatch(base, target):
+            delegate = AliasDelegate()
+            delegate.is_tgt, delegate.unsaved = target, True
+            image = QtGui.QImage(20, 20,
+                                 QtGui.QImage.Format_ARGB32_Premultiplied)
+            image.fill(QtGui.QColor('#202020'))
+            painter = QtGui.QPainter(image)
+            delegate.paint_shape(painter, QtGui.QColor(base),
+                                 QtCore.QRect(0, 0, 20, 20))
+            painter.end()
+            return image
+        for base in self.COLORS:
+            with self.subTest(base=base):
+                self.assertEqual(swatch(base, False), swatch(base, True))
+
 
 class ExecuteIcons(unittest.TestCase):
 
