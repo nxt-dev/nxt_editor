@@ -74,6 +74,9 @@ class VectorIconEngine(QtGui.QIconEngine):
         painter.restore()
 
     def scaledPixmap(self, size, mode, state, scale):
+        if scale > 1 and _sizes_in_device_pixels():
+            size = QtCore.QSize(int(round(size.width() / scale)),
+                                int(round(size.height() / scale)))
         pixmap = QtGui.QPixmap(max(1, int(round(size.width() * scale))),
                                max(1, int(round(size.height() * scale))))
         pixmap.fill(QtCore.Qt.transparent)
@@ -88,6 +91,40 @@ class VectorIconEngine(QtGui.QIconEngine):
 
     def clone(self):
         return VectorIconEngine(self.draw, self.size)
+
+
+class _SizeProbe(QtGui.QIconEngine):
+    """Notes the size QIcon asks scaledPixmap for, see
+    _sizes_in_device_pixels."""
+
+    def __init__(self, asked):
+        super(_SizeProbe, self).__init__()
+        self.asked = asked
+
+    def scaledPixmap(self, size, mode, state, scale):
+        self.asked.append(size.width())
+        return QtGui.QPixmap(1, 1)
+
+    def pixmap(self, size, mode, state):
+        return self.scaledPixmap(size, mode, state, 1.0)
+
+    def clone(self):
+        return _SizeProbe(self.asked)
+
+
+_device_pixels = []
+
+
+def _sizes_in_device_pixels():
+    """Whether QIcon gives scaledPixmap its size in the screen's pixels,
+    already times the scale, rather than in the icon's own. Qt has done
+    both, by version and by platform, so it is asked, once.
+    """
+    if not _device_pixels:
+        asked = []
+        QtGui.QIcon(_SizeProbe(asked)).pixmap(QtCore.QSize(10, 10), 2.0)
+        _device_pixels.append(bool(asked) and asked[-1] >= 20)
+    return _device_pixels[0]
 
 
 def drawn(draw, size=SIZE):
