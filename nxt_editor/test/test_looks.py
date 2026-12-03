@@ -134,6 +134,9 @@ class OwnStylesheet(LookCase):
 
 class Modern(LookCase):
 
+    def test_the_property_editor_is_on_the_panel_color(self):
+        self.assertEqual(theme.BASE, theme.SUNKEN)
+
     def test_it_is_the_look_in_use(self):
         self.assertEqual(theme.LOOK_MODERN, theme.LOOK)
         self.assertIn(theme.BASE, nxt_editor.stylesheet())
@@ -153,6 +156,9 @@ class Classic(LookCase):
 
     def test_sheets_written_for_the_old_colors_keep_them(self):
         self.assertEqual('color: #3E3E3E;', theme.restyle('color: #3E3E3E;'))
+
+    def test_the_property_editor_is_on_the_panel_color(self):
+        self.assertEqual(theme.BASE, theme.SUNKEN)
 
     def test_nodes_are_square_and_in_the_code_font(self):
         self.assertEqual(2, theme.NODE_RADIUS)
@@ -212,6 +218,15 @@ class Host(LookCase):
             for ground in (theme.BASE, theme.RAISED, theme.GRAPH):
                 self.assertGreaterEqual(theme.contrast(text, ground), least,
                                         (text, ground))
+
+    def test_the_property_editor_is_on_the_hosts_dark_field_color(self):
+        # On the host's light panel grey the layers' colors in it did not
+        # look as they do on the nodes. Dark, as in the classic look.
+        self.assertEqual('#2b2b2b', theme.SUNKEN)
+        self.assertLess(theme.luminance(theme.SUNKEN),
+                        theme.luminance(theme.BASE))
+        self.assertGreaterEqual(theme.contrast(theme.TEXT, theme.SUNKEN),
+                                theme.TEXT_CONTRAST)
 
     def test_the_editor_window_has_the_looks_text(self):
         palette = theme.text_palette(app.palette())

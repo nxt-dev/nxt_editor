@@ -29,6 +29,11 @@ GRAPH = '#1d1d1d'        # behind the nodes
 BASE = '#242424'         # panels and windows
 RAISED = '#2c2c2c'       # title bars, inputs, buttons
 INPUT = '#1d1d1d'        # inside a text field, list of choices or editor
+# The ground of the Property Editor's fields and attributes, whose text is
+# in the layers' colors: the panels' own, except where a host's panels are
+# a light grey, as Maya's are, and the colors would not look as they do on
+# the nodes. There it is the host's field color, as in the classic look.
+SUNKEN = '#242424'
 BUTTON = '#2c2c2c'       # a push button
 MENU = '#2c2c2c'         # menus, tooltips and the list a choice opens
 HOVER = '#353535'        # anything under the mouse
@@ -761,7 +766,7 @@ def host_colors():
     faint = lifted(name(role.WindowText, role.Disabled), grounds,
                    TEXT_FAINT_CONTRAST, text).name()
     return {
-        'GRAPH': field, 'BASE': window, 'RAISED': raised,
+        'GRAPH': field, 'BASE': window, 'RAISED': raised, 'SUNKEN': field,
         'BUTTON': button, 'MENU': raised,
         'HOVER': mix(raised, text, 0.12).name(),
         'PRESSED': mix(raised, text, 0.22).name(),
@@ -941,6 +946,8 @@ def use_look(look):
     # the raised colors, unless the look says otherwise.
     if 'GRAPH' in values:
         values.setdefault('INPUT', values['GRAPH'])
+    if 'BASE' in values:
+        values.setdefault('SUNKEN', values['BASE'])
     if 'RAISED' in values:
         values.setdefault('BUTTON', values['RAISED'])
         values.setdefault('MENU', values['RAISED'])

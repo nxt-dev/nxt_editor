@@ -274,7 +274,7 @@ class PropertyEditor(DockWidgetBase):
         self.details_layout.addLayout(self.child_order_layout, 3, 1)
 
         self.child_order_field = LineEdit(parent=self)
-        theme.style(self.child_order_field, 'border-radius: 11px; border: 1px solid transparent; background-color: {BASE}')
+        theme.style(self.child_order_field, 'border-radius: 11px; border: 1px solid transparent; background-color: {SUNKEN}')
         self.child_order_field.setFont(FONTS.monospace_font(8))
         self.child_order_field.setAlignment(QtCore.Qt.AlignVCenter)
         self.child_order_field.accept.connect(self.accept_edit_child_order)
@@ -385,7 +385,7 @@ class PropertyEditor(DockWidgetBase):
         # attributes table
         ##################
         self.attributes_widget = QtWidgets.QWidget(self)
-        theme.style(self.attributes_widget, 'background-color: {BASE}')
+        theme.style(self.attributes_widget, 'background-color: {SUNKEN}')
         self.properties_layout.addWidget(self.attributes_widget, 1)
 
         self.attributes_layout = QtWidgets.QVBoxLayout()
@@ -767,7 +767,7 @@ class PropertyEditor(DockWidgetBase):
             self.stage_model.top_layer) or 'transparent'
         pos_style = '''
                     QAbstractSpinBox {
-                        background-color: {BASE};
+                        background-color: {SUNKEN};
                         border: 1px solid transparent;
                         color: {TEXT};
                         padding-top: 2px;
@@ -816,7 +816,7 @@ class PropertyEditor(DockWidgetBase):
                    self.node_comment and self.node_comment_source[0]))
         neutral = neutral_text()
         for field, error, layer in fields:
-            background = '{BASE}'
+            background = '{SUNKEN}'
             if error is not None and error in errors:
                 background = colors.ERROR.getRgb()
             layer_color = None
@@ -1796,6 +1796,7 @@ class AttrsTableView(QtWidgets.QTableView):
                             border-radius: 11px;
                             border: 1px solid transparent;
                             gridline-color: {BORDER};
+                            background-color: {SUNKEN};
                         }
 
                         QTableView::item {
@@ -1814,6 +1815,23 @@ class AttrsTableView(QtWidgets.QTableView):
                         QHeaderView {
                             border-radius: 8px;
                             border: 0px solid transparent;
+                        }
+
+                        /* As the editor's own sheet has them, here too
+                           where a host draws the rest: its header grey
+                           was a light band over the dark rows. */
+                        QHeaderView::section {
+                            background-color: {RAISED};
+                            color: {TEXT};
+                            padding: 2px;
+                        }
+
+                        QHeaderView::section::horizontal {
+                            border-left: 1px solid {GRAPH};
+                        }
+
+                        QHeaderView::section::vertical {
+                            border-top: 1px solid {GRAPH};
                         }
 
                         QHeaderView::section::horizontal::first {
@@ -2457,7 +2475,7 @@ class COLUMNS:
 
 
 def line_edit_style_factory(txt_color='{TEXT}', tgt_layer_color='white',
-                            bg_color='{BASE}', chip_color=None):
+                            bg_color='{SUNKEN}', chip_color=None):
     """Generates a string of a qss style sheet for a line edit. Colors can be
     supplied as strings of color name or hex value. If a color arg receives
     a tuple we assume it is either an rgb or rgba tuple.
