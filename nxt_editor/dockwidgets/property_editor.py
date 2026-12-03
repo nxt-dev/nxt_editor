@@ -1912,6 +1912,10 @@ class LayerRowHeader(QtWidgets.QHeaderView):
     """Row headers filled with the color of the layer each row's value
     comes from, with neutral_text on. They do not scroll sideways with
     the table, so the layer shows beside whichever columns are in view."""
+    #: As wide as the editor's stylesheet makes a row header, whatever
+    #: draws it. A host's style, under the Host application look, made
+    #: one with no text two pixels wide, too narrow to show a chip.
+    CHIP_WIDTH = 15
 
     def __init__(self, parent=None):
         super(LayerRowHeader, self).__init__(QtCore.Qt.Vertical, parent)
@@ -1945,6 +1949,12 @@ class LayerRowHeader(QtWidgets.QHeaderView):
                                if index.isValid() else None)
         self.row_colors = colors_
         self.viewport().update()
+
+    def sectionSizeFromContents(self, logical_index):
+        size = super(LayerRowHeader, self).sectionSizeFromContents(
+            logical_index)
+        return QtCore.QSize(max(size.width(), self.CHIP_WIDTH),
+                            size.height())
 
     def paintSection(self, painter, rect, logical_index):
         painter.save()
