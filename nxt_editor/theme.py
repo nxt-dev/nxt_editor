@@ -298,23 +298,26 @@ def stripe_color(base, text=NODE_TEXT):
     return stripe
 
 
-def paint_stripes(painter, rect, base, text=NODE_TEXT):
+def paint_stripes(painter, rect, base, text=NODE_TEXT, width=STRIPE_WIDTH,
+                  gap=STRIPE_GAP):
     """Diagonal stripes of stripe_color across rect.
 
     :param painter: QPainter, clipped as wanted by the caller
     :param rect: QRectF to stripe
     :param base: the color under them
     :param text: the color of the text drawn over them
+    :param width: how thick each stripe is
+    :param gap: the space between them
     """
     rect = QtCore.QRectF(rect)
     stripe = stripe_color(base, text)
     painter.save()
     painter.setClipRect(rect, QtCore.Qt.IntersectClip)
     painter.setRenderHint(QtGui.QPainter.Antialiasing)
-    pen = QtGui.QPen(stripe, STRIPE_WIDTH)
+    pen = QtGui.QPen(stripe, width)
     pen.setCapStyle(QtCore.Qt.FlatCap)
     painter.setPen(pen)
-    step = STRIPE_WIDTH + STRIPE_GAP
+    step = width + gap
     height = rect.height()
     x = rect.left() - height
     lines = []

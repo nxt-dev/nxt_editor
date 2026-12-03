@@ -1060,6 +1060,11 @@ class AliasDelegate(QtWidgets.QStyledItemDelegate):
         self.has_selected = False
         self.unsaved = False
 
+    # Bolder than an instanced node's, as thick as this panel's stripes
+    # always were, so an unsaved layer stands out in a short row.
+    STRIPE_WIDTH = 5.5
+    STRIPE_GAP = 15.0
+
     def paint_shape(self, painter, color, rect, ellipse=False):
         """The swatch or the row: filled with the layer's color, and
         striped when the layer has unsaved changes, the stripes as on an
@@ -1075,7 +1080,8 @@ class AliasDelegate(QtWidgets.QStyledItemDelegate):
         painter.fillPath(path, color)
         if self.unsaved:
             painter.setClipPath(path)
-            theme.paint_stripes(painter, rect, color, self.text_color(color))
+            theme.paint_stripes(painter, rect, color, self.text_color(color),
+                                self.STRIPE_WIDTH, self.STRIPE_GAP)
         painter.restore()
 
     def paint_swatch(self, painter, brush, rect):
