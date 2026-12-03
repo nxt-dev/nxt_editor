@@ -34,7 +34,8 @@ from nxt_editor.main_window import MainWindow  # noqa: E402
 
 GRAPH = {'version': '1.17', 'alias': 'props', 'color': '#0052aa', 'nodes': {
     '/rig': {'attrs': {'side': {'type': 'raw', 'value': 'L'}}},
-    '/rig/arm': {'attrs': {'name': {'type': 'raw', 'value': 'arm'}}}}}
+    '/rig/arm': {'comment': 'the left arm',
+                 'attrs': {'name': {'type': 'raw', 'value': 'arm'}}}}}
 
 
 class Rows(unittest.TestCase):
@@ -145,14 +146,23 @@ class Rows(unittest.TestCase):
 class Fields(Rows):
     """The node's own fields, above its attributes, and the table."""
 
-    def test_the_fields_above_the_attributes_are_in_plain_text(self):
+    def test_a_fields_layer_shows_as_a_chip_with_neutral_text(self):
+        layer = self.win.model.get_layer_color(self.win.model.top_layer)
         self.editor.update_styles()
-        for field in (self.editor.comment_field, self.editor.execute_field,
-                      self.editor.instance_field,
-                      self.editor.child_order_field):
-            sheet = field.styleSheet()
-            self.assertIn('color: %s' % theme.TEXT, sheet,
-                          field.objectName())
+        sheet = self.editor.comment_field.styleSheet()
+        self.assertIn('color: %s' % theme.TEXT, sheet)
+        self.assertIn('border-left: 5px solid %s' % layer, sheet)
+        # A field with no value has no layer to show.
+        self.assertNotIn('border-left',
+                         self.editor.execute_field.styleSheet())
+
+    def test_a_fields_text_is_its_layers_color_without_it(self):
+        layer = self.win.model.get_layer_color(self.win.model.top_layer)
+        property_editor.set_neutral_text(False)
+        self.editor.update_styles()
+        sheet = self.editor.comment_field.styleSheet()
+        self.assertIn('color: %s' % layer, sheet)
+        self.assertNotIn('border-left', sheet)
 
     def test_the_table_has_grid_lines_in_every_look(self):
         # Set on the table itself, so a host drawing it keeps them.

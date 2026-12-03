@@ -803,19 +803,29 @@ class PropertyEditor(DockWidgetBase):
         errors = self.stage_model.get_node_error(self.node_path,
                                                  self.stage_model.comp_layer)
 
-        # The fields above the attributes are in plain text: the dots
-        # beside each say which layer its value comes from, and text in
-        # a layer's color was hard to read on the panel.
-        fields = {NODE_ERRORS.EXEC: self.execute_field,
-                  NODE_ERRORS.INSTANCE: self.instance_field,
-                  NODE_ERRORS.ORPHANS: self.child_order_field,
-                  None: self.comment_field}
-        for error, field in fields.items():
+        # The fields above the attributes show the layer their value
+        # comes from as the rows below do: their text in its color, or,
+        # with neutral_text, plain text and a chip of the color.
+        # An empty field has no value, so no layer to show.
+        fields = ((self.execute_field, NODE_ERRORS.EXEC,
+                   self.node_execute and self.node_exec_source[0]),
+                  (self.instance_field, NODE_ERRORS.INSTANCE,
+                   self.node_instance and self.node_inst_source[0]),
+                  (self.child_order_field, NODE_ERRORS.ORPHANS, None),
+                  (self.comment_field, None,
+                   self.node_comment and self.node_comment_source[0]))
+        neutral = neutral_text()
+        for field, error, layer in fields:
             background = '{BASE}'
             if error is not None and error in errors:
                 background = colors.ERROR.getRgb()
+            layer_color = None
+            if layer:
+                layer_color = self.stage_model.get_layer_color(layer)
+            text = '{TEXT}' if neutral else layer_color or '{TEXT}'
             theme.style(field, line_edit_style_factory(
-                tgt_layer_color=tgt_layer_color, bg_color=background))
+                text, tgt_layer_color, background,
+                chip_color=layer_color if neutral else None))
 
     def display_properties(self):
         # display properties if the node path is valid
@@ -1248,7 +1258,8 @@ class PropertyEditor(DockWidgetBase):
 
 
 def refresh_neutral_text(editor):
-    """Redraw editor's table after neutral_text changed."""
+    """Redraw editor's table and fields after neutral_text changed."""
+    editor.update_styles()
     table = editor.table_view
     table.viewport().update()
     table.verticalHeader().viewport().update()
@@ -2446,13 +2457,15 @@ class COLUMNS:
 
 
 def line_edit_style_factory(txt_color='{TEXT}', tgt_layer_color='white',
-                            bg_color='{BASE}'):
+                            bg_color='{BASE}', chip_color=None):
     """Generates a string of a qss style sheet for a line edit. Colors can be
     supplied as strings of color name or hex value. If a color arg receives
     a tuple we assume it is either an rgb or rgba tuple.
     :param txt_color: Color the text of the line edit should be.
     :param tgt_layer_color: The color of the current target layer.
     :param bg_color: The color that will fill the background of the line eidit.
+    :param chip_color: a color for a chip along the field's left edge, the
+        layer its value comes from, or None for no chip
     :return: string of qss, for theme.style
     """
 
@@ -2466,24 +2479,27 @@ def line_edit_style_factory(txt_color='{TEXT}', tgt_layer_color='white',
         return rgb
     if isinstance(bg_color, tuple):
         bg_color = handle_rgb(bg_color)
+    chip = ''
+    if chip_color:
+        chip = '; border-left: 5px solid %s' % chip_color
     style = '''
                 QTextEdit,
                 QLineEdit {
                     border-radius: 11px;
-                    border: 1px solid transparent;
+                    border: 1px solid transparent%s;
                     background-color: %s;
                     color: %s
                 }
 
                 QTextEdit:hover,
                 QLineEdit:hover {
-                    border: 1px solid %s
+                    border: 1px solid %s%s
                 }
 
                 QTextEdit:focus,
                 QLineEdit:focus {
-                    border: 2px solid %s
+                    border: 2px solid %s%s
                 }
-                ''' % (bg_color, txt_color, tgt_layer_color,
-                       tgt_layer_color)
+                ''' % (chip, bg_color, txt_color, tgt_layer_color, chip,
+                       tgt_layer_color, chip)
     return style
