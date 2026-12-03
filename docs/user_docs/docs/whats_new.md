@@ -146,6 +146,14 @@ Each item links to the part of the docs that explains it in full.
   that scales its interface, and as the font size grows. Toolbar, Build
   View and panel buttons, checkboxes, radio buttons and arrows are drawn
   for the size they are shown at, in the colors and shapes they had.
+- **Stripes never hide text.** A layer with unsaved changes is striped in
+  the Layer Manager in shades of its own color, no longer with the panel
+  showing through, so its name reads on bright layers too. Its stripes
+  look the same on its swatch and its row, target or not.
+- **The Property Editor is dark in Maya's look too**, as in the classic
+  look: its fields, attribute rows and their header sit on Maya's dark
+  field grey, not its lighter panel grey, so the layers' colors in it
+  look as they do on the nodes.
 
 ## nxt_editor 4.13.0
 
