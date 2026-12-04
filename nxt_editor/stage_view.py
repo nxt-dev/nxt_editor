@@ -727,7 +727,6 @@ class StageView(QtWidgets.QGraphicsView):
             self.isolating = False
             self._isolate_hidden = frozenset()
             self.on_layer_visibility_changed()
-            self.show_status('Showing every node again')
             return
         selected = [path for path in self.model.get_selected_nodes()
                     if not self.node_hidden(path)]
@@ -748,10 +747,6 @@ class StageView(QtWidgets.QGraphicsView):
         self.isolating = True
         self.on_layer_visibility_changed()
         self.frame_nodes(selected)
-        self.show_status('Isolating {}. Isolate Selected again shows every '
-                         'node.'.format(selected[0] if len(selected) == 1
-                                        else '{} nodes'.format(
-                                            len(selected))))
 
     def frame_opened(self):
         """Show a graph the way it is first shown: framed around all of it

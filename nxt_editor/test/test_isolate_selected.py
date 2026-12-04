@@ -99,6 +99,13 @@ class IsolateSelected(unittest.TestCase):
         self.assertTrue(lines)
         self.assertFalse(any(line.isVisible() for line in lines))
 
+    def test_it_says_nothing_on_the_graph(self):
+        self.view.status_label.clear()
+        self.isolate()
+        self.assertEqual('', self.view.status_label.text())
+        self.isolate()
+        self.assertEqual('', self.view.status_label.text())
+
     def test_choosing_it_again_shows_everything(self):
         self.isolate()
         self.isolate()
