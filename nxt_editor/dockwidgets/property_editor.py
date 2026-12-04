@@ -1688,19 +1688,6 @@ class PropertyModel(QtCore.QAbstractTableModel):
                     font.setWeight(QtGui.QFont.DemiBold)
                 return font
 
-        if role == QtCore.Qt.DecorationRole and column == COLUMNS.nxt_type:
-            attr_type = self._data[row][column]
-            color = colors.ATTR_COLORS.get(attr_type, QtCore.Qt.gray)
-            icon = QtGui.QPixmap(QtCore.QSize(10, 10))
-            icon.fill(QtCore.Qt.transparent)
-            painter = QtGui.QPainter(icon)
-            painter.setRenderHint(QtGui.QPainter.Antialiasing)
-            painter.setBrush(color)
-            painter.setPen(QtCore.Qt.NoPen)
-            painter.drawEllipse(QtCore.QPointF(7, 5), 3, 3)
-            del painter
-            return icon
-
         if role == QtCore.Qt.EditRole:
             return self._data[row][column]
 
@@ -1854,6 +1841,10 @@ class AttrsTableView(QtWidgets.QTableView):
         self.setItemDelegateForColumn(COLUMNS.source, self.node_path_delegate)
         self.value_delegate = AttrValueDelegate(parent, self)
         self.setItemDelegateForColumn(COLUMNS.value, self.value_delegate)
+        self.steady_delegate = SteadyHoverDelegate(self)
+        self.setItemDelegate(self.steady_delegate)
+        self.type_delegate = TypeDelegate(self)
+        self.setItemDelegateForColumn(COLUMNS.nxt_type, self.type_delegate)
         # The layer each row's value comes from, as a color in the row
         # header, which stays put however far the table is scrolled.
         self.setVerticalHeader(LayerRowHeader(self))
@@ -2154,7 +2145,71 @@ class TokenLineEdit(QtWidgets.QLineEdit):
         self.setCursorPosition(start + len(completion))
 
 
-class AttrValueDelegate(QtWidgets.QStyledItemDelegate):
+class SteadyHoverDelegate(QtWidgets.QStyledItemDelegate):
+    """A cell drawn the same with the mouse over it as without, on a
+    lighter ground. A stylesheet's hover rule can change a cell's padding
+    from what the table gives it, and hosts' styles lay hovered cells out
+    their own way, so the text moved under the mouse."""
+
+    def paint(self, painter, option, index):
+        if option.state & QtWidgets.QStyle.State_MouseOver:
+            if not option.state & QtWidgets.QStyle.State_Selected:
+                painter.fillRect(option.rect, theme.color(theme.HOVER))
+            option = QtWidgets.QStyleOptionViewItem(option)
+            option.state &= ~QtWidgets.QStyle.State_MouseOver
+        super(SteadyHoverDelegate, self).paint(painter, option, index)
+
+
+class TypeDelegate(SteadyHoverDelegate):
+    """The type column: a dot in the type's color, then its name, laid
+    out here so they never run into each other in any look."""
+    DOT_X = 9        # the dot's center, from the cell's left
+    DOT_RADIUS = 3.5
+    TEXT_X = 18      # where the name starts
+
+    def initStyleOption(self, option, index):
+        super(TypeDelegate, self).initStyleOption(option, index)
+        # The style draws the cell's ground and selection, the rest is
+        # drawn in paint.
+        option.text = ''
+        option.icon = QtGui.QIcon()
+        option.features &= ~QtWidgets.QStyleOptionViewItem.HasDecoration
+
+    def paint(self, painter, option, index):
+        super(TypeDelegate, self).paint(painter, option, index)
+        attr_type = index.data(QtCore.Qt.DisplayRole) or ''
+        rect = QtCore.QRect(option.rect)
+        painter.save()
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        painter.setPen(QtCore.Qt.NoPen)
+        painter.setBrush(QtGui.QColor(colors.ATTR_COLORS.get(
+            attr_type, QtCore.Qt.gray)))
+        painter.drawEllipse(QtCore.QPointF(rect.left() + self.DOT_X,
+                                           rect.center().y() + 0.5),
+                            self.DOT_RADIUS, self.DOT_RADIUS)
+        font = index.data(QtCore.Qt.FontRole) or option.font
+        painter.setFont(font)
+        if option.state & QtWidgets.QStyle.State_Selected:
+            color = QtGui.QColor(QtCore.Qt.white)
+        else:
+            color = index.data(QtCore.Qt.ForegroundRole)
+            color = QtGui.QColor(color.color() if isinstance(
+                color, QtGui.QBrush) else color or theme.TEXT)
+        painter.setPen(color)
+        painter.drawText(rect.adjusted(self.TEXT_X, 0, -3, 0),
+                         QtCore.Qt.AlignVCenter | QtCore.Qt.AlignLeft,
+                         attr_type)
+        painter.restore()
+
+    def sizeHint(self, option, index):
+        size = super(TypeDelegate, self).sizeHint(option, index)
+        font = index.data(QtCore.Qt.FontRole) or option.font
+        width = (self.TEXT_X + 8 + QtGui.QFontMetrics(font).horizontalAdvance(
+            index.data(QtCore.Qt.DisplayRole) or ''))
+        return QtCore.QSize(max(size.width(), width), size.height())
+
+
+class AttrValueDelegate(SteadyHoverDelegate):
     """Edits attribute values in a TokenLineEdit, so tokens and node paths
     complete as they are typed."""
 
