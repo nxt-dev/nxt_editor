@@ -40,6 +40,7 @@ class LayerManager(DockWidgetBase):
         # tree widget
         self.layer_tree = LayerTreeView(self.main_window.layer_actions)
         self.layout.addWidget(self.layer_tree)
+        self.outline_meta_data_mode(self.layer_tree)
 
     def set_stage_model(self, stage_model):
         super(LayerManager, self).set_stage_model(stage_model=stage_model)
@@ -212,6 +213,33 @@ class LayerTreeView(QtWidgets.QTreeView):
             return
         self.model().stage_model.set_selection([nxt_path.WORLD])
 
+    def add_meta_data_menu(self, menu, layer, stage_model, window=None):
+        """The Meta Data submenu of a layer's menu: take the selected
+        nodes' and backdrops' meta data, or all of it, off the layer. Only
+        in Meta Data mode: otherwise it is there, greyed out."""
+        view = getattr(window, 'view', None)
+        backdrop_ids = list(getattr(view, 'selected_backdrops', None) or ())
+        nodes = list(stage_model.get_selected_nodes())
+        sub = menu.addMenu('Meta Data')
+        selected = sub.addAction('Remove Selected')
+        selected.setToolTip("Take the selected nodes' positions and "
+                            'collapse states, and the selected backdrops, '
+                            'off this layer')
+        selected.setEnabled(bool(stage_model.layer_meta_count(
+            layer, nodes, backdrop_ids)))
+        selected.triggered.connect(
+            lambda: stage_model.clear_layer_meta_data(layer, nodes,
+                                                      backdrop_ids))
+        everything = sub.addAction('Remove All')
+        everything.setToolTip('Take every node position, collapse state '
+                              'and backdrop off this layer')
+        everything.setEnabled(bool(stage_model.layer_meta_count(layer)))
+        everything.triggered.connect(
+            lambda: stage_model.clear_layer_meta_data(layer))
+        sub.setToolTipsVisible(True)
+        sub.setEnabled(stage_model.meta_data_mode)
+        return sub
+
     def custom_context_menu(self, pos):
         """Builds context menu to act upon right clicked layer.
         """
@@ -282,6 +310,21 @@ class LayerTreeView(QtWidgets.QTreeView):
             def set_disp_layer():
                 stage_model.set_display_layer(layer)
             menu.addAction("Make Display Layer", set_disp_layer)
+
+        # On for this layer, made the target, or off again, and taking its
+        # meta data off.
+        window = getattr(self.actions, 'main_window', None)
+        display = getattr(window, 'display_actions', None)
+        self.add_meta_data_menu(menu, layer, stage_model, window)
+        if display is not None:
+            meta = display.meta_data_mode_action
+            meta.setChecked(stage_model.meta_data_mode and
+                            layer is stage_model.target_layer)
+            meta.setData(layer)
+            menu.aboutToHide.connect(
+                lambda: QtCore.QTimer.singleShot(
+                    0, lambda: meta.setData(None)))
+            menu.addAction(meta)
 
         self.actions.solo_layer_action.setData(layer)
         soloed = layer.get_soloed()
@@ -373,6 +416,12 @@ class LayerModel(QtCore.QAbstractItemModel):
         self.stage_model.layer_removed.connect(self.reset)
         self.stage_model.layers_restacked.connect(self.reset)
         self.stage_model.selection_changed.connect(self.on_selection_changed)
+        # In Meta Data mode the underline is the layers with meta data for
+        # the selection, which these change.
+        for signal in (self.stage_model.meta_data_mode_changed,
+                       self.stage_model.node_moved,
+                       self.stage_model.collapse_changed):
+            signal.connect(self.on_meta_changed)
         self.stage_model.effected_layers.signal.connect(self.on_command)
         # Layers that indices point at, kept alive for as long as the
         # view may still be holding those indices. See keep().
@@ -416,14 +465,25 @@ class LayerModel(QtCore.QAbstractItemModel):
     def on_command(self):
         self.emit_columns_changed([self.UNSAVED, self.ALIAS_COLUMN])
 
-    def on_selection_changed(self):
+    def on_meta_changed(self, *_args):
+        if self.stage_model.meta_data_mode or _args and isinstance(
+                _args[0], bool):
+            self.on_selection_changed()
+
+    def on_selection_changed(self, *_args):
         self.layers_with_selected = []
-        for idx in self.get_all_layer_indices():
-            for path in self.stage_model.get_selected_nodes():
-                layer = idx.internalPointer()
-                if self.stage_model.node_exists(path, layer):
-                    self.layers_with_selected += [layer]
-                    break
+        selected = self.stage_model.get_selected_nodes()
+        if self.stage_model.meta_data_mode:
+            # The layers with meta data of their own for the selection.
+            self.layers_with_selected = self.stage_model.layers_with_meta(
+                selected)
+        else:
+            for idx in self.get_all_layer_indices():
+                for path in selected:
+                    layer = idx.internalPointer()
+                    if self.stage_model.node_exists(path, layer):
+                        self.layers_with_selected += [layer]
+                        break
         # intentionally broken into 2 calls, because alias and has selected
         # are on opposite sides of the table, allowing emit columns changed
         # to do process both in a list would inavlidate the entire table.

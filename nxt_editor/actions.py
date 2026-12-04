@@ -15,7 +15,7 @@ from nxt_editor import (align, bookmarks, connection_graphics_item,
 from nxt_editor.dockwidgets import code_completion
 from nxt import nxt_layer, DATA_STATE, nxt_path
 from nxt_editor import colors, exec_icons, finder, file_search, file_browser
-from nxt_editor import vector_icons
+from nxt_editor import theme, vector_icons
 from nxt_editor.layer_color_dialog import LayerColorDialog
 
 logger = logging.getLogger('nxt')
@@ -921,6 +921,22 @@ class NodeActions(NxtActionContainer):
             # up alongside them, as one undo.
             view = self.main_window.view
             model = self.main_window.model
+            if model is not None and model.meta_data_mode:
+                # Backdrops are meta data, so they go as they always do, but
+                # from the target layer.
+                if view and view.delete_selected_backdrops():
+                    return
+                # Only meta data is edited in Meta Data mode: the nodes stay,
+                # and what the target layer says of where they are and
+                # whether they are collapsed goes, below them too with the
+                # recursive delete.
+                paths = list(model.get_selected_nodes())
+                if recursive:
+                    for path in list(paths):
+                        paths += model.get_descendants(path, model.comp_layer,
+                                                       include_implied=True)
+                model.remove_node_meta_data(paths)
+                return
             if view and view.selected_points:
                 if not model.selection:
                     view.delete_selected_points()
@@ -1503,8 +1519,56 @@ class DisplayActions(NxtActionContainer):
             hover=vector_icons.BLUE, on=vector_icons.BLUE,
             on_hover=vector_icons.WHITE))
 
+        # META DATA MODE
+        self.meta_data_mode_action = NxtAction(text='Meta Data Mode',
+                                               parent=self)
+        self.meta_data_mode_action.setShortcutContext(
+            QtCore.Qt.WindowShortcut)
+        self.meta_data_mode_action.setCheckable(True)
+        self.meta_data_mode_action.setToolTip(
+            'Move, collapse and expand nodes on the target layer')
+        self.meta_data_mode_action.setWhatsThis(
+            'While on, moving nodes and collapsing or expanding them is '
+            'written to the target layer\'s meta data, rather than the top '
+            'layer\'s, and the Layer Manager underlines the layers with '
+            'meta data for the selected nodes. Remove Meta Data from Target '
+            'Layer, on the node menu, takes it off. Each tab has its own.')
+
+        def set_meta_data_mode(on):
+            model = self.main_window.model
+            if model is None:
+                return
+            layer = self.meta_data_mode_action.data()
+            self.meta_data_mode_action.setData(None)
+            if on and layer is not None and layer is not model.target_layer:
+                # Chosen from a layer's menu: in Meta Data mode on that one.
+                model.set_target_layer(model.get_layer_path(layer))
+            model.meta_data_mode = on
+
+        self.meta_data_mode_action.triggered.connect(set_meta_data_mode)
+        # On, in the color of the outlines and pill it puts up.
+        self.meta_data_mode_action.setIcon(vector_icons.svg(
+            'meta_data', normal=vector_icons.GREY,
+            hover=vector_icons.BLUE, on=theme.META_MODE,
+            on_hover=theme.META_MODE))
+        self.remove_meta_data_action = NxtAction(
+            text='Remove Meta Data from Target Layer', parent=self)
+        self.remove_meta_data_action.setWhatsThis(
+            'Takes the selected nodes\' positions and collapse states off '
+            'the target layer, so the graph shows the next strongest '
+            'layer\'s.')
+
+        def remove_meta_data():
+            model = self.main_window.model
+            if model is not None:
+                model.remove_node_meta_data()
+
+        self.remove_meta_data_action.triggered.connect(remove_meta_data)
+
         self.action_display_order = [self.raw_action, self.resolve_action,
-                                     self.cached_action]
+                                     self.cached_action,
+                                     self.meta_data_mode_action,
+                                     self.remove_meta_data_action]
 
 
 class StageViewActions(NxtActionContainer):

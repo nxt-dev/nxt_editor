@@ -61,6 +61,7 @@ NODE_TEXT = '#f2f2f2'
 DARK_TEXT = '#141414'          # text on a bright layer color
 BRIGHT = 0.3                 # the luminance past which text goes dark
 SELECTED = '#ffb547'         # the outline of a selected node
+META_MODE = '#c77dff'        # the outline and pill of Meta Data mode
 HOVERED = '#ffffff'
 GRID_MINOR = (255, 255, 255, 9)
 GRID_MAJOR = (255, 255, 255, 20)

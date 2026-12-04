@@ -60,6 +60,8 @@ class DockWidgetBase(QDockWidget):
         # set graph model
         self.stage_model = graph_model
         self.model_signal_connections = []
+        # See outline_meta_data_mode.
+        self.meta_outline = None
 
     def set_stage_model(self, stage_model):
         """Sets the stage model for docwidgets to use, also calls the
@@ -68,9 +70,39 @@ class DockWidgetBase(QDockWidget):
         """
         if self.stage_model:
             self.set_stage_model_connections(self.stage_model, False)
+            if self.meta_outline is not None:
+                self._connect_meta_outline(self.stage_model, False)
         self.stage_model = stage_model
         if self.stage_model:
             self.set_stage_model_connections(self.stage_model, True)
+            if self.meta_outline is not None:
+                self._connect_meta_outline(self.stage_model, True)
+        self.show_meta_data_mode()
+
+    def outline_meta_data_mode(self, widget):
+        """Outline widget, the panel's main part, while the graph is in
+        Meta Data mode. See mode_outline."""
+        from nxt_editor.mode_outline import ModeOutline
+        self.meta_outline = ModeOutline(widget)
+        if self.stage_model:
+            self._connect_meta_outline(self.stage_model, True)
+        self.show_meta_data_mode()
+
+    def _connect_meta_outline(self, model, connect):
+        signal = model.meta_data_mode_changed
+        if connect:
+            signal.connect(self.show_meta_data_mode)
+            return
+        try:
+            signal.disconnect(self.show_meta_data_mode)
+        except (RuntimeError, TypeError):
+            pass
+
+    def show_meta_data_mode(self, *_args):
+        if self.meta_outline is None:
+            return
+        self.meta_outline.set_on(bool(self.stage_model and
+                                      self.stage_model.meta_data_mode))
 
     def set_stage_model_connections(self, model, connect):
         """Connect and disconnect signals from the docwidget.

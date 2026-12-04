@@ -24,10 +24,11 @@ Which nodes a backdrop holds is not saved. It is whatever sits inside it
 when it is moved, the way Nuke does it, so renaming, deleting or pasting
 nodes never leaves a backdrop holding paths that are gone.
 
-Like node positions, backdrops are authored on the top layer and every
-layer's are shown, a higher layer's taking the place of a lower one's with
-the same id. Deleting a backdrop a lower layer made writes ``null`` over
-it on the top layer, which hides it.
+Like node positions, backdrops are authored on the top layer, or the
+target layer in Meta Data mode, and every layer's are shown, a higher
+layer's taking the place of a lower one's with the same id. Deleting a
+backdrop a lower layer made writes ``null`` over it on the layer being
+written to, which hides it from there up.
 """
 # Built-in
 import copy

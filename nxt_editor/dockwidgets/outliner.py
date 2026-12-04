@@ -542,6 +542,7 @@ class Outliner(DockWidgetBase):
         self.tree.setExpandsOnDoubleClick(False)
         self.tree.setMouseTracking(True)
         self.tree.setItemDelegate(NodeRowDelegate(self.tree))
+        self.outline_meta_data_mode(self.tree)
         self.tree.itemSelectionChanged.connect(self.on_tree_selection)
         self.tree.itemDoubleClicked.connect(self.on_double_click)
         self.tree.arrowClicked.connect(self.on_arrow_click)

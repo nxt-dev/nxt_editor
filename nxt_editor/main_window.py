@@ -1160,9 +1160,11 @@ QCheckBox::indicator {
         if view == self.previous_view:
             return
         self.previous_view = view
-        # Each graph is isolated on its own.
+        # Each graph is isolated, and in Meta Data mode, on its own.
         self.view_actions.isolate_action.setChecked(
             getattr(view, 'isolating', False))
+        self.display_actions.meta_data_mode_action.setChecked(
+            view.model.meta_data_mode)
         uid = view.model.uid
         self.last_focused_start = 0
         if uid in self.open_files.keys():
@@ -1806,6 +1808,8 @@ class DisplayToolBar(ToolBar):
         self.addAction(self.display_actions.resolve_action)
         self.addAction(self.display_actions.cached_action)
         self.addSeparator()
+        self.addAction(self.display_actions.meta_data_mode_action)
+        self.addSeparator()
         # Connection view
         self.addAction(self.view_actions.grid_action)
         self.lines_menu = self.view_actions.lines_menu(self)
@@ -1976,6 +1980,7 @@ class MenuBar(QtWidgets.QMenuBar):
         self.view_menu.addAction(self.display_actions.raw_action)
         self.view_menu.addAction(self.display_actions.resolve_action)
         self.view_menu.addAction(self.display_actions.cached_action)
+        self.view_menu.addAction(self.display_actions.meta_data_mode_action)
         self.view_menu.addSeparator()
         self.view_menu.addMenu(self.view_actions.lines_menu(self.view_menu))
         self.view_menu.addAction(self.view_actions.curved_action)

@@ -27,6 +27,7 @@ from nxt_editor import sub_graphs, user_dir, wires
 from nxt_editor.dialogs import NxtWarningDialog
 from nxt_editor.layer_color_dialog import LayerColorDialog
 from nxt_editor.mini_map import MiniMap, node_scene_rect
+from nxt_editor.mode_outline import ModeOutline, meta_mode_text
 from nxt_editor.commands import *
 from nxt_editor import colors
 from .user_dir import USER_PREF, user_prefs
@@ -318,6 +319,11 @@ class StageView(QtWidgets.QGraphicsView):
         self.model.backdrops_changed.connect(self.draw_backdrops)
         self.model.layer_visibility_changed.connect(
             self.on_layer_visibility_changed)
+        # Meta Data mode: an outline around the graph and a pill naming it.
+        self.meta_outline = ModeOutline(self, pill=True)
+        self.model.meta_data_mode_changed.connect(self.show_meta_data_mode)
+        self.model.target_layer_changed.connect(self.show_meta_data_mode)
+        self.model.layer_alias_changed.connect(self.show_meta_data_mode)
         self.model.status_message.connect(self.show_status)
         self.model.wires_changed.connect(self.draw_wires)
         # The node a build is running, so each step redraws only it and the
@@ -711,6 +717,17 @@ class StageView(QtWidgets.QGraphicsView):
             graphic.setVisible(not self.isolating and
                                backdrop_id not in hidden_backdrops)
         self.mini_map.mark_dirty()
+
+    def show_meta_data_mode(self, *_args):
+        """Outline the graph, and name the mode and its layer in a pill,
+        while it is in Meta Data mode."""
+        on = self.model.meta_data_mode
+        self.meta_outline.set_on(on, meta_mode_text(self.model) if on
+                                 else '')
+        action = getattr(getattr(self.main_window, 'display_actions', None),
+                         'meta_data_mode_action', None)
+        if action is not None and self.main_window.view is self:
+            action.setChecked(on)
 
     def isolate_selected(self):
         """Show only the selected nodes, the nodes under them and the
@@ -1889,10 +1906,9 @@ class StageView(QtWidgets.QGraphicsView):
         return nodes, inner
 
     def _position_layer(self):
-        """The layer node positions are written to, see mouseReleaseEvent."""
-        if self.model.target_layer.layer_idx() == 0:
-            return self.model.target_layer
-        return self.model.top_layer
+        """The layer node positions are written to: the top layer, or the
+        target layer in Meta Data mode. See StageModel.meta_layer."""
+        return self.model.meta_layer
 
     def _nodes_rect(self, node_graphics):
         """Scene rectangle around nodes, the children stacked under them
@@ -2626,11 +2642,8 @@ class StageView(QtWidgets.QGraphicsView):
                             node_positions[item.node_path] = pos
 
                     if node_positions:
-                        if self.model.target_layer.layer_idx() == 0:
-                            layer = self.model.target_layer
-                        else:
-                            layer = self.model.top_layer
-                        self.model.set_nodes_pos(node_positions, layer=layer)
+                        self.model.set_nodes_pos(
+                            node_positions, layer=self._position_layer())
 
         # complete connection action
         if self.potential_connection and event.button() is QtCore.Qt.LeftButton:
@@ -3038,6 +3051,8 @@ class StageView(QtWidgets.QGraphicsView):
             menu.addAction(self.exec_actions.execute_hierarchy_action)
         if selected_nodes_count > 0:
             menu.addAction(self.authoring_actions.disable_node_action)
+        if selected_nodes_count > 0 and self.model.meta_data_mode:
+            menu.addAction(self.main_window.display_actions.remove_meta_data_action)
         if selected_nodes_count > 0 or self.isolating:
             # Checked while isolating, where choosing it shows everything.
             isolate = self.view_actions.isolate_action

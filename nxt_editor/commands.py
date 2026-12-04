@@ -831,6 +831,66 @@ class PushNodePositions(NxtCommand):
         self.redo_effected_layer(layer.real_path)
 
 
+class SetLayerMetaData(NxtCommand):
+
+    """Write node positions or collapse states onto one layer's own meta
+    data, or take them off it. What the graph shows is then the strongest
+    layer's, as when the graph is composited."""
+    changes_comp = False
+
+    def __init__(self, changes, model, layer_path, text):
+        """
+        :param changes: {'positions' or 'collapse': {node path: value, or
+            None to take it off}}
+        """
+        super(SetLayerMetaData, self).__init__(model)
+        self.layer_path = layer_path
+        self.new = copy.deepcopy(changes)
+        layer = model.lookup_layer(layer_path)
+        # What the layer itself had, None where it had nothing, so undo
+        # takes away what it did not have rather than leave a copy.
+        self.old = {}
+        for key, values in changes.items():
+            own = getattr(layer, key)
+            self.old[key] = {path: copy.deepcopy(own.get(path))
+                             for path in values}
+        self.setText(text)
+
+    def _write(self, changes):
+        model = self.model
+        layer = model.lookup_layer(self.layer_path)
+        comp = model.comp_layer
+        for key, values in changes.items():
+            own = getattr(layer, key)
+            shown = getattr(comp, key)
+            for path, value in values.items():
+                if value is None:
+                    own.pop(path, None)
+                else:
+                    own[path] = copy.deepcopy(value)
+                strongest = model.strongest_meta(key, path)
+                if strongest is None:
+                    shown.pop(path, None)
+                else:
+                    shown[path] = copy.deepcopy(strongest)
+            if key == 'positions':
+                for path in values:
+                    model.node_moved.emit(path, list(model.get_node_pos(path)))
+            elif key == 'collapse':
+                model.collapse_changed.emit(tuple(values))
+        return layer
+
+    @processing
+    def undo(self):
+        self._write(self.old)
+        self.undo_effected_layer(self.layer_path)
+
+    @processing
+    def redo(self):
+        layer = self._write(self.new)
+        self.redo_effected_layer(layer.real_path)
+
+
 class SetBackdrops(NxtCommand):
 
     """Add, change or remove backdrops on one layer."""

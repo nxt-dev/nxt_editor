@@ -123,6 +123,7 @@ class StageModel(QtCore.QObject):
     breaks_changed = QtCore.Signal(tuple)  # new break point paths
     skips_changed = QtCore.Signal(tuple)  # new skip point paths
     collapse_changed = QtCore.Signal(tuple)  # node paths where changed
+    meta_data_mode_changed = QtCore.Signal(bool)
     backdrops_changed = QtCore.Signal()
     wires_changed = QtCore.Signal()  # line style or points
     bookmarks_changed = QtCore.Signal()
@@ -159,6 +160,9 @@ class StageModel(QtCore.QObject):
         self.refresh_exec_framing_from_pref()
         # model states
         self._data_state = DATA_STATE.RESOLVED
+        # Meta Data mode: where node positions and collapse states go. See
+        # meta_layer. Each tab has its own, off when it opens.
+        self._meta_data_mode = False
         # Each tab has its own, starting from whatever was last chosen.
         self._implicit_connections = user_dir.user_prefs.get(
             user_dir.USER_PREF.SHOW_IMPLICIT, True)
@@ -541,6 +545,133 @@ class StageModel(QtCore.QObject):
     def data_state(self, value):
         self._data_state = value
         self.data_state_changed.emit(value)
+
+    @property
+    def meta_data_mode(self):
+        """Whether node positions and collapse states are written to the
+        target layer, rather than the top layer as they always are."""
+        return self._meta_data_mode
+
+    @meta_data_mode.setter
+    def meta_data_mode(self, value):
+        value = bool(value)
+        if value == self._meta_data_mode:
+            return
+        self._meta_data_mode = value
+        self.meta_data_mode_changed.emit(value)
+
+    @property
+    def meta_layer(self):
+        """The layer moving, collapsing and expanding nodes write to: the
+        target layer in Meta Data mode, the top layer otherwise."""
+        if self._meta_data_mode:
+            return self.target_layer
+        return self.top_layer
+
+    def strongest_meta(self, key, node_path):
+        """A node's position or collapse state as the graph shows it: the
+        strongest layer's that has one, or None.
+
+        :param key: 'positions' or 'collapse'
+        """
+        for layer in self.stage._sub_layers:
+            values = getattr(layer, key)
+            if node_path in values:
+                return values[node_path]
+        return None
+
+    def layers_with_meta(self, node_paths):
+        """The layers with a position or collapse state of their own for
+        any of the nodes."""
+        found = []
+        for layer in self.stage._sub_layers:
+            for path in node_paths:
+                if path in layer.positions or path in layer.collapse:
+                    found.append(layer)
+                    break
+        return found
+
+    def set_layer_meta(self, changes, layer, text):
+        """Write positions or collapse states onto one layer's own meta
+        data, or take them off it, as one undo.
+
+        :param changes: {'positions' or 'collapse': {node path: value, or
+            None to take it off}}
+        """
+        changes = {key: values for key, values in changes.items() if values}
+        if not changes:
+            return
+        self.undo_stack.push(SetLayerMetaData(changes, model=self,
+                                              layer_path=layer.real_path,
+                                              text=text))
+
+    def remove_node_meta_data(self, node_paths=None, layer=None):
+        """Take the nodes' positions and collapse states off a layer, the
+        target layer by default. The graph then shows the next strongest
+        layer's.
+
+        :return: how many values were taken off
+        """
+        layer = layer or self.target_layer
+        if node_paths is None:
+            node_paths = self.get_selected_nodes()
+        return self.clear_layer_meta_data(layer, node_paths=node_paths,
+                                          backdrop_ids=())
+
+    def layer_meta_count(self, layer, node_paths=None, backdrop_ids=None):
+        """How many positions, collapse states and backdrops a layer has
+        of its own, of the nodes and backdrops given, or of all with both
+        None."""
+        return sum(len(found) for found in self._layer_meta(
+            layer, node_paths, backdrop_ids).values())
+
+    def _layer_meta(self, layer, node_paths, backdrop_ids):
+        everything = node_paths is None and backdrop_ids is None
+        found = {}
+        for key in ('positions', 'collapse'):
+            values = getattr(layer, key)
+            found[key] = (list(values) if everything else
+                          [path for path in node_paths or ()
+                           if path in values])
+        own = backdrops.layer_backdrops(layer)
+        found['backdrops'] = (list(own) if everything else
+                              [bd for bd in backdrop_ids or () if bd in own])
+        return found
+
+    def clear_layer_meta_data(self, layer, node_paths=None,
+                              backdrop_ids=None):
+        """Take meta data off one layer, as one undo: the nodes' positions
+        and collapse states and the backdrops the layer itself has, or,
+        with both None, all of its meta data. The graph then shows the
+        next strongest layer's.
+
+        :return: how many were taken off
+        """
+        found = self._layer_meta(layer, node_paths, backdrop_ids)
+        count = sum(len(values) for values in found.values())
+        if not count:
+            return 0
+        if node_paths is None and backdrop_ids is None:
+            text = 'Remove all meta data from {}'.format(layer.get_alias())
+        elif len(node_paths or ()) == 1 and not backdrop_ids:
+            text = 'Remove meta data of {} from {}'.format(
+                node_paths[0], layer.get_alias())
+        else:
+            text = 'Remove meta data of the selection from {}'.format(
+                layer.get_alias())
+        stack = self.undo_stack
+        stack.beginMacro(text)
+        try:
+            self.set_layer_meta({key: {path: None for path in found[key]}
+                                 for key in ('positions', 'collapse')},
+                                layer, text)
+            if found['backdrops']:
+                stack.push(SetBackdrops(
+                    {bd: backdrops.ABSENT for bd in found['backdrops']},
+                    model=self, layer_path=layer.real_path, text=text))
+        finally:
+            stack.endMacro()
+        return count
 
     @property
     def implicit_connections(self):
@@ -2738,6 +2869,8 @@ class StageModel(QtCore.QObject):
         :param layer: Layer object defaults to the top layer
         :return: None
         """
+        if layer is None and self.meta_layer is not self.top_layer:
+            layer = self.meta_layer
         layer_path = self.get_layer_path(layer, fallback=LAYERS.TOP)
         if not isinstance(node_paths, (list, tuple)):
             node_paths = [node_paths]
@@ -2750,6 +2883,13 @@ class StageModel(QtCore.QObject):
             for node_path in node_path_copy:
                 node_paths += self.get_descendants(node_path, self.comp_layer,
                                                    include_implied=True)
+        if layer is not None and layer is not self.top_layer:
+            # Onto that layer's own collapse states only, see meta_layer.
+            self.set_layer_meta({'collapse': {
+                path: bool(value) for path in node_paths}}, layer,
+                '{} on {}'.format('Collapse' if value else 'Expand',
+                                  layer.get_alias()))
+            return
         cmd = SetNodeCollapse(node_paths=node_paths, value=value, model=self,
                               layer_path=layer_path)
         self.undo_stack.push(cmd)
@@ -2837,13 +2977,21 @@ class StageModel(QtCore.QObject):
 
     def set_nodes_pos(self, node_positions, layer=None):
         if not layer:
-            layer = self.top_layer
+            layer = self.meta_layer
         clean_positions = {}
         for node_path, pos in node_positions.items():
             if len(nxt_path.str_path_to_node_namespace(node_path)) > 1:
                 continue
             clean_positions[node_path] = pos
         if not clean_positions:
+            return
+        if layer is not self.top_layer:
+            # Onto that layer's own positions only, see meta_layer.
+            self.set_layer_meta({'positions': {
+                path: list(pos) for path, pos in clean_positions.items()}},
+                layer, 'Move {} on {}'.format(
+                    list(clean_positions)[0] if len(clean_positions) == 1
+                    else 'nodes', layer.get_alias()))
             return
         cmd = SetNodesPosition(node_positions=clean_positions, model=self,
                                layer_path=layer.real_path)
@@ -2896,7 +3044,8 @@ class StageModel(QtCore.QObject):
         return self.get_backdrops().get(backdrop_id)
 
     def add_backdrop(self, record, backdrop_id=None):
-        """Add a backdrop to the top layer.
+        """Add a backdrop to the top layer, or the target layer in Meta
+        Data mode, see meta_layer.
 
         :return: the new backdrop's id
         """
@@ -2927,16 +3076,19 @@ class StageModel(QtCore.QObject):
         return record
 
     def remove_backdrops(self, backdrop_ids):
-        """Take backdrops away. The nodes in them stay where they are."""
-        top = self.top_layer
-        below = backdrops.merged(self.stage._sub_layers[1:])
+        """Take backdrops away, on the top layer or, in Meta Data mode, the
+        target layer. The nodes in them stay where they are."""
+        layer = self.meta_layer
+        layers = self.stage._sub_layers
+        below = backdrops.merged(layers[layers.index(layer) + 1:])
+        own = backdrops.layer_backdrops(layer)
         changes = {}
         for backdrop_id in backdrop_ids:
             if backdrop_id in below:
-                # A lower layer made it, and only the top layer is written,
-                # so it is hidden rather than removed.
+                # A lower layer made it, and only this layer is written, so
+                # it is hidden from here up rather than removed.
                 changes[backdrop_id] = None
-            elif backdrop_id in backdrops.layer_backdrops(top):
+            elif backdrop_id in own:
                 changes[backdrop_id] = backdrops.ABSENT
         if not changes:
             return
@@ -2947,14 +3099,18 @@ class StageModel(QtCore.QObject):
         self.set_backdrops(changes, text=text)
 
     def set_backdrops(self, changes, text='Edit backdrop'):
-        """Write backdrop records onto the top layer, as one undo.
+        """Write backdrop records onto the top layer, or the target layer
+        in Meta Data mode, as one undo.
 
         :param changes: {id: record, None or backdrops.ABSENT}
         """
         if not changes:
             return
-        cmd = SetBackdrops(changes, model=self,
-                           layer_path=self.top_layer.real_path, text=text)
+        layer = self.meta_layer
+        if layer is not self.top_layer:
+            text = '{} on {}'.format(text, layer.get_alias())
+        cmd = SetBackdrops(changes, model=self, layer_path=layer.real_path,
+                           text=text)
         self.undo_stack.push(cmd)
 
     # Camera bookmarks, see nxt_editor.bookmarks ----------------------------
@@ -3245,7 +3401,7 @@ class StageModel(QtCore.QObject):
         :param layer: NxtLayer or None, defaults to top layer
         """
         if not layer:
-            layer = self.top_layer
+            layer = self.meta_layer
         clean_positions = {}
         for node_path in node_paths:
             if nxt_path.get_root_path(node_path) != node_path:
@@ -3253,6 +3409,9 @@ class StageModel(QtCore.QObject):
             clean_positions[node_path] = self.get_pos_offset(node_path,
                                                              offset, layer)
         if not clean_positions:
+            return
+        if layer is not self.top_layer:
+            self.set_nodes_pos(clean_positions, layer=layer)
             return
         cmd = SetNodesPosition(node_positions=clean_positions, model=self,
                                layer_path=layer.real_path)
@@ -3304,7 +3463,10 @@ class StageModel(QtCore.QObject):
         """
         if isinstance(offset, (int, float)):
             offset = [offset, offset]
-        layer_pos = layer.positions.get(node_path, [0, 0])
+        layer_pos = layer.positions.get(node_path)
+        if layer_pos is None:
+            # Nothing of its own yet: from where the node is shown.
+            layer_pos = self.get_node_pos(node_path)
         new_layer_pos = [c1 + c2 for c1, c2 in zip(layer_pos, offset)]
         key = user_dir.USER_PREF.GRID_SNAP
         if user_dir.user_prefs.get(key, False):
