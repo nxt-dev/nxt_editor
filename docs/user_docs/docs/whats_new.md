@@ -154,6 +154,19 @@ Each item links to the part of the docs that explains it in full.
   look: its fields, attribute rows and their header sit on Maya's dark
   field grey, not its lighter panel grey, so the layers' colors in it
   look as they do on the nodes.
+- **Code reads better in Maya's look.** The Code Editor sits on Maya's dark
+  field grey, not its lighter panel grey, and the line the cursor is on is
+  a shade darker than the code, not a band of black.
+- **Show the AI Assistant a picture.** Paste or drop one into the message
+  box, or use **Picture**, to send screenshots of a graph, an error or a
+  rig with your message. They show in the chat, and stay with it.
+- **Isolate Selected** (`I`, or right click a node) shows only the
+  selected nodes, the nodes under them and the parents they are in, and
+  hides the rest of the graph until you choose it again. Only what the
+  graph shows changes: no layer is hidden and the graph runs the same.
+- **Edit > Preferences opens while you type in the Code Editor.** Typing
+  there still never sets off the graph's hotkeys, such as `Q`, `W` and
+  `E` or `Ctrl+S`, but their menu entries are no longer greyed out.
 
 ## nxt_editor 4.13.0
 
