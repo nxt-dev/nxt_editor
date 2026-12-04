@@ -1160,6 +1160,9 @@ QCheckBox::indicator {
         if view == self.previous_view:
             return
         self.previous_view = view
+        # Each graph is isolated on its own.
+        self.view_actions.isolate_action.setChecked(
+            getattr(view, 'isolating', False))
         uid = view.model.uid
         self.last_focused_start = 0
         if uid in self.open_files.keys():
@@ -1965,6 +1968,7 @@ class MenuBar(QtWidgets.QMenuBar):
         self.view_menu.setTearOffEnabled(True)
         self.view_menu.addAction(self.view_actions.frame_selection_action)
         self.view_menu.addAction(self.view_actions.frame_all_action)
+        self.view_menu.addAction(self.view_actions.isolate_action)
         self.view_menu.addAction(self.view_actions.frame_on_open_action)
         self.bookmarks_menu = self.view_actions.bookmarks_menu(self.view_menu)
         self.view_menu.addMenu(self.bookmarks_menu)

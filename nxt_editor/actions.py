@@ -1657,6 +1657,27 @@ class StageViewActions(NxtActionContainer):
             'frame_selection', normal=vector_icons.WHITE,
             hover=vector_icons.BLUE))
 
+        # Isolate: only the selected nodes and their hierarchy in sight.
+        self.isolate_action = NxtAction(text='Isolate Selected',
+                                        parent=self)
+        self.isolate_action.setShortcut('I')
+        self.isolate_action.setCheckable(True)
+        self.isolate_action.setToolTip('Show only the selected nodes and '
+                                       'their hierarchy, or everything again')
+        self.isolate_action.setWhatsThis(
+            'Shows only the selected nodes in this graph, with the nodes '
+            'under them and the parents they are in, and hides the rest '
+            'until it is chosen again. Only what the graph shows changes: '
+            'nothing is hidden on a layer, run differently or saved.')
+
+        def isolate():
+            view = self.main_window.view
+            if view is not None:
+                view.isolate_selected()
+                self.isolate_action.setChecked(view.isolating)
+
+        self.isolate_action.triggered.connect(isolate)
+
         # Frame all when a graph is opened. The view reads the preference
         # when it first shows a graph, so there is nothing to call here.
         self.frame_on_open_action = BoolUserPrefAction(
@@ -1834,6 +1855,7 @@ class StageViewActions(NxtActionContainer):
                                      self.neutral_property_text_action,
                                      self.frame_all_action,
                                      self.frame_selection_action,
+                                     self.isolate_action,
                                      self.frame_on_open_action,
                                      self.add_bookmark_action] + \
             self.go_to_bookmark_actions + [

@@ -877,6 +877,7 @@ class Outliner(DockWidgetBase):
         view_actions = getattr(window, 'view_actions', None)
         if view_actions is not None:
             self.tree.addAction(view_actions.frame_selection_action)
+            self.tree.addAction(view_actions.isolate_action)
 
     def on_double_click(self, item, column=0):
         """Double click a row as you would its node: collapse or expand

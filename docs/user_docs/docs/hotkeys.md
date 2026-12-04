@@ -73,6 +73,7 @@ Preferences finds a hotkey by its name or its keys.
 | Display Node Tooltips       |                                                       | Display Node Tooltips            |             |
 | Frame All                   |         Frames all nodes so they are visible.         | Frame all nodes                  |      A      |
 | Frame Selection             |               Frames the selected node.               | Frame selected node              |      F      |
+| Isolate Selected            | Shows only the selected nodes in this graph, with the nodes under them and the parents they are in, and hides the rest until it is chosen again. Only what the graph shows changes: nothing is hidden on a layer, run differently or saved. | Show only the selected nodes and their hierarchy, or everything again | I |
 | Add Bookmark...             | Save the part of the graph in view under a name, to go back to from the Bookmarks menu. Saved with the graph. | Bookmark this view of the graph | Ctrl+B |
 | Go to Bookmark 1            | Show the part of the graph saved as the graph's bookmark number 1. | Go to Bookmark 1 | Ctrl+1 |
 | Go to Bookmark 2            | Show the part of the graph saved as the graph's bookmark number 2. | Go to Bookmark 2 | Ctrl+2 |

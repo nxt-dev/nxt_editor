@@ -265,6 +265,10 @@ class StageView(QtWidgets.QGraphicsView):
         # The nodes hidden with their layers, worked out once each time
         # visibility is applied. See apply_layer_visibility.
         self._hidden_nodes = frozenset()
+        # Isolate Selected: whether it is on, and the nodes it hides. See
+        # isolate_selected.
+        self.isolating = False
+        self._isolate_hidden = frozenset()
         # What a backdrop being moved or resized started from, see
         # backdrop_press.
         self._backdrop_drag = None
@@ -684,12 +688,12 @@ class StageView(QtWidgets.QGraphicsView):
         A hidden child takes no room under its parent, so the children
         after it close up, and open up again when it is shown.
         """
-        hiding = bool(self.model.hidden_layer_paths())
+        hiding = bool(self.model.hidden_layer_paths()) or self.isolating
         if not hiding and not self._layers_were_hidden:
             return
         self._layers_were_hidden = hiding
         was_hidden = self._hidden_nodes
-        self._hidden_nodes = self.model.hidden_nodes()
+        self._hidden_nodes = self.model.hidden_nodes() | self._isolate_hidden
         for node_path, graphic in list(self._node_graphics.items()):
             graphic.setVisible(node_path not in self._hidden_nodes)
         changed = was_hidden ^ self._hidden_nodes
@@ -704,8 +708,50 @@ class StageView(QtWidgets.QGraphicsView):
         self.update_lines_shown()
         hidden_backdrops = self.model.hidden_backdrop_ids()
         for backdrop_id, graphic in self._backdrop_graphics.items():
-            graphic.setVisible(backdrop_id not in hidden_backdrops)
+            graphic.setVisible(not self.isolating and
+                               backdrop_id not in hidden_backdrops)
         self.mini_map.mark_dirty()
+
+    def isolate_selected(self):
+        """Show only the selected nodes, the nodes under them and the
+        parents they are in, which keep them where they are, and hide the
+        rest of the graph and its backdrops: or, while isolating, show
+        everything again.
+
+        Only what this view shows changes. Nothing is hidden on a layer,
+        the comp and what runs are as they were, and nothing is saved.
+        What is hidden is decided now, so a node made while isolating is
+        shown.
+        """
+        if self.isolating:
+            self.isolating = False
+            self._isolate_hidden = frozenset()
+            self.on_layer_visibility_changed()
+            self.show_status('Showing every node again')
+            return
+        selected = [path for path in self.model.get_selected_nodes()
+                    if not self.node_hidden(path)]
+        if not selected:
+            self.show_status('Select the nodes to isolate')
+            return
+        self.finish_drawing()
+        world = nxt_path.WORLD
+        keep = set()
+        for path in selected:
+            while path and path != world and path not in keep:
+                keep.add(path)
+                path = nxt_path.get_parent_path(path)
+        under = tuple(path + nxt_path.NODE_SEP for path in selected)
+        self._isolate_hidden = frozenset(
+            path for path in self._node_graphics
+            if path not in keep and not path.startswith(under))
+        self.isolating = True
+        self.on_layer_visibility_changed()
+        self.frame_nodes(selected)
+        self.show_status('Isolating {}. Isolate Selected again shows every '
+                         'node.'.format(selected[0] if len(selected) == 1
+                                        else '{} nodes'.format(
+                                            len(selected))))
 
     def frame_opened(self):
         """Show a graph the way it is first shown: framed around all of it
@@ -838,7 +884,16 @@ class StageView(QtWidgets.QGraphicsView):
 
     def show_hidden_status(self, hidden):
         """Say why the view stayed put: the nodes it was asked to show are
-        on layers hidden in the graph."""
+        on layers hidden in the graph, or isolating hides them."""
+        if self.isolating and all(path in self._isolate_hidden
+                                  for path in hidden):
+            if len(hidden) == 1:
+                text = '{} is hidden while isolating'.format(hidden[0])
+            else:
+                text = '{} nodes are hidden while isolating'.format(
+                    len(hidden))
+            self.show_status(text)
+            return
         if len(hidden) == 1:
             text = '{} is on a layer hidden in the graph'.format(hidden[0])
         else:
@@ -2988,6 +3043,11 @@ class StageView(QtWidgets.QGraphicsView):
             menu.addAction(self.exec_actions.execute_hierarchy_action)
         if selected_nodes_count > 0:
             menu.addAction(self.authoring_actions.disable_node_action)
+        if selected_nodes_count > 0 or self.isolating:
+            # Checked while isolating, where choosing it shows everything.
+            isolate = self.view_actions.isolate_action
+            isolate.setChecked(self.isolating)
+            menu.addAction(isolate)
             menu.addSeparator()
         if selected_nodes_count <= 1:
             menu.addAction(self.authoring_actions.add_node_action)
