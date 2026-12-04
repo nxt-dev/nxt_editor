@@ -21,7 +21,7 @@ from nxt_editor.dockwidgets.dock_widget_base import DockWidgetBase
 from nxt_editor.pixmap_button import PixmapButton
 from nxt_editor import vector_icons
 from nxt_editor.label_edit import LabelEdit
-from nxt_editor import colors, theme, user_dir
+from nxt_editor import colors, theme, typed_keys, user_dir
 from nxt_editor.decorator_widgets import OpinionDots
 from nxt import DATA_STATE, nxt_path, tokens
 from nxt.tokens import TOKENTYPE
@@ -602,8 +602,6 @@ class NxtCodeEditor(ZoomedFont, QtWidgets.QPlainTextEdit):
         self.ce_widget = parent
         self.stage_model = parent.stage_model
         self.ce_actions = parent.ce_actions
-        # Mapping to hold onto the enabled state of actions while editing code
-        self.action_states = {}
         self.format_characters_on = False
         self.standard_menu = None
         # Set by the CodeEditor dock once the overlays exist.
@@ -2196,45 +2194,30 @@ class NxtCodeEditor(ZoomedFont, QtWidgets.QPlainTextEdit):
         self.prev_v_scroll_value = self.verticalScrollBar().value()
         self.prev_h_scroll_value = self.horizontalScrollBar().value()
 
-    def suspend_global_actions(self):
-        """Stand the main window's actions down while typing goes on here.
+    def keep_from_window(self, widget, event):
+        """Keep a key typed in widget, this editor or one of its find
+        fields, from the main window's shortcuts, so typing here cannot
+        save a layer or delete a node. Only the keys are kept: the actions
+        stay enabled, and their menu entries work while typing. See
+        typed_keys.keep_from_window.
 
-        The event filter does not stop them, so they are disabled outright.
-        Suspending twice would record the already disabled states as if
-        they were the real ones, and restoring would then leave the whole
-        main window greyed out: Save Layer among them, with no way back
-        short of restarting. The find and go to line fields suspend on
-        their own focus as well, so that second call is a normal thing to
-        happen, not a bug to guard against elsewhere.
+        :return: whether the event was taken
         """
-        if self.action_states:
-            return
-        for a in self.ce_widget.main_window.get_global_actions():
-            self.action_states[a] = a.isEnabled()
-            a.setEnabled(False)
+        if event.type() not in (QtCore.QEvent.ShortcutOverride,
+                                QtCore.QEvent.KeyPress):
+            return False
+        # Asked during construction too, before there is a window.
+        ce_widget = getattr(self, 'ce_widget', None)
+        window = getattr(ce_widget, 'main_window', None)
+        if window is None:
+            return False
+        return typed_keys.keep_from_window(widget, event,
+                                           window.get_global_actions())
 
-    def restore_global_actions(self):
-        for a, state in self.action_states.items():
-            a.setEnabled(state)
-        self.action_states = {}
-
-    def hideEvent(self, event):
-        # Losing focus is not the only way to stop typing here. Being
-        # hidden, by selecting a node with no code or closing the tab,
-        # leaves the actions disabled with nothing left to re-enable them.
-        self.restore_global_actions()
-        super(NxtCodeEditor, self).hideEvent(event)
-
-    def focusInEvent(self, event):
-        self.suspend_global_actions()
-        super(NxtCodeEditor, self).focusInEvent(event)
-
-    def focusOutEvent(self, event):
-        self.restore_global_actions()
-        if self.standard_menu:
-            if self.standard_menu.isVisible():
-                return QtWidgets.QPlainTextEdit.focusOutEvent(self, event)
-        return QtWidgets.QPlainTextEdit.focusOutEvent(self, event)
+    def event(self, event):
+        if self.keep_from_window(self, event):
+            return True
+        return super(NxtCodeEditor, self).event(event)
 
     def contextMenuEvent(self, event):
         # Place the cursor under the mouse if nothing is selected
@@ -2303,6 +2286,11 @@ class NxtCodeEditor(ZoomedFont, QtWidgets.QPlainTextEdit):
                 self.set_completion_shortcuts(True)
             return False
         if event.type() == QtCore.QEvent.Type.ShortcutOverride:
+            # Not handed on to the text edit, whose own claim on keys would
+            # stop the editor's shortcuts. Only the window's are kept from
+            # typing here, see keep_from_window.
+            if widget is self:
+                self.keep_from_window(self, event)
             return True
         return False
 

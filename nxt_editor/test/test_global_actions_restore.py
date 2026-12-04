@@ -1,14 +1,17 @@
-"""The main window's actions must come back after typing in the code editor.
+"""Typing in the code editor never sets off the main window's shortcuts,
+and the main window's menus still work while it has focus.
 
-The code editor disables every main window action while it has focus, so
-typing cannot fire them. It recorded their enabled states to put back
-afterwards. Suspending twice recorded the already disabled states as the
-real ones, and restoring then left the whole main window greyed out. Save
-Layer was the one people noticed: the layer really was modified, closing
-still offered to save it, but the menu entry could not be clicked.
+The editor used to disable every main window action while it had focus,
+so typing could not fire them. Their menu entries were greyed out with
+them: Edit > Preferences could not be opened until focus went elsewhere,
+and a second disable once left Save Layer greyed out for good. Now the
+editor, and its find and go to line fields, only claim the keys: Qt asks
+the widget with focus before a shortcut fires, and they say they want
+any key that is a window shortcut. The actions stay enabled.
 
-A second suspend is a normal thing to happen: the find and go to line
-fields suspend on their own focus, on top of the editor having done so.
+The keys are sent through Qt, as typing is, so the editor's own handling
+of them is what is tested: calling its event() directly once passed while
+Q, W and E typed in it switched the Raw, Resolved and Cached views.
 """
 # Builtin
 import os
@@ -16,82 +19,105 @@ import sys
 import unittest
 
 # External
-from Qt import QtWidgets
+from Qt import QtCore, QtTest, QtWidgets
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 
 from nxt_editor.main_window import MainWindow  # noqa: E402
 
+CTRL = QtCore.Qt.ControlModifier
 
-class GlobalActionsComeBack(unittest.TestCase):
+
+class TypingKeepsTheWindowsKeys(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
         os.chdir(os.path.dirname(__file__))
         cls.win = MainWindow(filepath="StageInstanceTest.nxt")
-        cls.editor = cls.win.code_editor.editor
+        cls.win.show()
         app.processEvents()
+        model = cls.win.model
+        model.set_selection([model.get_descendants('/')[0]])
+        app.processEvents()
+        cls.code_editor = cls.win.code_editor
+        cls.editor = cls.code_editor.editor
 
     @classmethod
     def tearDownClass(cls):
+        cls.code_editor.exit_editing()
         cls.win.close()
         cls.win = None
 
     def setUp(self):
-        self.editor.restore_global_actions()
-        self.save_action = self.win.layer_actions.save_layer_action
-        self.save_action.setEnabled(True)
-
-    def enabled(self):
-        return [a.isEnabled() for a in self.win.get_global_actions()]
-
-    def test_suspend_then_restore(self):
-        before = self.enabled()
-        self.editor.suspend_global_actions()
-        self.assertFalse(any(self.enabled()), 'nothing should be live')
-        self.editor.restore_global_actions()
-        self.assertEqual(before, self.enabled())
-
-    def test_suspending_twice_still_restores(self):
-        # The editor takes focus, then a find field does. Both suspend.
-        before = self.enabled()
-        self.editor.suspend_global_actions()
-        self.editor.suspend_global_actions()
-        self.editor.restore_global_actions()
-        self.assertEqual(before, self.enabled(),
-                         'a second suspend recorded the disabled states and '
-                         'restoring made them permanent')
-
-    def test_save_layer_survives_it(self):
-        self.editor.suspend_global_actions()
-        self.editor.suspend_global_actions()
-        self.editor.restore_global_actions()
-        self.assertTrue(self.save_action.isEnabled(),
-                        'Save Layer stayed greyed out')
-
-    def test_hiding_the_editor_restores(self):
-        # Selecting a node with no code hides the frame the editor sits
-        # in, and the editor never gets a focus out to put things back.
-        # Only something on screen can be hidden: in a window that was
-        # never shown no hide event is sent at all, and whether the actions
-        # came back then depended on the PySide6 version, not the editor.
-        code_frame = self.win.code_editor.code_frame
-        self.win.show()
-        code_frame.show()
+        self.code_editor.enter_editing()
+        self.win.activateWindow()
+        self.editor.setFocus()
         app.processEvents()
-        self.assertTrue(self.editor.isVisible(), 'nothing on screen to hide')
-        before = self.enabled()
-        self.editor.suspend_global_actions()
-        code_frame.hide()
-        app.processEvents()
-        self.assertEqual(before, self.enabled(),
-                         'hiding the editor stranded the actions disabled')
-        code_frame.show()
+        self.assertIs(self.editor, app.focusWidget())
 
-    def test_restore_without_suspend_is_harmless(self):
-        before = self.enabled()
-        self.editor.restore_global_actions()
-        self.assertEqual(before, self.enabled())
+    def counted(self, *actions):
+        fired = []
+        for action in actions:
+            action.triggered.connect(
+                lambda *_, name=action.text(): fired.append(name))
+            self.addCleanup(action.triggered.disconnect)
+        return fired
+
+    def window_actions(self, *keys):
+        return [a for a in self.win.get_global_actions()
+                if a.shortcut().toString() in keys]
+
+    def test_the_menus_stay_usable_while_typing(self):
+        self.assertTrue(all(a.isEnabled() for a in self.window_actions(
+            'Ctrl+,', 'Ctrl+S', 'Q')))
+        prefs = self.win.app_actions.preferences_action
+        self.assertTrue(prefs.isEnabled(), 'Preferences was greyed out')
+
+    def test_letters_type_and_never_set_off_their_hotkeys(self):
+        # Q, W and E switch the Raw, Resolved and Cached views.
+        views = self.window_actions('Q', 'W', 'E')
+        self.assertEqual(3, len(views))
+        fired = self.counted(*views)
+        self.editor.clear()
+        QtTest.QTest.keyClicks(self.editor, 'qwe')
+        app.processEvents()
+        self.assertEqual([], fired)
+        self.assertEqual('qwe', self.editor.toPlainText())
+
+    def test_the_find_field_types_them_too(self):
+        fired = self.counted(*self.window_actions('Q', 'W', 'E'))
+        self.editor.open_find()
+        app.processEvents()
+        field = self.editor.find_widget.find_field
+        field.clear()
+        field.setFocus()
+        app.processEvents()
+        QtTest.QTest.keyClicks(field, 'qwe')
+        app.processEvents()
+        self.assertEqual([], fired)
+        self.assertEqual('qwe', field.text())
+        self.editor.find_widget.close_bar()
+
+    def test_a_window_shortcut_with_ctrl_is_kept_from_the_window(self):
+        save = self.win.layer_actions.save_layer_action
+        self.assertEqual('Ctrl+S', save.shortcut().toString())
+        fired = self.counted(save)
+        QtTest.QTest.keyClick(self.editor, QtCore.Qt.Key_S, CTRL)
+        app.processEvents()
+        self.assertEqual([], fired)
+
+    def test_the_editors_own_key_wins_over_the_windows(self):
+        # Ctrl+= sizes the editor's font, and the whole window's from
+        # anywhere else.
+        own = [a for a in self.code_editor.ce_actions.actions()
+               if a.shortcut().toString() == 'Ctrl+=']
+        window = self.window_actions('Ctrl+=')
+        self.assertTrue(own and window)
+        fired_own, fired_window = self.counted(*own), self.counted(*window)
+        QtTest.QTest.keyClick(self.editor, QtCore.Qt.Key_Equal, CTRL)
+        app.processEvents()
+        self.assertEqual(len(own), len(fired_own))
+        self.assertEqual([], fired_window)
 
 
 if __name__ == '__main__':

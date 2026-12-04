@@ -102,16 +102,12 @@ class OverlayLineEdit(QtWidgets.QLineEdit):
         super(OverlayLineEdit, self).__init__(parent=parent)
         self.editor = editor
 
-    def focusInEvent(self, event):
-        # The editor stands the main window's shortcuts down while it has
-        # focus so typing cannot fire them. Typing happens in here too, so
-        # keep them down rather than handing Ctrl+N back mid search.
-        self.editor.suspend_global_actions()
-        super(OverlayLineEdit, self).focusInEvent(event)
-
-    def focusOutEvent(self, event):
-        self.editor.restore_global_actions()
-        super(OverlayLineEdit, self).focusOutEvent(event)
+    def event(self, event):
+        # Typing happens in here too, so the main window's shortcuts are
+        # kept from it as they are from the editor: no Ctrl+N mid search.
+        if self.editor.keep_from_window(self, event):
+            return True
+        return super(OverlayLineEdit, self).event(event)
 
     def keyPressEvent(self, event):
         key = event.key()

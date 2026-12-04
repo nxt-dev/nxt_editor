@@ -57,6 +57,17 @@ def has_own_shortcut(widget, event):
     :param event: QKeyEvent
     :rtype: bool
     """
+    return own_action(widget, event) is not None
+
+
+def own_action(widget, event):
+    """The action of widget's own, or of a panel it is in, that the key
+    sets off, or None.
+
+    :param widget: QWidget with focus
+    :param event: QKeyEvent
+    :rtype: QtWidgets.QAction or None
+    """
     sequence = key_sequence(event)
     owner = widget
     while owner is not None:
@@ -73,11 +84,69 @@ def has_own_shortcut(widget, event):
             for shortcut in action.shortcuts():
                 if (shortcut.matches(sequence) ==
                         QtGui.QKeySequence.ExactMatch):
-                    return True
+                    return action
         if owner.isWindow():
             break
         owner = owner.parentWidget()
+    return None
+
+
+def sets_off(actions, event):
+    """Whether the key is the shortcut of one of actions.
+
+    :param actions: QActions
+    :param event: QKeyEvent
+    :rtype: bool
+    """
+    sequence = key_sequence(event)
+    for action in actions:
+        if not action.isEnabled():
+            continue
+        for shortcut in action.shortcuts():
+            if shortcut.matches(sequence) == QtGui.QKeySequence.ExactMatch:
+                return True
     return False
+
+
+def keep_from_window(widget, event, window_actions):
+    """Keep a key from the window's shortcuts while typing goes on in
+    widget, such as the code editor: Ctrl+S or Delete there edit the text,
+    not the graph. Call it from the widget's event(), and return True when
+    it does. The actions stay enabled, so their menu entries can still be
+    clicked while typing.
+
+    Qt asks the widget with focus for a key before a shortcut fires, with
+    a ShortcutOverride event, and a window shortcut's key is claimed. It
+    then comes to the widget as a key press, and a key that types is
+    typed. Where the widget, or a panel it is in, has its own shortcut on
+    the same key, with Ctrl or Alt, such as the code
+    editor's Ctrl+= for its font, that one is set off: with both live Qt
+    would set off neither.
+
+    :param widget: QWidget with focus
+    :param event: any QEvent
+    :param window_actions: the window's shortcuts that typing should not
+        set off
+    :return: whether the event was taken
+    :rtype: bool
+    """
+    kind = event.type()
+    if kind not in (QtCore.QEvent.ShortcutOverride, QtCore.QEvent.KeyPress):
+        return False
+    if not sets_off(window_actions, event):
+        return False
+    if kind == QtCore.QEvent.ShortcutOverride:
+        event.accept()
+        return True
+    if is_typing(event):
+        # A letter types, whatever is bound to it, such as Q, W and E
+        # for the Raw, Resolved and Cached views.
+        return False
+    action = own_action(widget, event)
+    if action is None:
+        return False
+    action.trigger()
+    return True
 
 
 def wants_typed_key(widget, event):
