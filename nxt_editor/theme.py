@@ -30,9 +30,10 @@ BASE = '#242424'         # panels and windows
 RAISED = '#2c2c2c'       # title bars, inputs, buttons
 INPUT = '#1d1d1d'        # inside a text field, list of choices or editor
 # The ground of the Property Editor's fields and attributes, whose text is
-# in the layers' colors: the panels' own, except where a host's panels are
-# a light grey, as Maya's are, and the colors would not look as they do on
-# the nodes. There it is the host's field color, as in the classic look.
+# in the layers' colors, and of the Code Editor's code: the panels' own,
+# except where a host's panels are a light grey, as Maya's are, and colors
+# and code would not read as well on it. There it is the host's darker
+# field color, as in the classic look.
 SUNKEN = '#242424'
 BUTTON = '#2c2c2c'       # a push button
 MENU = '#2c2c2c'         # menus, tooltips and the list a choice opens
@@ -501,7 +502,7 @@ _SHEET_IMAGES = {
                      '<circle cx="18" cy="4" r="0.6"/>', 24, 8,
                      lambda: TEXT_FAINT, 2.5),
     'STRIPES_IMAGE': ('<path d="M0 16L16 0M-1 1L1 -1M15 17L17 15"/>',
-                      16, 16, lambda: mix(BASE, TEXT, 0.09).name(), 1),
+                      16, 16, lambda: mix(SUNKEN, TEXT, 0.09).name(), 1),
 }
 
 

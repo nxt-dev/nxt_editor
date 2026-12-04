@@ -236,12 +236,12 @@ class CodeEditor(DockWidgetBase):
     def update_background(self):
         if self.editor.isReadOnly():
             style = '''
-            background-color: {BASE};
+            background-color: {SUNKEN};
             background-image: url({STRIPES_IMAGE});
             background-repeat: repeat-xy;
             background-attachment: fixed;'''
         else:
-            style = 'background-color: {BASE};'
+            style = 'background-color: {SUNKEN};'
         theme.style(self.code_widget, style)
 
     def sync_overlay_geometry(self):
@@ -578,6 +578,9 @@ class NxtCodeEditor(ZoomedFont, QtWidgets.QPlainTextEdit):
 
     # Opening char -> closing char inserted automatically while editing
     AUTO_PAIRS = {'(': ')', '[': ']', '{': '}', '"': '"', "'": "'"}
+    # The line the cursor is on, this much darker than the code's ground:
+    # a shade of it in every look, never a fixed black on a host's grey.
+    CURRENT_LINE_STEP = 0.25
 
     def __init__(self, show_line_numbers=True, highlight_current_line=True,
                  syntax_highlighter=None, indent='    ',
@@ -727,11 +730,11 @@ class NxtCodeEditor(ZoomedFont, QtWidgets.QPlainTextEdit):
         # current line highlight settings
         self.current_line_highlight = highlight_current_line
         self.current_line_number = None
-        self.current_line_color = QtGui.QColor('#181818')
         self.occurrence_color = QtGui.QColor('#2E4451')
         self.bracket_color = QtGui.QColor('#3F6079')
         self.unmatched_bracket_color = QtGui.QColor('#7A3030')
         self.cursorPositionChanged.connect(self.cursor_moved)
+        theme.signals.changed.connect(self.highlight_current_line)
 
         # completion
         self.completer = QtWidgets.QCompleter([], self)
@@ -1260,6 +1263,10 @@ class NxtCodeEditor(ZoomedFont, QtWidgets.QPlainTextEdit):
         self.highlight_current_line()
         self.highlight_occurrences()
         self.highlight_brackets()
+
+    @property
+    def current_line_color(self):
+        return theme.mix(theme.SUNKEN, '#000000', self.CURRENT_LINE_STEP)
 
     def highlight_current_line(self):
         if not self.current_line_highlight:

@@ -37,9 +37,9 @@ class SplitterGrip(unittest.TestCase):
         self.assertIn(path, sheet)
         with open(path) as handle:
             svg = handle.read()
-        stripe = theme.mix(theme.BASE, theme.TEXT, 0.09)
+        stripe = theme.mix(theme.SUNKEN, theme.TEXT, 0.09)
         self.assertIn(stripe.name(), svg)
-        self.assertLess(theme.contrast(stripe, theme.BASE), 1.3)
+        self.assertLess(theme.contrast(stripe, theme.SUNKEN), 1.3)
 
     def test_a_handle_shows_dots_and_no_line(self):
         window = QtWidgets.QWidget()

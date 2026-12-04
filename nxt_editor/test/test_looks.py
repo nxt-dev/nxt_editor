@@ -228,6 +228,17 @@ class Host(LookCase):
         self.assertGreaterEqual(theme.contrast(theme.TEXT, theme.SUNKEN),
                                 theme.TEXT_CONTRAST)
 
+    def test_code_is_on_the_dark_ground_and_its_line_a_shade_of_it(self):
+        # The code was on the host's light panel grey, and the cursor's
+        # line jumped to near black across it.
+        from nxt_editor.dockwidgets.code_editor import NxtCodeEditor
+        line = theme.mix(theme.SUNKEN, '#000000',
+                         NxtCodeEditor.CURRENT_LINE_STEP)
+        self.assertLess(theme.luminance(line), theme.luminance(theme.SUNKEN))
+        self.assertLess(theme.contrast(line, theme.SUNKEN), 1.4)
+        self.assertGreaterEqual(theme.contrast(theme.TEXT, line),
+                                theme.TEXT_CONTRAST)
+
     def test_the_editor_window_has_the_looks_text(self):
         palette = theme.text_palette(app.palette())
         for role in (QtGui.QPalette.WindowText, QtGui.QPalette.Text):
