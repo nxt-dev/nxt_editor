@@ -53,6 +53,14 @@ the empty space offers **New Graph** and **Open...**.
 - **Zoom** with the scroll wheel, or hold `Alt` and drag with the right
   mouse button.
 - **Frame** everything with `A`, or the selected nodes with `F`.
+- **Isolate Selected**, with `I`, the right click menu or the **View**
+  menu, shows only the selected nodes, the nodes under them and the
+  parents they are in, and hides the rest of the graph, its lines and
+  backdrops. Choose it again, or press `I`, to show everything. It is
+  checked while a graph is isolated. Only what the graph shows changes:
+  no layer is hidden, the graph builds and runs the same, and nothing is
+  saved. Each graph tab is isolated on its own, and a node made while
+  isolating is shown.
 - **Frame All on Open**: a graph is framed to show all of its nodes when
   it is first shown, zoomed out as far as that takes but never zoomed in
   past 100%, so a small graph looks as it always has. Turn it off in the
@@ -363,8 +371,11 @@ numpad `Enter`, or by clicking off the code, and cancel it with `Esc`.
 The shortcuts below only apply while the code editor has focus, so for
 example `Ctrl+D` expands the selection in the code editor but duplicates the
 selected node in the graph. While the code editor, or one of its find
-fields, has focus the main window's shortcuts are suspended so typing cannot
-trigger them. All of these can be rebound in the
+fields, has focus the main window's shortcuts are kept from what you type,
+so `Q`, `W` and `E` type rather than change the view and `Ctrl+S` does not
+save the layer. Their menu entries still work: **Edit > Preferences** opens
+while you type. Where the code editor has its own shortcut on the same
+key, such as `Ctrl+=` for its font size, its own one is used. All of these can be rebound in the
 [Hotkeys](hotkeys.md#code-editor), and most are also on the code
 editor's right click menu, with the line commands under **Line**.
 
@@ -612,6 +623,11 @@ nested under it, the layers it references. Click a layer's arrow to open
 or close it, or hold `Shift` to open or close every layer under it too, as
 in the [Outliner](#outliner). Right click a layer for its menu.
 
+A layer with unsaved changes has a `*` after its name and is striped, in
+shades of its own color: lighter stripes on a bright layer, darker ones on
+a deep one, so its name always reads over them. The target layer's whole
+row is filled with its color.
+
 ![The layer menu](images/layer_menu.png)
 
 Two items on this menu change what a layer pulls in from disk:
@@ -827,7 +843,8 @@ on from **Window > Outliner**.
 - Rows work like their nodes in the graph. The node hotkeys work while
   the Outliner has focus (`D` to disable, `N` to add, `Del` to delete, `S`
   for a start point, `F` to frame and so on), and a right click gives the
-  graph's node menu, with **Frame in Graph** at the top. Double click a
+  graph's node menu, with **Frame in Graph** at the top. `I` isolates the
+  selected nodes in the graph, see [Moving around](#moving-around). Double click a
   row, or click its arrow, to collapse or expand its node, hold `Shift` to
   do the same to everything below it, and `Ctrl` double click, or `F2`, to rename it
   right there in the row.
@@ -903,7 +920,13 @@ you ask it something.
    **Apply Code** puts it in the selected node, and undo puts the old code
    back. **Copy Code** copies it.
 5. **The message box.** `Ctrl+Enter` sends. While a reply is coming,
-   **Send** becomes **Stop**.
+   **Send** becomes **Stop**. To show it a picture, such as a screenshot
+   of the graph, an error or a rig, paste it with `Ctrl+V`, drop a picture
+   file on the box, or click **Picture**. Pictures wait above the box as
+   thumbnails until you send; click one to take it off. They show in your
+   message, are kept with the chat, and are deleted with it. Every
+   provider is sent them; a local model reads them only if it is one that
+   can.
 6. **What it may do.** These toggles are remembered:
     - **Selection** sends the selected nodes, their attributes and code with
       your message.
@@ -1118,7 +1141,10 @@ Preferences.
 - **Host application** looks like the host the editor runs in:
     - In **Maya**, the editor takes Maya's colors and font, and Maya draws
       its widgets, so it looks like a Maya window. Workflow Tools keep
-      their round buttons, in Maya's colors.
+      their round buttons, in Maya's colors. The Property Editor and the
+      Code Editor sit on Maya's darker field grey, as in the classic look,
+      so layer colors look as they do on the nodes and code reads clearly,
+      and the code editor's current line is a shade darker than the code.
     - In **Blender** and **Unreal**, which draw their own interface
       without Qt, the editor draws its widgets itself in that host's
       colors and font: Blender's default theme and its Inter font, and
