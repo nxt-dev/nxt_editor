@@ -15,7 +15,8 @@ import time
 # Internal
 import nxt_editor
 from nxt_editor import user_dir
-from nxt_editor.ai import claude_code, codex, secret_store, signin, web
+from nxt_editor.ai import (claude_code, codex, images, secret_store,
+                           signin, web)
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
 
@@ -464,7 +465,7 @@ class Anthropic(Provider):
         if model in claude_code.MODELS:
             model = self._newest(model, auth)
         offered = tools.anthropic_tools() if tools is not None else []
-        convo = list(messages)
+        convo = [images.anthropic(message) for message in messages]
         gap = _Gap()
         for _ in range(MAX_TOOL_ROUNDS):
             body = {'model': model, 'max_tokens': self.max_tokens,
@@ -662,7 +663,7 @@ class OpenAI(Provider):
                     tools=None):
         auth = self._require_auth(auth)
         offered = self._tools(tools, auth)
-        convo = list(messages)
+        convo = [images.responses(message) for message in messages]
         gap = _Gap()
         for _ in range(MAX_TOOL_ROUNDS):
             # A ChatGPT plan needs stream on and store off; both suit an
@@ -856,7 +857,8 @@ def stream_chat_completions(api, headers, model, messages, system, label,
     """Stream from an OpenAI style /chat/completions, which xAI and every
     local server speak."""
     offered = tools.chat_completions_tools() if tools is not None else []
-    convo = [{'role': 'system', 'content': system}] + list(messages)
+    convo = [{'role': 'system', 'content': system}] + [
+        images.chat_completions(message) for message in messages]
     gap = _Gap()
     for round_number in range(MAX_TOOL_ROUNDS):
         body = {'model': model, 'stream': True, 'messages': convo}

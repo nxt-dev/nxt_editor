@@ -14,13 +14,13 @@ import logging
 import time
 
 # External
-from Qt import QtCore, QtWidgets
+from Qt import QtCore, QtGui, QtWidgets
 
 # Internal
 import nxt_editor
 from nxt_editor import theme, user_dir
 from nxt_editor.ai import (chat_render, chats, claude_code, codex, context,
-                           graph_actions, providers, tools)
+                           graph_actions, images, providers, tools)
 from nxt_editor.ai.memory import Memory
 from nxt_editor.ai.workers import ChatThread, SignInCheck, TaskThread
 from nxt_editor.dockwidgets.dock_widget_base import DockWidgetBase
@@ -88,6 +88,40 @@ def _button(text, name):
     return button
 
 
+class MessageBox(QtWidgets.QPlainTextEdit):
+    """The message box. A picture pasted or dropped into it, or a picture
+    file, is given to the panel to send rather than typed in."""
+    pictures_given = QtCore.Signal(list)
+
+    @staticmethod
+    def pictures(source):
+        """The pictures in pasted or dropped data, kept to send."""
+        kept = []
+        if source.hasImage():
+            path = images.keep(QtGui.QImage(source.imageData()))
+            if path:
+                kept.append(path)
+        elif source.hasUrls():
+            for url in source.urls():
+                if url.isLocalFile():
+                    path = images.keep(url.toLocalFile())
+                    if path:
+                        kept.append(path)
+        return kept
+
+    def canInsertFromMimeData(self, source):
+        if source.hasImage() or source.hasUrls():
+            return True
+        return super(MessageBox, self).canInsertFromMimeData(source)
+
+    def insertFromMimeData(self, source):
+        kept = self.pictures(source)
+        if kept:
+            self.pictures_given.emit(kept)
+            return
+        super(MessageBox, self).insertFromMimeData(source)
+
+
 def _chip(text, tip):
     """A small toggle, on or off, for what the assistant may do."""
     chip = _button(text, 'aiChip')
@@ -112,6 +146,8 @@ class AiAssistant(DockWidgetBase):
         self.chat_store = chat_store
         self.prefs = prefs if prefs is not None else user_dir.user_prefs
         self.messages = []
+        # Pictures to send with the next message, as kept by images.keep.
+        self.pending_pictures = []
         self.chat_id = None
         self.chat_created = None
         self.reply = ''
@@ -275,12 +311,21 @@ class AiAssistant(DockWidgetBase):
         composer_layout = QtWidgets.QVBoxLayout(composer)
         composer_layout.setContentsMargins(8, 6, 6, 6)
         composer_layout.setSpacing(4)
-        self.input = QtWidgets.QPlainTextEdit()
+        # The pictures to send, small, each with a way to take it off.
+        self.pictures_row = QtWidgets.QWidget()
+        self.pictures_layout = QtWidgets.QHBoxLayout(self.pictures_row)
+        self.pictures_layout.setContentsMargins(0, 0, 0, 0)
+        self.pictures_layout.setSpacing(4)
+        self.pictures_row.hide()
+        composer_layout.addWidget(self.pictures_row)
+        self.input = MessageBox()
         self.input.setObjectName('aiInput')
         self.input.setPlaceholderText('Ask about the graph, or ask for '
-                                      'changes. Ctrl+Enter sends.')
+                                      'changes. Paste or drop a picture to '
+                                      'show it. Ctrl+Enter sends.')
         self.input.setMaximumHeight(90)
         self.input.installEventFilter(self)
+        self.input.pictures_given.connect(self.add_pictures)
         self.chat_list.installEventFilter(self)
         composer_layout.addWidget(self.input)
         options = QtWidgets.QHBoxLayout()
@@ -309,6 +354,13 @@ class AiAssistant(DockWidgetBase):
         for chip in (self.include_check, self.edit_check, self.run_check):
             options.addWidget(chip)
         options.addStretch()
+        self.picture_button = _button('Picture', 'aiChip')
+        self.picture_button.setToolTip(
+            'Send pictures with your message, such as a screenshot of the '
+            'graph or an error. You can paste or drop them into the box '
+            'too.')
+        self.picture_button.clicked.connect(self.choose_pictures)
+        options.addWidget(self.picture_button)
         self.send_button = _button('Send', 'aiSend')
         self.send_button.clicked.connect(self.send_or_stop)
         options.addWidget(self.send_button)
@@ -494,10 +546,49 @@ class AiAssistant(DockWidgetBase):
         else:
             self.send()
 
+    # Pictures
+    def choose_pictures(self):
+        paths, _ = QtWidgets.QFileDialog.getOpenFileNames(
+            self, 'Send Pictures', '', images.FILE_FILTER)
+        self.add_pictures([kept for kept in map(images.keep, paths)
+                           if kept])
+
+    def add_pictures(self, paths):
+        """Send these pictures, kept by images.keep, with the next
+        message."""
+        self.pending_pictures += list(paths)
+        self.show_pending_pictures()
+        self.update_buttons()
+
+    def remove_picture(self, path):
+        if path in self.pending_pictures:
+            self.pending_pictures.remove(path)
+        self.show_pending_pictures()
+        self.update_buttons()
+
+    def show_pending_pictures(self):
+        while self.pictures_layout.count():
+            item = self.pictures_layout.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        for path in self.pending_pictures:
+            thumb = QtWidgets.QToolButton()
+            thumb.setIcon(QtGui.QIcon(path))
+            thumb.setIconSize(QtCore.QSize(48, 48))
+            thumb.setAutoRaise(True)
+            thumb.setCursor(QtCore.Qt.PointingHandCursor)
+            thumb.setToolTip('Sent with your message. Click to take it off.')
+            thumb.clicked.connect(functools.partial(self.remove_picture,
+                                                    path))
+            self.pictures_layout.addWidget(thumb)
+        self.pictures_layout.addStretch()
+        self.pictures_row.setVisible(bool(self.pending_pictures))
+
     def send(self, text=None):
         text = (text if text is not None else
                 self.input.toPlainText()).strip()
-        if not text or self.busy:
+        pictures = list(self.pending_pictures)
+        if not (text or pictures) or self.busy:
             return
         provider = self.provider()
         model = self.model_combo.currentText()
@@ -506,23 +597,29 @@ class AiAssistant(DockWidgetBase):
                             'the AI Assistant settings.'.format(
                                 provider.label))
             return
-        content = text
+        # A picture sent on its own still needs words to go with it.
+        content = text or 'Look at the attached picture.'
         if self.include_check.isChecked():
             selection = context.describe_selection(self.stage_model)
             if selection:
                 content = '{}\n\nThe selected nodes:\n\n{}'.format(
-                    text, selection)
-        self.messages.append({'role': 'user', 'content': content,
-                              'shown': text, 'time': time.time()})
+                    content, selection)
+        message = {'role': 'user', 'content': content, 'shown': text,
+                   'time': time.time()}
+        if pictures:
+            message['images'] = pictures
+        self.messages.append(message)
         self.save_chat()
         self.input.clear()
+        self.pending_pictures = []
+        self.show_pending_pictures()
         self.reply = ''
         self.reply_time = time.time()
         self.clear_error()
         self.status_label.setText('{} is answering...'.format(
             provider.label))
-        sent = [{'role': m['role'], 'content': m['content']}
-                for m in self.messages]
+        sent = [{key: m[key] for key in ('role', 'content', 'images')
+                 if key in m} for m in self.messages]
         # Without tools the model is told about the graph, and changes it
         # with a block of actions in its answer.
         fallback = context.system_prompt()
@@ -692,7 +789,8 @@ class AiAssistant(DockWidgetBase):
             day_line(when)
             if message['role'] == 'user':
                 parts.append(chat_render.user_html(
-                    message.get('shown', message['content']), when))
+                    message.get('shown', message['content']), when,
+                    pictures=message.get('images')))
             else:
                 parts.append(chat_render.reply_html(
                     message.get('who', 'Assistant'),

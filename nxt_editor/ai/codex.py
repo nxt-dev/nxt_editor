@@ -24,6 +24,8 @@ import time
 import nxt_editor
 from nxt_editor import user_dir
 from nxt_editor.ai import mcp_server
+# codex exec takes one prompt, so earlier turns go in front of it.
+from nxt_editor.ai.images import as_prompt, in_chat
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
 
@@ -342,20 +344,6 @@ def _explain(message):
     return message
 
 
-def as_prompt(messages):
-    """codex exec takes one prompt, so earlier turns go in front of it."""
-    if len(messages) == 1:
-        return messages[0]['content']
-    lines = ['The chat so far:']
-    for message in messages[:-1]:
-        who = 'User' if message['role'] == 'user' else 'You'
-        lines.append('{}: {}'.format(who, message['content']))
-    lines.append('')
-    lines.append('Answer this next message from the user:')
-    lines.append(messages[-1]['content'])
-    return '\n\n'.join(lines)
-
-
 def _work_dir():
     # An empty folder of its own, so no project's AGENTS.md is picked up.
     path = os.path.join(user_dir.PREF_DIR, 'codex')
@@ -373,8 +361,12 @@ def _toml(value):
     return json.dumps(value, ensure_ascii=False)
 
 
-def exec_args(cli, system_file, model=None, mcp_url=None, extra=None):
-    """The codex exec command for one reply."""
+def exec_args(cli, system_file, model=None, mcp_url=None, extra=None,
+              pictures=()):
+    """The codex exec command for one reply.
+
+    :param pictures: paths of pictures to send with the prompt
+    """
     config = {'approval_policy': 'never', 'web_search': 'disabled',
               'model_instructions_file': system_file,
               'history.persistence': 'none'}
@@ -394,6 +386,8 @@ def exec_args(cli, system_file, model=None, mcp_url=None, extra=None):
         args += ['-c', '{}={}'.format(key, _toml(value))]
     if model:
         args += ['--model', model]
+    for path in pictures:
+        args += ['--image', path]
     # The prompt comes on stdin.
     args.append('-')
     return args
@@ -419,7 +413,7 @@ def stream_chat(messages, system, model=None, cli=None, tools=None,
         token = server.open(tools)
         mcp_url = server.url
     args = exec_args(cli, system_file, model=model, mcp_url=mcp_url,
-                     extra=extra)
+                     extra=extra, pictures=in_chat(messages))
     process = None
     errors = []
     try:

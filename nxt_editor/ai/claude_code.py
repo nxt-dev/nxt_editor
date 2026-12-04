@@ -23,6 +23,8 @@ import time
 import nxt_editor
 from nxt_editor import user_dir
 from nxt_editor.ai import mcp_server
+# claude -p takes one prompt, so earlier turns go in front of it.
+from nxt_editor.ai.images import as_prompt, anthropic_block, in_chat
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
 
@@ -244,20 +246,6 @@ def logout(cli=None):
                        creationflags=_NO_WINDOW)
 
 
-def as_prompt(messages):
-    """claude -p takes one prompt, so earlier turns go in front of it."""
-    if len(messages) == 1:
-        return messages[0]['content']
-    lines = ['The chat so far:']
-    for message in messages[:-1]:
-        who = 'User' if message['role'] == 'user' else 'You'
-        lines.append('{}: {}'.format(who, message['content']))
-    lines.append('')
-    lines.append('Answer this next message from the user:')
-    lines.append(messages[-1]['content'])
-    return '\n\n'.join(lines)
-
-
 def _work_dir():
     # An empty folder of its own, so no project's CLAUDE.md is picked up.
     path = os.path.join(user_dir.PREF_DIR, 'claude_code')
@@ -285,6 +273,11 @@ def stream_chat(messages, system, model=None, cli=None, tools=None):
             '--strict-mcp-config', '--disable-slash-commands']
     if model:
         args += ['--model', model]
+    pictures = in_chat(messages)
+    if pictures:
+        # Pictures go in as content blocks, beside the prompt, which only
+        # a message in stream-json can carry.
+        args += ['--input-format', 'stream-json']
     server = token = config_file = None
     if tools is not None and tools.available():
         server = mcp_server.server()
@@ -303,7 +296,13 @@ def stream_chat(messages, system, model=None, cli=None, tools=None):
                                    stderr=subprocess.PIPE, cwd=_work_dir(),
                                    env=_child_env(),
                                    creationflags=_NO_WINDOW)
-        process.stdin.write(as_prompt(messages).encode('utf-8'))
+        prompt = as_prompt(messages)
+        if pictures:
+            prompt = json.dumps({'type': 'user', 'message': {
+                'role': 'user',
+                'content': [anthropic_block(path) for path in pictures] +
+                [{'type': 'text', 'text': prompt}]}}) + '\n'
+        process.stdin.write(prompt.encode('utf-8'))
         process.stdin.close()
         streamed = False
         # Text from before and after a tool is used, kept apart.
