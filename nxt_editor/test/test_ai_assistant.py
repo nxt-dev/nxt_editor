@@ -33,6 +33,12 @@ PREF = user_dir.USER_PREF
 REAL_FIND_CLI = claude_code.find_cli
 
 
+def find_cli_now():
+    """Claude Code looked for again, not what was found before."""
+    claude_code._found['at'] = 0
+    return REAL_FIND_CLI()
+
+
 def setUpModule():
     providers._models.clear()
     # Whether this computer has Claude Code or Codex is not up to the
@@ -636,10 +642,10 @@ class ClaudeCodeTests(unittest.TestCase):
                                return_value=None),                 mock.patch.object(claude_code, '_install_places',
                                   return_value=['/nope/claude', cli]),                 mock.patch.object(user_dir.user_prefs, 'get',
                                   return_value=None):
-            self.assertEqual(cli, REAL_FIND_CLI())
+            self.assertEqual(cli, find_cli_now())
             with mock.patch.object(claude_code, '_install_places',
                                    return_value=[]):
-                self.assertIsNone(REAL_FIND_CLI())
+                self.assertIsNone(find_cli_now())
 
     def test_a_chosen_claude_code_comes_first(self):
         folder = tempfile.mkdtemp()
@@ -648,7 +654,7 @@ class ClaudeCodeTests(unittest.TestCase):
         open(cli, 'w').close()
         with mock.patch.object(user_dir.user_prefs, 'get',
                                return_value=cli):
-            self.assertEqual(cli, REAL_FIND_CLI())
+            self.assertEqual(cli, find_cli_now())
 
     def test_the_api_gets_a_real_model_for_an_alias(self):
         claude = providers.Anthropic(store=memory_store(), prefs={})
@@ -913,17 +919,69 @@ class SettingsDialogTests(unittest.TestCase):
             if box.provider.id == provider_id:
                 return box
 
+    def test_no_part_of_it_shows_as_a_window_of_its_own(self):
+        self.dialog.done(0)
+        windows = []
+
+        class Watch(QtCore.QObject):
+            def eventFilter(self, obj, event):
+                if (event.type() == QtCore.QEvent.Show and
+                        isinstance(obj, QtWidgets.QWidget) and
+                        obj.isWindow()):
+                    windows.append(obj.metaObject().className())
+                return False
+
+        watch = Watch()
+        app.installEventFilter(watch)
+        self.addCleanup(app.removeEventFilter, watch)
+        self.dialog = self.make_dialog()
+        self.dialog.show()
+        app.processEvents()
+        self.assertEqual(['AiSettingsDialog'], windows)
+
+    def test_claude_code_is_asked_who_is_signed_in_off_the_ui_thread(self):
+        asked = []
+        answer = threading.Event()
+
+        def check(_cancelled=None):
+            asked.append(threading.current_thread())
+            answer.wait(5)
+
+        self.dialog.done(0)
+        with mock.patch.object(claude_code, 'answers_now',
+                               return_value=False), \
+                mock.patch.object(providers, 'check_sign_ins', check):
+            self.dialog = self.make_dialog()
+            box = self.box('anthropic')
+            self.assertIn('Asking Claude Code', box.status_label.text())
+            self.assertFalse(box.web_button.isEnabled())
+            changed = []
+            self.dialog.settings_changed.connect(lambda: changed.append(1))
+        answer.set()
+        deadline = time.time() + 5
+        while not changed and time.time() < deadline:
+            app.processEvents()
+        self.assertEqual(1, len(asked))
+        self.assertIsNot(threading.main_thread(), asked[0])
+        self.assertTrue(changed)
+        self.assertNotIn('Asking', box.status_label.text())
+
     def test_it_is_off_until_turned_on(self):
         self.dialog.done(0)
         self.prefs.clear()
         self.dialog = self.make_dialog()
         self.assertFalse(self.dialog.enable_check.isChecked())
-        self.assertFalse(self.dialog.body.isEnabled())
+        box = self.box('anthropic')
+        # Its sections still open, to look at, but nothing can be changed.
+        self.assertFalse(box.body.isEnabled())
+        self.assertTrue(box.header.isEnabled())
+        self.assertFalse(self.dialog.provider_combo.isEnabled())
         seen = []
         self.dialog.enabled_changed.connect(seen.append)
         self.dialog.enable_check.setChecked(True)
         self.assertTrue(self.prefs[PREF.AI_ENABLED])
-        self.assertTrue(self.dialog.body.isEnabled())
+        self.assertTrue(box.body.isEnabled())
+        self.assertTrue(self.dialog.provider_combo.isEnabled())
         self.assertEqual([True], seen)
 
     def test_every_provider_has_a_web_button_and_a_key(self):
@@ -953,7 +1011,9 @@ class SettingsDialogTests(unittest.TestCase):
                 mock.patch.object(providers.Anthropic, 'finish_sign_in',
                                   return_value=record) as finish, \
                 mock.patch.object(claude_code, 'signed_in',
-                                  return_value=None):
+                                  return_value=None), \
+                mock.patch.object(claude_code, 'answers_now',
+                                  return_value=True):
             box.refresh()
             self.assertEqual('Sign in with Claude Code',
                              box.web_button.text())
@@ -968,7 +1028,9 @@ class SettingsDialogTests(unittest.TestCase):
         with mock.patch.object(claude_code, 'find_cli',
                                return_value='claude'), \
                 mock.patch.object(claude_code, 'signed_in',
-                                  return_value=record):
+                                  return_value=record), \
+                mock.patch.object(claude_code, 'answers_now',
+                                  return_value=True):
             box.refresh()
             self.assertEqual('Switch Account', box.web_button.text())
             self.assertTrue(box.sign_out_button.isEnabled())
@@ -980,10 +1042,86 @@ class SettingsDialogTests(unittest.TestCase):
         with mock.patch.object(claude_code, 'find_cli',
                                return_value='claude'), \
                 mock.patch.object(claude_code, 'signed_in',
-                                  return_value=record):
+                                  return_value=record), \
+                mock.patch.object(claude_code, 'answers_now',
+                                  return_value=True):
             self.dialog.show()
             app.processEvents()
         self.assertIn('me@example.com', box.status_label.text())
+        self.dialog.hide()
+
+    def test_only_the_provider_asked_first_starts_open(self):
+        self.dialog.done(0)
+        self.prefs[PREF.AI_PROVIDER] = 'xai'
+        self.dialog = self.make_dialog()
+        opened = [b.provider.id for b in self.dialog.boxes
+                  if b.is_expanded()]
+        self.assertEqual(['xai'], opened)
+        self.assertTrue(self.box('xai').header.is_default)
+        self.assertFalse(self.box('anthropic').header.is_default)
+
+    def test_a_header_opens_and_closes_its_section(self):
+        box = self.box('openai')
+        self.assertTrue(box.body.isHidden())
+        box.header.click()
+        self.assertFalse(box.body.isHidden())
+        box.header.click()
+        self.assertTrue(box.body.isHidden())
+
+    def test_choosing_who_is_asked_first_moves_default(self):
+        combo = self.dialog.provider_combo
+        combo.setCurrentIndex(combo.findData('local'))
+        self.assertTrue(self.box('local').header.is_default)
+        self.assertFalse(self.box('local').is_expanded())
+
+    def test_the_header_says_how_it_is_set_up(self):
+        box = self.box('openai')
+        self.assertEqual('Not set up', box.header.summary)
+        box.set_status('Could not reach OpenAI.', error=True)
+        self.assertEqual('Problem', box.header.summary)
+        self.assertTrue(box.header.problem)
+        self.assertIn('Could not reach', box.header.toolTip())
+
+    def test_everything_open_still_scrolls_to_the_bottom(self):
+        self.dialog.resize(600, 500)
+        self.dialog.show()
+        for box in self.dialog.boxes:
+            box.set_expanded(True)
+        app.processEvents()
+        bar = self.dialog.sections.verticalScrollBar()
+        self.assertGreater(bar.maximum(), 0)
+        self.assertLessEqual(self.dialog.minimumSizeHint().height(), 500)
+        self.dialog.hide()
+
+    def test_a_clicked_header_stays_put_and_takes_no_focus(self):
+        # Focus brought the style sheet's square border over the rounded
+        # header, and opening scrolled the list away from the mouse.
+        from Qt import QtCore, QtTest
+        self.dialog.resize(600, 500)
+        self.dialog.show()
+        for box in self.dialog.boxes[:3]:
+            box.set_expanded(True)
+        app.processEvents()
+        header = self.dialog.boxes[3].header
+        before = header.mapTo(self.dialog, QtCore.QPoint(0, 0))
+        QtTest.QTest.mouseClick(header, QtCore.Qt.LeftButton,
+                                QtCore.Qt.NoModifier, QtCore.QPoint(80, 16))
+        app.processEvents()
+        self.assertTrue(self.dialog.boxes[3].is_expanded())
+        self.assertFalse(header.hasFocus())
+        self.assertEqual(before, header.mapTo(self.dialog,
+                                              QtCore.QPoint(0, 0)))
+        self.dialog.hide()
+
+    def test_open_sections_fit_beside_the_scroll_bar(self):
+        self.dialog.resize(600, 500)
+        self.dialog.show()
+        for box in self.dialog.boxes:
+            box.set_expanded(True)
+        app.processEvents()
+        content = self.dialog.sections.widget()
+        self.assertLessEqual(content.width(),
+                             self.dialog.sections.viewport().width())
         self.dialog.hide()
 
     def test_a_local_server_is_found(self):
@@ -1763,9 +1901,13 @@ class MainWindowTests(unittest.TestCase):
         self.win.menu_bar.populate_window_menu()
         return [a.text() for a in self.win.menu_bar.window_menu.actions()]
 
-    def test_the_options_menu_has_the_settings(self):
-        action = self.win.app_actions.ai_settings_action
-        self.assertIn(action, self.win.menu_bar.options_menu.actions())
+    def test_the_settings_are_a_page_of_preferences(self):
+        from nxt_editor.ai.settings_dialog import AiSettingsDialog
+        page = self.win.open_ai_settings()
+        self.addCleanup(self.win.preference_editor.hide)
+        self.assertIsInstance(page, AiSettingsDialog)
+        self.assertEqual('AI Assistant',
+                         self.win.preference_editor.current_section())
 
     def test_the_panel_is_only_in_the_window_menu_when_turned_on(self):
         target = 'nxt_editor.main_window.ai_providers.is_enabled'

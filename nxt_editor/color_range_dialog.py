@@ -1,4 +1,4 @@
-"""View > Options > Layer Color View: how layer colors are shown to you.
+"""Window > Layer Color View: how layer colors are shown to you.
 
 A view preference only. It changes how layer and backdrop colors look to
 the user who sets it, never the colors layers are given; Change Color does
@@ -183,7 +183,7 @@ class ColorRangeDialog(QtWidgets.QDialog):
             'does not change the color of any layer. Use Change Color on a '
             'layer for that.')
         intro.setWordWrap(True)
-        intro.setStyleSheet(theme.fill('color: {TEXT_DIM};'))
+        theme.style(intro, 'color: {TEXT_DIM};')
         layout.addWidget(intro)
         # Mode.
         self.raw_radio = QtWidgets.QRadioButton('Raw (default)')

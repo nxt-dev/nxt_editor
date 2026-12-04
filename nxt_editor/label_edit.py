@@ -52,7 +52,7 @@ class NameEditDialog(QtWidgets.QDialog):
 
     def __init__(self, name='', geometry=None, parent=None):
         super(NameEditDialog, self).__init__(parent)
-        self.setStyleSheet(theme.fill('background-color: {RAISED}'))
+        theme.style(self, 'background-color: {RAISED}')
         self.setWindowFlags(QtCore.Qt.Window | QtCore.Qt.FramelessWindowHint | QtCore.Qt.Popup)
         # After the flags: changing them makes the window again, which can
         # move it, and the box belongs exactly over what it renames.
@@ -68,7 +68,7 @@ class NameEditDialog(QtWidgets.QDialog):
         self.line_edit = QtWidgets.QLineEdit(name, parent=self)
         self.line_edit.setFocus()
         self.line_edit.selectAll()
-        self.line_edit.setStyleSheet(theme.fill('background-color: {BASE}'))
+        theme.style(self.line_edit, 'background-color: {BASE}')
         self.layout.addWidget(self.line_edit)
 
     @property

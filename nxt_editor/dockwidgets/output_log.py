@@ -1,7 +1,10 @@
 # Built-in
+import codecs
+import contextlib
 import logging
 import re
 from code import InteractiveConsole
+from functools import partial
 import sys
 import os
 import time
@@ -12,12 +15,21 @@ from Qt import QtWidgets, QtGui, QtCore
 # Internal
 import nxt_editor
 from nxt_editor import theme, user_dir
-from nxt_editor.constants import FONTS
+from nxt_editor.constants import FONTS, ZoomedFont
 from nxt_editor.dockwidgets.dock_widget_base import DockWidgetBase
 from nxt import nxt_log
 from nxt_editor import LoggingSignaler, colors
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
+
+
+def _alive(qobject):
+    """Whether the Qt object behind a wrapper still exists."""
+    try:
+        qobject.objectName()
+    except RuntimeError:
+        return False
+    return True
 
 
 class VisualLogHandler(logging.Handler):
@@ -114,9 +126,22 @@ class VisualLogHandler(logging.Handler):
         self.signaller.signal.emit(record)
 
     def update(self, record):
-        text = self.format(record)
-        text += '\n'
-        self.target_output_log.write_rich_output(text, level=record.levelno)
+        # A failure here was handed to the editor's excepthook, which logs
+        # it, back to here, until the stack ran out and took the host down.
+        # It is reported the way logging reports a failed handler, outside
+        # the log, and a log whose window is gone stops being written to.
+        try:
+            # Printed output from before the record goes above it.
+            self.target_output_log.flush_output(until=record.created)
+            text = self.format(record)
+            text += '\n'
+            self.target_output_log.write_rich_output(text,
+                                                     level=record.levelno)
+        except Exception:
+            if not _alive(self.target_output_log):
+                logging.getLogger('nxt').removeHandler(self)
+                return
+            self.handleError(record)
 
 
 class WriteDuper(QtCore.QObject):
@@ -161,7 +186,12 @@ class FileTailingThread(QtCore.QThread):
         super(FileTailingThread, self).__init__()
         self.watch_path = path
         self.last_mtime = 0
+        # In bytes, not characters: a character outside English can take
+        # several, and seeking by a character count lands mid-line.
         self.last_read_pos = 0
+        # Holds the start of a character a write has only half finished,
+        # until the rest of it arrives.
+        self.decoder = codecs.getincrementaldecoder('utf-8')('replace')
 
     def run(self):
         while not self.isInterruptionRequested():
@@ -176,22 +206,30 @@ class FileTailingThread(QtCore.QThread):
             if current_mtime == self.last_mtime:
                 continue
             self.last_mtime = current_mtime
-            with open(self.watch_path, 'r') as fp:
+            with open(self.watch_path, 'rb') as fp:
                 fp.seek(self.last_read_pos)
-                new_text = fp.read()
-            self.last_read_pos += len(new_text)
-            self.new_text.emit(new_text)
+                new_bytes = fp.read()
+            self.last_read_pos += len(new_bytes)
+            new_text = self.decoder.decode(new_bytes)
+            if new_text:
+                self.new_text.emit(new_text)
 
 
 class OutputLog(DockWidgetBase):
     write_raw = QtCore.Signal(str, float)
+    #: Lines each log keeps. Older ones are dropped from the top.
+    MAX_LINES = 10000
+    #: How long printed output gathers before it is written to the logs, in
+    #: ms. A print is several writes, and each write laid the logs out
+    #: again, so a node that printed a line at a time ran hundreds of times
+    #: slower in the editor than on its own.
+    FLUSH_MS = 50
 
     def __init__(self, graph_model=None, parent=None):
         super(OutputLog, self).__init__('Output Log', graph_model=graph_model,
                                         minimum_height=100, parent=parent)
         self.main_frame = QtWidgets.QFrame(self)
-        self.main_frame.setStyleSheet(theme.fill(
-            'background-color: {RAISED}; border-radius: 0px;'))
+        theme.style(self.main_frame, 'background-color: {RAISED}; border-radius: 0px;')
         self.main_layout = QtWidgets.QVBoxLayout()
         self.main_layout.setContentsMargins(0, 0, 0, 0)
         self.main_layout.setSpacing(0)
@@ -245,6 +283,28 @@ class OutputLog(DockWidgetBase):
 
         self.main_layout.addWidget(self.tabs_widget)
 
+        # Long logs made every resize of the window slow, because each one
+        # re-wrapped every line in them. The logs keep only their last
+        # MAX_LINES lines, and wrapping can be turned off, after which a
+        # resize has nothing to lay out again.
+        for text_edit in self.text_edits():
+            text_edit.document().setMaximumBlockCount(self.MAX_LINES)
+        self.wrap_action = QtWidgets.QAction('Wrap Lines', self)
+        self.wrap_action.setCheckable(True)
+        self.wrap_action.setToolTip('Wrap long lines to the width of the '
+                                    'log. Off is faster to resize.')
+        wrap = user_dir.user_prefs.get(user_dir.USER_PREF.OUTPUT_LOG_WRAP,
+                                       True)
+        self.wrap_action.setChecked(bool(wrap))
+        self.wrap_action.toggled.connect(self.set_wrap_lines)
+        self.set_wrap_lines(self.wrap_action.isChecked(), save=False)
+
+        # Output waiting to be written, see write_raw_output.
+        self.pending_output = []
+        self.flush_timer = QtCore.QTimer(self)
+        self.flush_timer.setSingleShot(True)
+        self.flush_timer.setInterval(self.FLUSH_MS)
+        self.flush_timer.timeout.connect(self.flush_output)
         self.log_watcher = None
         self.wrapped_stdout = None
         self.wrapped_stderr = None
@@ -253,16 +313,43 @@ class OutputLog(DockWidgetBase):
         self.wrap_std_streams_for_raw_output()
 
         # Catch-up visual log to file log
-        with open(self.parent().nxt.log_file, 'r') as fp:
+        with open(self.parent().nxt.log_file, 'r', encoding='utf-8',
+                  errors='replace') as fp:
             catch_up = fp.read()
         catch_up = catch_up.rstrip()  # removing hanging newlines.
         self.rich_output_textedit.append(catch_up)
 
         # Install visual handler to output nxt logging to rich log
         self.visual_handler = VisualLogHandler(self)
-        self.visual_handler.addFilter(self.log_filter_button)
+        self.visual_handler.addFilter(self.log_filter_button.level_filter)
         nxt_logger = logging.getLogger('nxt')
         nxt_logger.addHandler(self.visual_handler)
+
+    def text_edits(self):
+        """The rich and the raw log."""
+        return self.rich_output_textedit, self.raw_output_textedit
+
+    def set_wrap_lines(self, wrap, save=True):
+        """Wrap long lines in both logs to their width, or not at all.
+
+        :param wrap: True to wrap
+        :type wrap: bool
+        :param save: remember it in the user preferences
+        :type save: bool
+        """
+        mode = (QtWidgets.QTextEdit.WidgetWidth if wrap
+                else QtWidgets.QTextEdit.NoWrap)
+        for text_edit in self.text_edits():
+            text_edit.setLineWrapMode(mode)
+        if save:
+            user_dir.user_prefs[user_dir.USER_PREF.OUTPUT_LOG_WRAP] = bool(wrap)
+
+    def add_menu_actions(self, menu, text_edit):
+        """What both logs add to their right click menus."""
+        menu.addAction('Clear', text_edit.clear)
+        menu.addAction(self.parent().app_actions.clear_logs_action)
+        menu.addSeparator()
+        menu.addAction(self.wrap_action)
 
     def wrap_std_streams_for_raw_output(self):
         if self.log_watcher:
@@ -327,17 +414,71 @@ class OutputLog(DockWidgetBase):
         :param val: Text to add to textedit
         :type val: str
         """
-        self._write_raw_output(val)
+        # Gathered and written together, see flush_output.
+        self.pending_output.append((val, msg_time))
+        if not self.flush_timer.isActive():
+            self.flush_timer.start()
+
+    def flush_output(self, until=None):
+        """Write the output gathered by write_raw_output to the logs, all of
+        it at once.
+
+        :param until: only what was written up to this time, so that a log
+            record written next goes after it and before the rest
+        :type until: float
+        """
+        pending = self.pending_output
+        if not pending:
+            return
+        cut = len(pending)
+        if until is not None:
+            while cut and pending[cut - 1][1] > until:
+                cut -= 1
+        now, self.pending_output = pending[:cut], pending[cut:]
+        if not self.pending_output:
+            self.flush_timer.stop()
+        if not now:
+            return
+        self._write_raw_output(''.join(val for val, _ in now))
         if not self.stage_model:
             return
         curr_rt_layer = self.stage_model.current_rt_layer
-        if not (curr_rt_layer and
-                curr_rt_layer.cache_layer.was_during_node_exec(msg_time)):
+        if not curr_rt_layer:
             return
-        if self.log_filter_button.is_level_enabled(nxt_log.NODEOUT):
-            # Intentionally breaking html syntax here. Printing type(object)
-            # was being interpreted as html. <class 'type'>
-            self.write_rich_output(val.replace('<', '&lt;'))
+        if not self.log_filter_button.level_filter.shows(nxt_log.NODEOUT):
+            return
+        during = curr_rt_layer.cache_layer.was_during_node_exec
+        node_output = []
+        for val, msg_time in now:
+            if during(msg_time):
+                node_output.append(val)
+            elif node_output:
+                self._write_node_output(''.join(node_output))
+                node_output = []
+        if node_output:
+            self._write_node_output(''.join(node_output))
+
+    def set_stage_model(self, stage_model):
+        # Gathered output is told apart by the runs of the model it was
+        # gathered under.
+        self.flush_output()
+        super(OutputLog, self).set_stage_model(stage_model)
+
+    def set_stage_model_connections(self, model, connect):
+        self.model_signal_connections = [
+            (model.about_to_execute, self.on_about_to_execute),
+        ]
+        super(OutputLog, self).set_stage_model_connections(model, connect)
+
+    def on_about_to_execute(self, *_args):
+        # Output gathered from the last run is told apart by that run's
+        # node times, before a new run takes their place.
+        self.flush_output()
+
+    def _write_node_output(self, text):
+        # Intentionally breaking html syntax here. Printing type(object)
+        # was being interpreted as html. <class 'type'>
+        self.write_rich_output(text.replace('<', '&lt;'))
 
     def _write_raw_output(self, val):
         """Write text to the raw output textedit. Dose NOT write to the rich
@@ -346,15 +487,9 @@ class OutputLog(DockWidgetBase):
         :param val: Text to add to textedit
         :type val: str
         """
-        _max = self.raw_output_textedit.verticalScrollBar().maximum()
-        cur = self.raw_output_textedit.verticalScrollBar().value()
-        self.raw_output_textedit.moveCursor(QtGui.QTextCursor.End)
-        self.raw_output_textedit.insertPlainText(val)
-        if _max == cur:
-            new_max = self.raw_output_textedit.verticalScrollBar().maximum()
-            self.raw_output_textedit.verticalScrollBar().setValue(new_max)
-        else:
-            self.raw_output_textedit.verticalScrollBar().setValue(cur)
+        with self.raw_output_textedit.stick_to_bottom.writing():
+            self.raw_output_textedit.moveCursor(QtGui.QTextCursor.End)
+            self.raw_output_textedit.insertPlainText(val)
 
     def write_rich_output(self, val, level=None):
         """Neighbor to write_raw_output. Use of write as naming is specific,
@@ -365,33 +500,29 @@ class OutputLog(DockWidgetBase):
         :param level: logging level to color text as, defaults to None
         :type level: int, optional
         """
-        _max = self.rich_output_textedit.verticalScrollBar().maximum()
-        cur = self.rich_output_textedit.verticalScrollBar().value()
-        self.rich_output_textedit.moveCursor(QtGui.QTextCursor.End)
-        if val == '\n':
-            self.rich_output_textedit.append('')
-        else:
-            final_newline = False
-            if val.endswith('\n'):
-                final_newline = True
-                text = val[:-1]
+        rich = self.rich_output_textedit
+        with rich.stick_to_bottom.writing():
+            rich.moveCursor(QtGui.QTextCursor.End)
+            if val == '\n':
+                rich.append('')
             else:
-                text = val
-            color = colors.LOGGING_COLORS.get(level, 'white')
-            html = '<font face="{}" color="{}">'.format(FONTS.MONOSPACE, color)
-            style = ("<style type='text/css'> "
-                     "pre {margin: 0; font-family: '%s';} "
-                     "</style>" % (FONTS.DEFAULT_FAMILY,))
-            text = style + ("<pre>{}</pre>".format(text))
-            html += text + '</font>'
-            self.rich_output_textedit.insertHtml(html)
-            if final_newline:
-                self.rich_output_textedit.append('')
-        if _max == cur:
-            new_max = self.rich_output_textedit.verticalScrollBar().maximum()
-            self.rich_output_textedit.verticalScrollBar().setValue(new_max)
-        else:
-            self.rich_output_textedit.verticalScrollBar().setValue(cur)
+                final_newline = False
+                if val.endswith('\n'):
+                    final_newline = True
+                    text = val[:-1]
+                else:
+                    text = val
+                color = colors.LOGGING_COLORS.get(level, 'white')
+                html = '<font face="{}" color="{}">'.format(FONTS.MONOSPACE,
+                                                            color)
+                style = ("<style type='text/css'> "
+                         "pre {margin: 0; font-family: '%s';} "
+                         "</style>" % (FONTS.DEFAULT_FAMILY,))
+                text = style + ("<pre>{}</pre>".format(text))
+                html += text + '</font>'
+                rich.insertHtml(html)
+                if final_newline:
+                    rich.append('')
 
     def tail_file_for_raw_output(self, file_path):
         """Treats the given file as what should be displayed in "raw output"
@@ -445,41 +576,123 @@ class OutputLog(DockWidgetBase):
         super(OutputLog, self).showEvent(event)
 
     def closeEvent(self, event):
+        self.flush_output()
         if self.log_watcher:
             self.log_watcher.requestInterruption()
         self.detach_from_logging()
         super(OutputLog, self).closeEvent(event)
 
 
-class OutputTextEdit(QtWidgets.QTextEdit):
+class StickToBottom(QtCore.QObject):
+    """Keeps a log scrolled to the bottom while the user leaves it there.
+
+    Whether to follow new text used to be decided by comparing the scroll
+    bar to its maximum just before each write. Resizing the log re-wraps
+    its lines, which moves the maximum without moving the bar, so after a
+    resize the bar no longer looked like it was at the bottom and the log
+    stopped following. Now the decision is only changed by the bar moving,
+    and whenever the range changes, a log that was at the bottom is put
+    back there.
+    """
+
+    def __init__(self, text_edit):
+        super(StickToBottom, self).__init__(text_edit)
+        self.text_edit = text_edit
+        self.bar = text_edit.verticalScrollBar()
+        #: Whether the log follows new text to the bottom.
+        self.stuck = True
+        self.busy = False
+        self.bar.valueChanged.connect(self.on_value_changed)
+        self.bar.rangeChanged.connect(self.on_range_changed)
+
+    def on_value_changed(self, value):
+        if self.busy:
+            return
+        self.stuck = value >= self.bar.maximum()
+
+    def on_range_changed(self, minimum, maximum):
+        if self.stuck:
+            self.set_value(maximum)
+
+    def set_value(self, value):
+        """Move the bar without it counting as the user scrolling."""
+        busy = self.busy
+        self.busy = True
+        try:
+            self.bar.setValue(value)
+        finally:
+            self.busy = busy
+
+    @contextlib.contextmanager
+    def writing(self):
+        """Wrap a write: follows it to the bottom if the log was there,
+        otherwise leaves the view where the user scrolled it, even though
+        writing moves the text cursor to the end.
+        """
+        stuck = self.stuck
+        value = self.bar.value()
+        self.busy = True
+        try:
+            yield
+        finally:
+            self.busy = False
+            self.stuck = stuck
+            self.set_value(self.bar.maximum() if stuck else value)
+
+
+class OutputTextEdit(ZoomedFont, QtWidgets.QTextEdit):
     def __init__(self, parent):
         super(OutputTextEdit, self).__init__(parent=parent)
         self._parent = parent
-        self.setStyleSheet(self.parent().parent().styleSheet())
+        self.stick_to_bottom = StickToBottom(self)
+        theme.style(self, '{EDITOR_SHEET}')
         self.setReadOnly(True)
-        self.setFont(FONTS.monospace_font(10))
+        self.zoom_font()
 
     def contextMenuEvent(self, event):
         menu = self.createStandardContextMenu()
-        menu.addAction('Clear', self.clear)
-        menu.addAction(self._parent.parent().app_actions.clear_logs_action)
+        self._parent.add_menu_actions(menu, self)
         menu.exec_(event.globalPos())
 
 
-class OutputTextBrowser(QtWidgets.QTextBrowser):
+class OutputTextBrowser(ZoomedFont, QtWidgets.QTextBrowser):
     def __init__(self, parent):
         super(OutputTextBrowser, self).__init__(parent=parent)
         self._parent = parent
+        self.stick_to_bottom = StickToBottom(self)
         self.anchorClicked.connect(self.parent().link_clicked)
-        self.setStyleSheet(self.parent().parent().styleSheet())
+        theme.style(self, '{EDITOR_SHEET}')
         self.setOpenLinks(False)
-        self.setFont(FONTS.monospace_font(10))
+        self.zoom_font()
 
     def contextMenuEvent(self, event):
         menu = self.createStandardContextMenu()
-        menu.addAction('Clear', self.clear)
-        menu.addAction(self._parent.parent().app_actions.clear_logs_action)
+        self._parent.add_menu_actions(menu, self)
         menu.exec_(event.globalPos())
+
+
+class LevelFilter(logging.Filter):
+    """The log levels the Output Log shows, as a logging filter.
+
+    Plain Python rather than part of the window: the nxt logger is
+    process wide and can ask it after the window and its menu are gone.
+    """
+
+    def __init__(self):
+        super(LevelFilter, self).__init__()
+        self.hidden = set()
+
+    def set_shown(self, lvl, shown):
+        if shown:
+            self.hidden.discard(lvl)
+        else:
+            self.hidden.add(lvl)
+
+    def shows(self, lvl):
+        return lvl not in self.hidden
+
+    def filter(self, record):
+        return self.shows(record.levelno)
 
 
 class LogFilterButton(QtWidgets.QPushButton):
@@ -499,33 +712,24 @@ class LogFilterButton(QtWidgets.QPushButton):
 
     def __init__(self, *args, **kwargs):
         super(LogFilterButton, self).__init__('Filter Log', *args, **kwargs)
-        self.menu = QtWidgets.QMenu()
+        self.menu = QtWidgets.QMenu(self)
         self.lvl_actions = {}
+        # What the menu shows, for the log's handler to filter with.
+        self.level_filter = LevelFilter()
         for lvl in self.VISUAL_LOG_LEVELS:
             lvl_name = logging.getLevelName(lvl)
             new_action = self.menu.addAction(lvl_name)
             new_action.setCheckable(True)
             new_action.setChecked(True)
             self.lvl_actions[lvl] = new_action
+            new_action.toggled.connect(partial(self.level_filter.set_shown,
+                                               lvl))
         self.all_action = self.menu.addAction('All')
         self.all_action.setCheckable(True)
         self.all_action.setChecked(True)
         self.setMenu(self.menu)
         self.load_filters_from_pref()
         self.menu.triggered.connect(self.action_triggered)
-
-    def filter(self, record):
-        """"filter" for use in logging handlers.
-        Name is critical, as logging calls `inst.filter` on given instance.
-        """
-        return self.is_level_enabled(record.levelno)
-
-    def is_level_enabled(self, lvl):
-        action = self.lvl_actions.get(lvl, None)
-        if not action:
-            # If we don't know we don't care.
-            return True
-        return action.isChecked()
 
     def load_filters_from_pref(self):
         pref_filters = user_dir.user_prefs.get(self.PREF_KEY)

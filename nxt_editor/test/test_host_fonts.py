@@ -100,6 +100,8 @@ class OwnAppFonts(unittest.TestCase):
 
     def setUp(self):
         self.saved_font = QtGui.QFont(app.font())
+        # The editor dresses an application it owns in its stylesheet too.
+        self.saved_sheet = app.styleSheet()
         self.saved_size = user_dir.user_prefs.get(user_dir.USER_PREF.FONT_SIZE)
         app.setProperty(nxt_editor.OWN_APP_PROPERTY, True)
         self.win = MainWindow()
@@ -109,6 +111,7 @@ class OwnAppFonts(unittest.TestCase):
         self.win = None
         app.setProperty(nxt_editor.OWN_APP_PROPERTY, False)
         app.setFont(self.saved_font)
+        app.setStyleSheet(self.saved_sheet)
         key = user_dir.USER_PREF.FONT_SIZE
         if self.saved_size is None:
             try:

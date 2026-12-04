@@ -34,7 +34,8 @@ from nxt_editor.main_window import MainWindow  # noqa: E402
 
 GRAPH = {'version': '1.17', 'alias': 'props', 'color': '#0052aa', 'nodes': {
     '/rig': {'attrs': {'side': {'type': 'raw', 'value': 'L'}}},
-    '/rig/arm': {'attrs': {'name': {'type': 'raw', 'value': 'arm'}}}}}
+    '/rig/arm': {'comment': 'the left arm',
+                 'attrs': {'name': {'type': 'raw', 'value': 'arm'}}}}}
 
 
 class Rows(unittest.TestCase):
@@ -131,13 +132,42 @@ class Rows(unittest.TestCase):
             self.win.model.top_layer))
         local = self.data('name', COLUMNS.value, QtCore.Qt.ForegroundRole)
         inherited = self.data('side', COLUMNS.value, QtCore.Qt.ForegroundRole)
-        self.assertEqual(layer.lighter(150).name(), local.name())
-        self.assertEqual(layer.darker(150).name(), inherited.name())
+        # Exactly the layer's color, as the graph shows it, set here or
+        # not.
+        self.assertEqual(layer.name(), local.name())
+        self.assertEqual(layer.name(), inherited.name())
         self.assertIsNone(self.data('name', COLUMNS.name,
                                     QtCore.Qt.FontRole))
         action.setChecked(True)
         self.assertIs(True, user_dir.user_prefs.get(
             user_dir.USER_PREF.NEUTRAL_PROPERTY_TEXT))
+
+
+class Fields(Rows):
+    """The node's own fields, above its attributes, and the table."""
+
+    def test_a_fields_layer_shows_as_a_chip_with_neutral_text(self):
+        layer = self.win.model.get_layer_color(self.win.model.top_layer)
+        self.editor.update_styles()
+        sheet = self.editor.comment_field.styleSheet()
+        self.assertIn('color: %s' % theme.TEXT, sheet)
+        self.assertIn('border-left: 5px solid %s' % layer, sheet)
+        # A field with no value has no layer to show.
+        self.assertNotIn('border-left',
+                         self.editor.execute_field.styleSheet())
+
+    def test_a_fields_text_is_its_layers_color_without_it(self):
+        layer = self.win.model.get_layer_color(self.win.model.top_layer)
+        property_editor.set_neutral_text(False)
+        self.editor.update_styles()
+        sheet = self.editor.comment_field.styleSheet()
+        self.assertIn('color: %s' % layer, sheet)
+        self.assertNotIn('border-left', sheet)
+
+    def test_the_table_has_grid_lines_in_every_look(self):
+        # Set on the table itself, so a host drawing it keeps them.
+        self.assertIn('gridline-color: %s' % theme.BORDER,
+                      self.editor.table_view.styleSheet())
 
 
 class TheRowHeader(unittest.TestCase):

@@ -10,10 +10,12 @@ from Qt import QtCore, QtGui, QtWidgets
 # Internal
 from . import DIRECTIONS
 from nxt_editor.constants import NXT_WEBSITE
-from nxt_editor import user_dir, wires
+from nxt_editor import (align, bookmarks, connection_graphics_item,
+                        layout_icons, sub_graphs, user_dir, wires)
 from nxt_editor.dockwidgets import code_completion
 from nxt import nxt_layer, DATA_STATE, nxt_path
 from nxt_editor import colors, exec_icons, finder, file_search, file_browser
+from nxt_editor import theme, vector_icons
 from nxt_editor.layer_color_dialog import LayerColorDialog
 
 logger = logging.getLogger('nxt')
@@ -361,13 +363,15 @@ class AppActions(NxtActionContainer):
             'instances from and those that instance it.')
         self.available_without_model.append(self.instance_view_action)
 
-        # Hotkey editor
+        # Hotkeys, a section of Preferences.
         self.hotkey_editor_action = NxtAction(text='Hotkey Editor',
                                               parent=self)
-        self.hotkey_editor_action.setCheckable(True)
         self.hotkey_editor_action.setShortcutContext(context)
-        self.hotkey_editor_action.setWhatsThis('Toggle the hotkey editor '
-                                               'widget.')
+        self.hotkey_editor_action.setWhatsThis(
+            'Open Preferences at Hotkeys, every action\'s keyboard '
+            'shortcut.')
+        self.hotkey_editor_action.triggered.connect(
+            lambda _=False: self.main_window.open_preferences('Hotkeys'))
         self.available_without_model.append(self.hotkey_editor_action)
 
         # Build View
@@ -402,9 +406,45 @@ class AppActions(NxtActionContainer):
             'Turn the AI assistant on or off, sign in to providers and '
             'save API keys.')
         self.ai_settings_action.triggered.connect(
-            self.main_window.open_ai_settings)
+            lambda _=False: self.main_window.open_ai_settings())
         self.ai_settings_action.setShortcutContext(context)
         self.available_without_model.append(self.ai_settings_action)
+
+        self.optional_components_action = NxtAction(
+            text='Optional Components...', parent=self)
+        self.optional_components_action.setWhatsThis(
+            'Install extras the editor can use, such as jedi for smarter '
+            'code completion.')
+        self.optional_components_action.triggered.connect(
+            lambda _=False: self.main_window.open_optional_components())
+        self.optional_components_action.setShortcutContext(context)
+        self.available_without_model.append(self.optional_components_action)
+
+        self.preferences_action = NxtAction(text='Preferences...',
+                                            parent=self)
+        self.preferences_action.setWhatsThis(
+            'Every preference you can set, by section, with what each '
+            'does. Changes are made straight away.')
+        self.preferences_action.triggered.connect(
+            lambda _=False: self.main_window.open_preferences())
+        self.preferences_action.setShortcut('Ctrl+,')
+        self.preferences_action.setShortcutContext(context)
+        self.available_without_model.append(self.preferences_action)
+
+        self.env_files_action = NxtAction(text='Environment Variables...',
+                                          parent=self)
+        self.env_files_action.setWhatsThis(
+            'Edit the env files nxt sets environment variables from when '
+            'it starts: your own, the site\'s, and project files kept '
+            'under version control.')
+        self.env_files_action.triggered.connect(
+            lambda _=False: self.main_window.open_env_files())
+        self.env_files_action.setShortcutContext(context)
+        self.available_without_model.append(self.env_files_action)
+        # Hidden with an nxt core from before env files, which has nothing
+        # for it to edit.
+        from nxt_editor import env_dialog
+        self.env_files_action.setVisible(env_dialog.available())
 
         self.color_range_action = NxtAction(text='Layer Color View...',
                                             parent=self)
@@ -482,6 +522,41 @@ class AppActions(NxtActionContainer):
         self.toggle_ding_action.triggered.connect(toggle_ding)
         self.toggle_ding_action.setShortcutContext(context)
         self.available_without_model.append(self.toggle_ding_action)
+        # Notice files changed on disk
+        pref_key = user_dir.USER_PREF.CHECK_DISK_CHANGES
+        self.check_disk_action = BoolUserPrefAction(
+            'Notice Files Changed on Disk', pref_key, default=True,
+            parent=self)
+        self.check_disk_action.setWhatsThis(
+            'When the editor comes back to the front, offer to reload the '
+            "graph's files that something else has changed on disk. Saving "
+            'over a changed file asks first either way.')
+        self.check_disk_action.setShortcutContext(context)
+        self.available_without_model.append(self.check_disk_action)
+
+        # Keep what points at an attr or a node pointing at it when it
+        # changes, see commands.refactor_attr_rename
+        self.refactor_rename_action = BoolUserPrefAction(
+            'Update Tokens on Attr Rename',
+            user_dir.USER_PREF.REFACTOR_ATTR_RENAME, default=True,
+            parent=self)
+        self.refactor_rename_action.setWhatsThis(
+            'When on, renaming an attribute also renames the tokens in its '
+            'layer that use it, such as ${attr} and ${/node.attr}, so they '
+            'keep working. Attributes of the same name on other nodes are '
+            'left alone.')
+        self.refactor_rename_action.setShortcutContext(context)
+        self.available_without_model.append(self.refactor_rename_action)
+        self.refactor_parent_action = BoolUserPrefAction(
+            'Update Instance Paths on Parent',
+            user_dir.USER_PREF.REFACTOR_INSTANCE_PATHS, default=True,
+            parent=self)
+        self.refactor_parent_action.setWhatsThis(
+            'When on, parenting nodes also updates the instance paths in the '
+            'layer that point at them, or at anything under them, so their '
+            'instances follow. Relative paths stay relative.')
+        self.refactor_parent_action.setShortcutContext(context)
+        self.available_without_model.append(self.refactor_parent_action)
 
         # Font size actions
         self.increase_font_size_action = NxtAction(text='Increase Font '
@@ -523,6 +598,10 @@ class AppActions(NxtActionContainer):
                                      self.ai_assistant_action,
                                      self.ai_settings_action,
                                      self.toggle_ding_action,
+                                     self.check_disk_action,
+                                     self.preferences_action,
+                                     self.refactor_rename_action,
+                                     self.refactor_parent_action,
                                      self.clear_logs_action,
                                      self.close_action]
 
@@ -814,12 +893,8 @@ class NodeActions(NxtActionContainer):
         self.add_node_action.setToolTip('Add Node')
         self.add_node_action.setWhatsThis('Add a new node to the current '
                                           'graph')
-        add_icon = QtGui.QIcon()
-        add_pixmap_on = QtGui.QPixmap(':icons/icons/add_node.png')
-        add_pixmap_hov = QtGui.QPixmap(':icons/icons/add_node_hover.png')
-        add_icon.addPixmap(add_pixmap_hov, QtGui.QIcon.Active, QtGui.QIcon.On)
-        add_icon.addPixmap(add_pixmap_on, QtGui.QIcon.Normal, QtGui.QIcon.On)
-        self.add_node_action.setIcon(add_icon)
+        self.add_node_action.setIcon(
+            vector_icons.svg('add_node', hover=vector_icons.GREEN))
 
         def add_node():
             self.main_window.view.add_node()
@@ -846,6 +921,22 @@ class NodeActions(NxtActionContainer):
             # up alongside them, as one undo.
             view = self.main_window.view
             model = self.main_window.model
+            if model is not None and model.meta_data_mode:
+                # Backdrops are meta data, so they go as they always do, but
+                # from the target layer.
+                if view and view.delete_selected_backdrops():
+                    return
+                # Only meta data is edited in Meta Data mode: the nodes stay,
+                # and what the target layer says of where they are and
+                # whether they are collapsed goes, below them too with the
+                # recursive delete.
+                paths = list(model.get_selected_nodes())
+                if recursive:
+                    for path in list(paths):
+                        paths += model.get_descendants(path, model.comp_layer,
+                                                       include_implied=True)
+                model.remove_node_meta_data(paths)
+                return
             if view and view.selected_points:
                 if not model.selection:
                     view.delete_selected_points()
@@ -864,12 +955,8 @@ class NodeActions(NxtActionContainer):
         self.delete_node_action.setShortcut('Del')
         self.delete_node_action.setWhatsThis('Delete the selected node(s).')
         self.delete_node_action.triggered.connect(partial(del_nodes, False))
-        del_icon = QtGui.QIcon()
-        del_pixmap_on = QtGui.QPixmap(':icons/icons/delete_node.png')
-        del_pixmap_hov = QtGui.QPixmap(':icons/icons/delete_node_hover.png')
-        del_icon.addPixmap(del_pixmap_hov, QtGui.QIcon.Active, QtGui.QIcon.On)
-        del_icon.addPixmap(del_pixmap_on, QtGui.QIcon.Normal, QtGui.QIcon.On)
-        self.delete_node_action.setIcon(del_icon)
+        self.delete_node_action.setIcon(
+            vector_icons.svg('delete_node', hover=vector_icons.RED))
         # Recursive delete node
         self.recursive_delete_node_action = NxtAction(text='Recursive Delete '
                                                            'Node', parent=self)
@@ -890,12 +977,8 @@ class NodeActions(NxtActionContainer):
         def dupe_nodes():
             self.main_window.model.duplicate_nodes()
         self.duplicate_node_action.triggered.connect(dupe_nodes)
-        dupe_icon = QtGui.QIcon()
-        dupe_pixmap_on = QtGui.QPixmap(':icons/icons/duplicate_node.png')
-        dupe_pixmap_hov = QtGui.QPixmap(':icons/icons/duplicate_node_hover.png')
-        dupe_icon.addPixmap(dupe_pixmap_hov, QtGui.QIcon.Active, QtGui.QIcon.On)
-        dupe_icon.addPixmap(dupe_pixmap_on, QtGui.QIcon.Normal, QtGui.QIcon.On)
-        self.duplicate_node_action.setIcon(dupe_icon)
+        self.duplicate_node_action.setIcon(
+            vector_icons.svg('duplicate_node', hover=vector_icons.BLUE))
 
         # instance node
         self.instance_node_action = NxtAction(text='Instance Node',
@@ -906,13 +989,8 @@ class NodeActions(NxtActionContainer):
         def inst_nodes():
             self.main_window.model.instance_nodes()
         self.instance_node_action.triggered.connect(inst_nodes)
-        inst_icon = QtGui.QIcon()
-        inst_pixmap_on = QtGui.QPixmap(':icons/icons/instance_node.png')
-        inst_pixmap_hov = QtGui.QPixmap(':icons/icons/instance_node_hover.png')
-        inst_icon.addPixmap(inst_pixmap_hov, QtGui.QIcon.Active,
-                            QtGui.QIcon.On)
-        inst_icon.addPixmap(inst_pixmap_on, QtGui.QIcon.Normal, QtGui.QIcon.On)
-        self.instance_node_action.setIcon(inst_icon)
+        self.instance_node_action.setIcon(
+            vector_icons.svg('instance_node', hover=vector_icons.YELLOW))
 
         # remove instance node
         self.remove_instance_action = NxtAction(text='Remove Instance',
@@ -923,14 +1001,8 @@ class NodeActions(NxtActionContainer):
         self.remove_instance_action.setWhatsThis('Removes instance path from '
                                                  'node overloading weaker '
                                                  'layer instance opinions.')
-        rm_inst_icon = QtGui.QIcon()
-        rm_inst_pixmap_on = QtGui.QPixmap(':icons/icons/uninstance_node.png')
-        rm_inst_pixmap_hov = QtGui.QPixmap(':icons/icons/uninstance_node_hover.png')
-        rm_inst_icon.addPixmap(rm_inst_pixmap_hov, QtGui.QIcon.Active,
-                            QtGui.QIcon.On)
-        rm_inst_icon.addPixmap(rm_inst_pixmap_on, QtGui.QIcon.Normal,
-                             QtGui.QIcon.On)
-        self.remove_instance_action.setIcon(rm_inst_icon)
+        self.remove_instance_action.setIcon(
+            vector_icons.svg('uninstance_node', hover=vector_icons.YELLOW))
 
         def rm_inst():
             model = self.main_window.model
@@ -947,12 +1019,8 @@ class NodeActions(NxtActionContainer):
         def cut_nodes():
             self.main_window.model.cut_nodes()
         self.cut_node_action.triggered.connect(cut_nodes)
-        cut_icon = QtGui.QIcon()
-        cut_pixmap_on = QtGui.QPixmap(':icons/icons/cut_node.png')
-        cut_pixmap_hov = QtGui.QPixmap(':icons/icons/cut_node_hover.png')
-        cut_icon.addPixmap(cut_pixmap_hov, QtGui.QIcon.Active, QtGui.QIcon.On)
-        cut_icon.addPixmap(cut_pixmap_on, QtGui.QIcon.Normal, QtGui.QIcon.On)
-        self.cut_node_action.setIcon(cut_icon)
+        self.cut_node_action.setIcon(
+            vector_icons.svg('cut_node', hover=vector_icons.RED))
 
         # copy node
         self.copy_node_action = NxtAction(text='Copy', parent=self)
@@ -962,12 +1030,8 @@ class NodeActions(NxtActionContainer):
         def copy_nodes():
             self.main_window.model.copy_nodes()
         self.copy_node_action.triggered.connect(copy_nodes)
-        copy_icon = QtGui.QIcon()
-        copy_pixmap_on = QtGui.QPixmap(':icons/icons/copy_node.png')
-        copy_pixmap_hov = QtGui.QPixmap(':icons/icons/copy_node_hover.png')
-        copy_icon.addPixmap(copy_pixmap_hov, QtGui.QIcon.Active, QtGui.QIcon.On)
-        copy_icon.addPixmap(copy_pixmap_on, QtGui.QIcon.Normal, QtGui.QIcon.On)
-        self.copy_node_action.setIcon(copy_icon)
+        self.copy_node_action.setIcon(
+            vector_icons.svg('copy_node', hover=vector_icons.BLUE))
 
         # paste node
         self.paste_node_action = NxtAction(text='Paste', parent=self)
@@ -976,14 +1040,8 @@ class NodeActions(NxtActionContainer):
         def paste_nodes():
             self.main_window.view.paste_nodes()
         self.paste_node_action.triggered.connect(paste_nodes)
-        paste_icon = QtGui.QIcon()
-        paste_pixmap_on = QtGui.QPixmap(':icons/icons/paste_node.png')
-        paste_pixmap_hov = QtGui.QPixmap(':icons/icons/paste_node_hover.png')
-        paste_icon.addPixmap(paste_pixmap_hov, QtGui.QIcon.Active,
-                             QtGui.QIcon.On)
-        paste_icon.addPixmap(paste_pixmap_on, QtGui.QIcon.Normal,
-                             QtGui.QIcon.On)
-        self.paste_node_action.setIcon(paste_icon)
+        self.paste_node_action.setIcon(
+            vector_icons.svg('paste_node', hover=vector_icons.GREEN))
 
         # self.addSeparator()
 
@@ -994,14 +1052,8 @@ class NodeActions(NxtActionContainer):
         def localize_nodes():
             self.main_window.model.localize_nodes()
         self.localize_node_action.triggered.connect(localize_nodes)
-        localize_icon = QtGui.QIcon()
-        localize_pixmap_on = QtGui.QPixmap(':icons/icons/localize_node.png')
-        localize_pixmap_hov = QtGui.QPixmap(':icons/icons/localize_node_hover.png')
-        localize_icon.addPixmap(localize_pixmap_hov, QtGui.QIcon.Active,
-                             QtGui.QIcon.On)
-        localize_icon.addPixmap(localize_pixmap_on, QtGui.QIcon.Normal,
-                             QtGui.QIcon.On)
-        self.localize_node_action.setIcon(localize_icon)
+        self.localize_node_action.setIcon(
+            vector_icons.svg('localize_node', hover=vector_icons.GREEN))
         # revert node
         self.revert_node_action = NxtAction(text='Revert Node', parent=self)
 
@@ -1009,14 +1061,20 @@ class NodeActions(NxtActionContainer):
             tgt = self.main_window.model.target_layer
             self.main_window.model.revert_nodes(layer=tgt)
         self.revert_node_action.triggered.connect(revert_nodes)
-        revert_icon = QtGui.QIcon()
-        revert_pixmap_on = QtGui.QPixmap(':icons/icons/clean_node.png')
-        revert_pixmap_hov = QtGui.QPixmap(':icons/icons/clean_node_hover.png')
-        revert_icon.addPixmap(revert_pixmap_hov, QtGui.QIcon.Active,
-                                QtGui.QIcon.On)
-        revert_icon.addPixmap(revert_pixmap_on, QtGui.QIcon.Normal,
-                                QtGui.QIcon.On)
-        self.revert_node_action.setIcon(revert_icon)
+        self.revert_node_action.setIcon(
+            vector_icons.svg('revert_node', hover=vector_icons.RED))
+        # Push positions to the target layer
+
+        def push_positions():
+            self.main_window.model.push_node_positions()
+        self.push_positions_action = NxtAction(
+            text='Push Positions to Target Layer', parent=self)
+        self.push_positions_action.setToolTip(
+            'Push Positions to Target Layer')
+        self.push_positions_action.setWhatsThis(
+            'Write where the selected nodes are now onto the target layer, '
+            'so it keeps this layout without the layers above it.')
+        self.push_positions_action.triggered.connect(push_positions)
         # Select all
 
         def select_all():
@@ -1027,6 +1085,19 @@ class NodeActions(NxtActionContainer):
         self.select_all_action.setShortcut('Ctrl+A')
         self.select_all_action.triggered.connect(select_all)
         self.select_all_action.setIconText('Select All')
+        self.select_all_action.setIcon(layout_icons.select_all_icon())
+
+        def select_all_tip():
+            # With the shortcut, kept up to date when it is rebound.
+            tip = 'Select all nodes'
+            keys = self.select_all_action.shortcut().toString(
+                QtGui.QKeySequence.NativeText)
+            if keys:
+                tip += ' ({})'.format(keys)
+            if self.select_all_action.toolTip() != tip:
+                self.select_all_action.setToolTip(tip)
+        select_all_tip()
+        self.select_all_action.changed.connect(select_all_tip)
 
         # Rename node
 
@@ -1042,6 +1113,23 @@ class NodeActions(NxtActionContainer):
         self.rename_node_action.setShortcut('F2')
         self.rename_node_action.setWhatsThis('Rename the selected node.')
         self.rename_node_action.triggered.connect(rename_node)
+
+        # Open the graph a sub-graph node runs, see nxt_editor.sub_graphs
+        def open_sub_graph():
+            model = self.main_window.model
+            selected = model.get_selected_nodes() if model else []
+            path = (sub_graphs.graph_path(model, selected[0])
+                    if len(selected) == 1 else None)
+            if path:
+                self.main_window.load_file(path)
+        self.open_sub_graph_action = NxtAction(text='Open Sub-graph',
+                                               parent=self)
+        self.open_sub_graph_action.setShortcut('Ctrl+Shift+G')
+        self.open_sub_graph_action.setAutoRepeat(False)
+        self.open_sub_graph_action.setWhatsThis(
+            'Open the graph the selected sub-graph node runs, named in its '
+            '_graph_path, in a new tab.')
+        self.open_sub_graph_action.triggered.connect(open_sub_graph)
         # Disable node
 
         def toggle_disable():
@@ -1150,6 +1238,8 @@ class NodeActions(NxtActionContainer):
                                      self.remove_instance_action,
                                      self.localize_node_action,
                                      self.revert_node_action,
+                                     self.open_sub_graph_action,
+                                     self.push_positions_action,
                                      self.disable_node_action,
                                      self.parent_nodes_action,
                                      self.unparent_nodes_action,
@@ -1205,6 +1295,23 @@ class PropertyEditorActions(NxtActionContainer):
                                             parent=self)
         self.revert_attr_action.setShortcutContext(context)
         self.revert_attr_action.setAutoRepeat(False)
+        # Copy and paste whole attributes, between nodes and graphs
+        self.copy_attrs_action = NxtAction(text='Copy Attributes',
+                                           parent=self)
+        self.copy_attrs_action.setShortcut('Ctrl+C')
+        self.copy_attrs_action.setShortcutContext(context)
+        self.copy_attrs_action.setAutoRepeat(False)
+        self.copy_attrs_action.setWhatsThis(
+            'Copy the selected attributes, with their values, types and '
+            'comments, to paste onto other nodes.')
+        self.paste_attrs_action = NxtAction(text='Paste Attributes',
+                                            parent=self)
+        self.paste_attrs_action.setShortcut('Ctrl+V')
+        self.paste_attrs_action.setShortcutContext(context)
+        self.paste_attrs_action.setAutoRepeat(False)
+        self.paste_attrs_action.setWhatsThis(
+            'Add the copied attributes to the selected node(s) on the '
+            'target layer, or set them where a node already has them.')
         # Copy actions
         self.copy_raw_action = NxtAction(text='Copy Raw')
         self.copy_raw_action.setShortcutContext(context)
@@ -1255,17 +1362,104 @@ class AlignmentActions(NxtActionContainer):
         snap_state = user_dir.user_prefs.get(user_dir.USER_PREF.GRID_SNAP,
                                              False)
         self.snap_action.setChecked(snap_state)
-        snap_icon = QtGui.QIcon()
-        snap_pixmap_on = QtGui.QPixmap(':icons/icons/gridsnap_on.png')
-        snap_pixmap_off = QtGui.QPixmap(':icons/icons/gridsnap_off.png')
-        snap_pixmap_hov = QtGui.QPixmap(':icons/icons/gridsnap_on_hover.png')
-        snap_icon.addPixmap(snap_pixmap_on, QtGui.QIcon.Normal, QtGui.QIcon.On)
-        snap_icon.addPixmap(snap_pixmap_hov, QtGui.QIcon.Active, QtGui.QIcon.Off)
-        snap_icon.addPixmap(snap_pixmap_off, QtGui.QIcon.Active, QtGui.QIcon.On)
-        snap_icon.addPixmap(snap_pixmap_off, QtGui.QIcon.Normal, QtGui.QIcon.Off)
-        self.snap_action.setIcon(snap_icon)
+        # Red while on. Under the mouse it shows what a click turns it to.
+        self.snap_action.setIcon(vector_icons.svg(
+            'grid_snap', hover=vector_icons.SNAP_RED_HOVER,
+            on=vector_icons.SNAP_RED, on_hover=vector_icons.GREY))
 
-        self.action_display_order = [self.snap_action]
+        # Align and distribute the selected nodes and points.
+        def add(text, shortcut, icon, tip, call):
+            action = NxtAction(text=text, parent=self)
+            if shortcut:
+                action.setShortcut(shortcut)
+            action.setAutoRepeat(False)
+            action.setIcon(icon)
+            action.setWhatsThis(tip)
+            action.triggered.connect(call)
+            return action
+
+        def view_call(name, arg):
+            def call():
+                view = self.main_window.view
+                if view is not None:
+                    getattr(view, name)(arg)
+            return call
+        self.align_left_action = add(
+            'Align Left', 'Shift+A', layout_icons.align_icon(align.LEFT),
+            'Line the selected nodes and points up on the left most one.',
+            view_call('align', align.LEFT))
+        self.align_hcenter_action = add(
+            'Align Center', 'Alt+Shift+S',
+            layout_icons.align_icon(align.HCENTER),
+            'Line the selected nodes and points up on a line down the '
+            'middle of them.', view_call('align', align.HCENTER))
+        self.align_right_action = add(
+            'Align Right', 'Shift+D', layout_icons.align_icon(align.RIGHT),
+            'Line the selected nodes and points up on the right most one.',
+            view_call('align', align.RIGHT))
+        self.align_top_action = add(
+            'Align Top', 'Shift+W', layout_icons.align_icon(align.TOP),
+            'Line the selected nodes and points up on the top most one.',
+            view_call('align', align.TOP))
+        self.align_vcenter_action = add(
+            'Align Middle', 'Alt+Shift+W',
+            layout_icons.align_icon(align.VCENTER),
+            'Line the selected nodes and points up on a line across the '
+            'middle of them.', view_call('align', align.VCENTER))
+        self.align_bottom_action = add(
+            'Align Bottom', 'Shift+S', layout_icons.align_icon(align.BOTTOM),
+            'Line the selected nodes and points up on the bottom most one.',
+            view_call('align', align.BOTTOM))
+        self.distribute_horizontal_action = add(
+            'Distribute Horizontally', 'Alt+Shift+A',
+            layout_icons.distribute_icon(align.HORIZONTAL),
+            'Space the selected nodes and points out evenly from left to '
+            'right, leaving the ends where they are.',
+            view_call('distribute', align.HORIZONTAL))
+        self.distribute_vertical_action = add(
+            'Distribute Vertically', 'Alt+Shift+D',
+            layout_icons.distribute_icon(align.VERTICAL),
+            'Space the selected nodes and points out evenly from top to '
+            'bottom, leaving the ends where they are.',
+            view_call('distribute', align.VERTICAL))
+        self.align_actions = [self.align_left_action,
+                              self.align_hcenter_action,
+                              self.align_right_action,
+                              self.align_top_action,
+                              self.align_vcenter_action,
+                              self.align_bottom_action]
+        self.distribute_actions = [self.distribute_horizontal_action,
+                                   self.distribute_vertical_action]
+
+        def layout_nodes():
+            view = self.main_window.view
+            if view is not None:
+                view.layout_nodes()
+        self.layout_action = add(
+            'Layout Nodes', 'Shift+L', layout_icons.layout_icon(),
+            'Arrange the selected top level nodes, or every one when none '
+            'are selected, by the order they run in: each exec chain left '
+            'to right, with its branches stacked below.', layout_nodes)
+        self.layout_action.setToolTip('Layout Nodes')
+
+        self.action_display_order = [self.snap_action] + \
+            self.align_actions + self.distribute_actions + \
+            [self.layout_action]
+
+    def align_menu(self, parent=None):
+        """The Align menu: every way to line up and space out the selected
+        nodes and points, for the right click menus and the toolbar.
+
+        :rtype: QtWidgets.QMenu
+        """
+        menu = QtWidgets.QMenu('Align', parent)
+        menu.setIcon(layout_icons.align_icon(align.LEFT))
+        menu.addActions(self.align_actions[:3])
+        menu.addSeparator()
+        menu.addActions(self.align_actions[3:])
+        menu.addSeparator()
+        menu.addActions(self.distribute_actions)
+        return menu
 
 
 class DisplayActions(NxtActionContainer):
@@ -1288,15 +1482,10 @@ class DisplayActions(NxtActionContainer):
         self.ag_data_state.addAction(self.raw_action)
         self.raw_action.triggered.connect(partial(set_data_state,
                                                   DATA_STATE.RAW))
-        raw_icon = QtGui.QIcon()
-        raw_icn_on = QtGui.QPixmap(':icons/icons/global_unresolved_hover.png')
-        raw_icn_off = QtGui.QPixmap(':icons/icons/global_unresolved.png')
-        raw_icn_hov = QtGui.QPixmap(':icons/icons/global_unresolved_hover.png')
-        raw_icon.addPixmap(raw_icn_on, QtGui.QIcon.Normal, QtGui.QIcon.On)
-        raw_icon.addPixmap(raw_icn_hov, QtGui.QIcon.Active, QtGui.QIcon.Off)
-        raw_icon.addPixmap(raw_icn_off, QtGui.QIcon.Active, QtGui.QIcon.On)
-        raw_icon.addPixmap(raw_icn_off, QtGui.QIcon.Normal, QtGui.QIcon.Off)
-        self.raw_action.setIcon(raw_icon)
+        self.raw_action.setIcon(vector_icons.svg(
+            'raw_view', normal=vector_icons.GREY,
+            hover=vector_icons.BLUE, on=vector_icons.BLUE,
+            on_hover=vector_icons.GREY))
         # RESOLVE
         self.resolve_action = NxtAction(text='Resolved View',
                                         parent=self)
@@ -1309,19 +1498,10 @@ class DisplayActions(NxtActionContainer):
         self.ag_data_state.addAction(self.resolve_action)
         self.resolve_action.triggered.connect(partial(set_data_state,
                                                     DATA_STATE.RESOLVED))
-        resolve_icon = QtGui.QIcon()
-        resolve_icn_on = QtGui.QPixmap(':icons/icons/global_resolved_hover.png')
-        resolve_icn_off = QtGui.QPixmap(':icons/icons/global_resolved.png')
-        resolve_icn_hov = QtGui.QPixmap(':icons/icons/global_resolved_hover.png')
-        resolve_icon.addPixmap(resolve_icn_on, QtGui.QIcon.Normal,
-                               QtGui.QIcon.On)
-        resolve_icon.addPixmap(resolve_icn_hov, QtGui.QIcon.Active,
-                               QtGui.QIcon.Off)
-        resolve_icon.addPixmap(resolve_icn_off, QtGui.QIcon.Active,
-                               QtGui.QIcon.On)
-        resolve_icon.addPixmap(resolve_icn_off, QtGui.QIcon.Normal,
-                               QtGui.QIcon.Off)
-        self.resolve_action.setIcon(resolve_icon)
+        self.resolve_action.setIcon(vector_icons.svg(
+            'resolved_view', normal=vector_icons.GREY,
+            hover=vector_icons.BLUE, on=vector_icons.BLUE,
+            on_hover=vector_icons.GREY))
         # CACHED
         self.cached_action = NxtAction(text='Cached View',
                                        parent=self)
@@ -1334,22 +1514,61 @@ class DisplayActions(NxtActionContainer):
         self.ag_data_state.addAction(self.cached_action)
         self.cached_action.triggered.connect(partial(set_data_state,
                                                    DATA_STATE.CACHED))
-        cache_icon = QtGui.QIcon()
-        cache_icn_on = QtGui.QPixmap(':icons/icons/cache_hover.png')
-        cache_icn_off = QtGui.QPixmap(':icons/icons/cache.png')
-        cache_icn_hov = QtGui.QPixmap(':icons/icons/cache_hover.png')
-        cache_icon.addPixmap(cache_icn_on, QtGui.QIcon.Normal,
-                             QtGui.QIcon.On)
-        cache_icon.addPixmap(cache_icn_hov, QtGui.QIcon.Active,
-                             QtGui.QIcon.Off)
-        cache_icon.addPixmap(cache_icn_off, QtGui.QIcon.Active,
-                             QtGui.QIcon.On)
-        cache_icon.addPixmap(cache_icn_off, QtGui.QIcon.Normal,
-                             QtGui.QIcon.Off)
-        self.cached_action.setIcon(cache_icon)
+        self.cached_action.setIcon(vector_icons.svg(
+            'cached_view', normal=vector_icons.WHITE,
+            hover=vector_icons.BLUE, on=vector_icons.BLUE,
+            on_hover=vector_icons.WHITE))
+
+        # META DATA MODE
+        self.meta_data_mode_action = NxtAction(text='Meta Data Mode',
+                                               parent=self)
+        self.meta_data_mode_action.setShortcutContext(
+            QtCore.Qt.WindowShortcut)
+        self.meta_data_mode_action.setCheckable(True)
+        self.meta_data_mode_action.setToolTip(
+            'Move, collapse and expand nodes on the target layer')
+        self.meta_data_mode_action.setWhatsThis(
+            'While on, moving nodes and collapsing or expanding them is '
+            'written to the target layer\'s meta data, rather than the top '
+            'layer\'s, and the Layer Manager underlines the layers with '
+            'meta data for the selected nodes. Remove Meta Data from Target '
+            'Layer, on the node menu, takes it off. Each tab has its own.')
+
+        def set_meta_data_mode(on):
+            model = self.main_window.model
+            if model is None:
+                return
+            layer = self.meta_data_mode_action.data()
+            self.meta_data_mode_action.setData(None)
+            if on and layer is not None and layer is not model.target_layer:
+                # Chosen from a layer's menu: in Meta Data mode on that one.
+                model.set_target_layer(model.get_layer_path(layer))
+            model.meta_data_mode = on
+
+        self.meta_data_mode_action.triggered.connect(set_meta_data_mode)
+        # On, in the color of the outlines and pill it puts up.
+        self.meta_data_mode_action.setIcon(vector_icons.svg(
+            'meta_data', normal=vector_icons.GREY,
+            hover=vector_icons.BLUE, on=theme.META_MODE,
+            on_hover=theme.META_MODE))
+        self.remove_meta_data_action = NxtAction(
+            text='Remove Meta Data from Target Layer', parent=self)
+        self.remove_meta_data_action.setWhatsThis(
+            'Takes the selected nodes\' positions and collapse states off '
+            'the target layer, so the graph shows the next strongest '
+            'layer\'s.')
+
+        def remove_meta_data():
+            model = self.main_window.model
+            if model is not None:
+                model.remove_node_meta_data()
+
+        self.remove_meta_data_action.triggered.connect(remove_meta_data)
 
         self.action_display_order = [self.raw_action, self.resolve_action,
-                                     self.cached_action]
+                                     self.cached_action,
+                                     self.meta_data_mode_action,
+                                     self.remove_meta_data_action]
 
 
 class StageViewActions(NxtActionContainer):
@@ -1370,17 +1589,10 @@ class StageViewActions(NxtActionContainer):
         self.grid_action.setToolTip('Show / Hide the Grid')
         self.grid_action.setWhatsThis('Shows or hides the grid for all tabs.')
         self.grid_action.triggered.connect(toggle_grid)
-        grid_icon = QtGui.QIcon()
-        grid_icn_on = QtGui.QPixmap(':icons/icons/grid_pressed.png')
-        grid_icn_off = QtGui.QPixmap(':icons/icons/grid.png')
-        grid_icn_hov = QtGui.QPixmap(':icons/icons/grid_hover.png')
-        grid_icon.addPixmap(grid_icn_on, QtGui.QIcon.Normal, QtGui.QIcon.On)
-        grid_icon.addPixmap(grid_icn_hov, QtGui.QIcon.Active,
-                            QtGui.QIcon.Off)
-        grid_icon.addPixmap(grid_icn_off, QtGui.QIcon.Active, QtGui.QIcon.On)
-        grid_icon.addPixmap(grid_icn_off, QtGui.QIcon.Normal,
-                            QtGui.QIcon.Off)
-        self.grid_action.setIcon(grid_icon)
+        self.grid_action.setIcon(vector_icons.svg(
+            'grid', normal=vector_icons.GREY,
+            hover=vector_icons.BLUE, on=vector_icons.BRIGHT_BLUE,
+            on_hover=vector_icons.GREY))
         # TOGGLE MINI MAP
 
         def toggle_mini_map():
@@ -1413,35 +1625,52 @@ class StageViewActions(NxtActionContainer):
                                            'takes noticeably longer to open.')
         self.animation_action.triggered.connect(toggle_animations)
         # TOGGLE CONNECTION LINES
+        # Lines, and each kind of line but exec lines, which always show,
+        # can be hidden, remembered for the tabs opened after this one and
+        # the next session, the way the grid is.
 
-        def toggle_lines():
-            state = self.implicit_action.isChecked()
-            self.main_window.view.toggle_implicit_connections(state)
-            # Remembered for the tabs opened after this one, and the next
-            # session, the way the grid is.
-            user_dir.user_prefs[user_dir.USER_PREF.SHOW_IMPLICIT] = state
+        def lines_action(kind, text, tip):
+            action = NxtAction(text=text, parent=self)
+            action.setToolTip(tip)
+            action.setWhatsThis(tip)
+            action.setCheckable(True)
+            action.setChecked(connection_graphics_item.lines_shown(kind))
 
-        self.implicit_action = NxtAction(text='Toggle Implicit Connections',
-                                         parent=self)
-        self.implicit_action.setShortcut('Ctrl+L')
-        self.implicit_action.setToolTip('Show / Hide Implicit Connections')
-        self.implicit_action.setWhatsThis('Shows or hides the implicit '
-                                          'connections for this tab.')
-        self.implicit_action.setCheckable(True)
-        self.implicit_action.setChecked(user_dir.user_prefs.get(
-            user_dir.USER_PREF.SHOW_IMPLICIT, True))
-        self.implicit_action.triggered.connect(toggle_lines)
-        lines_icon = QtGui.QIcon()
-        lines_icn_on = QtGui.QPixmap(
-            ':icons/icons/implicit_connections_pressed.png')
-        lines_icn_off = QtGui.QPixmap(':icons/icons/implicit_connections.png')
-        lines_icn_hov = QtGui.QPixmap(
-            ':icons/icons/implicit_connections_hover.png')
-        lines_icon.addPixmap(lines_icn_on, QtGui.QIcon.Normal, QtGui.QIcon.On)
-        lines_icon.addPixmap(lines_icn_hov, QtGui.QIcon.Active, QtGui.QIcon.Off)
-        lines_icon.addPixmap(lines_icn_off, QtGui.QIcon.Active, QtGui.QIcon.On)
-        lines_icon.addPixmap(lines_icn_off, QtGui.QIcon.Normal, QtGui.QIcon.Off)
-        self.implicit_action.setIcon(lines_icon)
+            def toggle():
+                state = action.isChecked()
+                view = self.main_window.view
+                if view:
+                    view.show_lines(kind, state)
+                else:
+                    connection_graphics_item.show_lines(kind, state)
+            action.triggered.connect(toggle)
+            return action
+
+        # Ctrl+L shows or hides every line but exec lines, leaving each
+        # kind on or off as it was, so they come back as they were.
+        self.lines_action = lines_action(
+            None, 'Show Lines',
+            'Show / Hide all lines but exec lines (Ctrl+L)')
+        self.lines_action.setShortcut('Ctrl+L')
+        self.implicit_action = self.lines_action
+        self.property_lines_action = lines_action(
+            connection_graphics_item.PROPERTY_LINES, 'Property Lines',
+            'Show / Hide the lines from properties to the properties that '
+            'use them')
+        self.instance_lines_action = lines_action(
+            connection_graphics_item.INSTANCE_LINES, 'Instance Lines',
+            'Show / Hide the lines from nodes to their instances')
+        self.code_lines_action = lines_action(
+            connection_graphics_item.CODE_LINES, 'Code Lines',
+            'Show / Hide the lines to nodes from the properties their code '
+            'uses')
+        self.lines_actions = [self.property_lines_action,
+                              self.instance_lines_action,
+                              self.code_lines_action]
+        self.lines_icon = vector_icons.svg(
+            'lines', normal=vector_icons.GREY,
+            hover=vector_icons.BLUE, on=vector_icons.BRIGHT_BLUE,
+            on_hover=vector_icons.GREY)
 
         # Straight or curved lines, saved with the graph.
         def toggle_curved():
@@ -1473,17 +1702,9 @@ class StageViewActions(NxtActionContainer):
 
         self.frame_all_action.triggered.connect(frame_all)
         self.frame_all_action.setShortcutContext(QtCore.Qt.WidgetWithChildrenShortcut)
-        fa_icon = QtGui.QIcon()
-        fa_icn_on = QtGui.QPixmap(':icons/icons/frame_all.png')
-        fa_icn_off = QtGui.QPixmap(':icons/icons/frame_all.png')
-        fa_icn_hov = QtGui.QPixmap(':icons/icons/frame_all_hover.png')
-        fa_icon.addPixmap(fa_icn_on, QtGui.QIcon.Normal, QtGui.QIcon.On)
-        fa_icon.addPixmap(fa_icn_hov, QtGui.QIcon.Active,
-                          QtGui.QIcon.Off)
-        fa_icon.addPixmap(fa_icn_off, QtGui.QIcon.Active, QtGui.QIcon.On)
-        fa_icon.addPixmap(fa_icn_off, QtGui.QIcon.Normal,
-                          QtGui.QIcon.Off)
-        self.frame_all_action.setIcon(fa_icon)
+        self.frame_all_action.setIcon(vector_icons.svg(
+            'frame_all', normal=vector_icons.WHITE,
+            hover=vector_icons.BLUE))
 
         # Frame selection
         self.frame_selection_action = NxtAction(text='Frame Selection',
@@ -1496,17 +1717,73 @@ class StageViewActions(NxtActionContainer):
             self.main_window.view.frame_selection()
 
         self.frame_selection_action.triggered.connect(frame_selection)
-        fs_icon = QtGui.QIcon()
-        fs_icn_on = QtGui.QPixmap(':icons/icons/frame_sel.png')
-        fs_icn_off = QtGui.QPixmap(':icons/icons/frame_sel.png')
-        fs_icn_hov = QtGui.QPixmap(':icons/icons/frame_sel_hover.png')
-        fs_icon.addPixmap(fs_icn_on, QtGui.QIcon.Normal, QtGui.QIcon.On)
-        fs_icon.addPixmap(fs_icn_hov, QtGui.QIcon.Active,
-                          QtGui.QIcon.Off)
-        fs_icon.addPixmap(fs_icn_off, QtGui.QIcon.Active, QtGui.QIcon.On)
-        fs_icon.addPixmap(fs_icn_off, QtGui.QIcon.Normal,
-                          QtGui.QIcon.Off)
-        self.frame_selection_action.setIcon(fs_icon)
+        self.frame_selection_action.setIcon(vector_icons.svg(
+            'frame_selection', normal=vector_icons.WHITE,
+            hover=vector_icons.BLUE))
+
+        # Isolate: only the selected nodes and their hierarchy in sight.
+        self.isolate_action = NxtAction(text='Isolate Selected',
+                                        parent=self)
+        self.isolate_action.setShortcut('I')
+        self.isolate_action.setCheckable(True)
+        self.isolate_action.setToolTip('Show only the selected nodes and '
+                                       'their hierarchy, or everything again')
+        self.isolate_action.setWhatsThis(
+            'Shows only the selected nodes in this graph, with the nodes '
+            'under them and the parents they are in, and hides the rest '
+            'until it is chosen again. Only what the graph shows changes: '
+            'nothing is hidden on a layer, run differently or saved.')
+
+        def isolate():
+            view = self.main_window.view
+            if view is not None:
+                view.isolate_selected()
+                self.isolate_action.setChecked(view.isolating)
+
+        self.isolate_action.triggered.connect(isolate)
+
+        # Frame all when a graph is opened. The view reads the preference
+        # when it first shows a graph, so there is nothing to call here.
+        self.frame_on_open_action = BoolUserPrefAction(
+            'Frame All on Open', user_dir.USER_PREF.FRAME_ON_OPEN,
+            default=True, parent=self)
+        self.frame_on_open_action.setToolTip('Frame all nodes when a graph '
+                                             'is opened')
+        self.frame_on_open_action.setWhatsThis(
+            'When on, a graph is framed to show all of its nodes when it is '
+            'first shown, zoomed out as far as it takes but never in past '
+            '100%. When off, it is shown at the origin.')
+
+        # Camera bookmarks, see nxt_editor.bookmarks
+        def add_bookmark():
+            view = self.main_window.view
+            if view is not None:
+                view.add_bookmark_named()
+        self.add_bookmark_action = NxtAction(text='Add Bookmark...',
+                                             parent=self)
+        self.add_bookmark_action.setShortcut('Ctrl+B')
+        self.add_bookmark_action.setAutoRepeat(False)
+        self.add_bookmark_action.setToolTip('Bookmark this view of the graph')
+        self.add_bookmark_action.setWhatsThis(
+            'Save the part of the graph in view under a name, to go back to '
+            'from the Bookmarks menu. Saved with the graph.')
+        self.add_bookmark_action.setShortcutContext(
+            QtCore.Qt.WidgetWithChildrenShortcut)
+        self.add_bookmark_action.triggered.connect(add_bookmark)
+        self.go_to_bookmark_actions = []
+        for number in range(1, bookmarks.SHORTCUT_COUNT + 1):
+            action = NxtAction(text='Go to Bookmark {}'.format(number),
+                               parent=self)
+            action.setShortcut('Ctrl+{}'.format(number))
+            action.setAutoRepeat(False)
+            action.setToolTip('Go to Bookmark {}'.format(number))
+            action.setWhatsThis('Show the part of the graph saved as the '
+                                "graph's bookmark number {}.".format(number))
+            action.setShortcutContext(QtCore.Qt.WidgetWithChildrenShortcut)
+            action.triggered.connect(partial(self.go_to_bookmark,
+                                             number - 1))
+            self.go_to_bookmark_actions.append(action)
+        self.bookmarks_icon = layout_icons.bookmark_icon()
 
         # Attr display actions
         self.hide_attrs_action = NxtAction(text='Display No Attrs',
@@ -1642,13 +1919,20 @@ class StageViewActions(NxtActionContainer):
                                      self.neutral_property_text_action,
                                      self.frame_all_action,
                                      self.frame_selection_action,
+                                     self.isolate_action,
+                                     self.frame_on_open_action,
+                                     self.add_bookmark_action] + \
+            self.go_to_bookmark_actions + [
                                      self.hide_attrs_action,
                                      self.disp_local_attrs_action,
                                      self.disp_inst_attrs_action,
                                      self.disp_all_attrs_action,
                                      self.grid_action, self.mini_map_action,
                                      self.animation_action,
-                                     self.implicit_action,
+                                     self.lines_action,
+                                     self.property_lines_action,
+                                     self.instance_lines_action,
+                                     self.code_lines_action,
                                      self.curved_action,
                                      self.pick_walk_up_action,
                                      self.pick_walk_down_action,
@@ -1659,6 +1943,71 @@ class StageViewActions(NxtActionContainer):
                                      self.nudge_up_action]
 
 
+    def go_to_bookmark(self, index):
+        view = self.main_window.view
+        if view is not None:
+            view.go_to_bookmark(index)
+
+    def bookmarks_menu(self, parent=None):
+        """The Bookmarks menu: add one, go to one, or rename or delete
+        one. Filled in each time it opens, from the graph shown then.
+
+        :rtype: QtWidgets.QMenu
+        """
+        menu = QtWidgets.QMenu('Bookmarks', parent)
+        menu.setIcon(self.bookmarks_icon)
+        menu.aboutToShow.connect(partial(self.fill_bookmarks_menu, menu))
+        # Something to open before it is first filled. The window has no
+        # graph to ask yet while its menus are being made.
+        menu.addAction(self.add_bookmark_action)
+        return menu
+
+    def fill_bookmarks_menu(self, menu):
+        menu.clear()
+        menu.addAction(self.add_bookmark_action)
+        view = self.main_window.view
+        model = view.model if view is not None else None
+        records = model.get_bookmarks() if model is not None else []
+        self.add_bookmark_action.setEnabled(model is not None)
+        menu.addSeparator()
+        if not records:
+            empty = menu.addAction('No bookmarks yet')
+            empty.setEnabled(False)
+            return
+        for index, record in enumerate(records):
+            text = record[bookmarks.NAME]
+            if index < len(self.go_to_bookmark_actions):
+                # Shown in the shortcut column, without taking the key.
+                shortcut = self.go_to_bookmark_actions[index].shortcut()
+                text += '\t' + shortcut.toString(
+                    QtGui.QKeySequence.NativeText)
+            go = menu.addAction(text)
+            go.triggered.connect(partial(self.go_to_bookmark, index))
+        menu.addSeparator()
+        # Made with the menu as their parent, so they live as long as it.
+        rename_menu = QtWidgets.QMenu('Rename Bookmark', menu)
+        delete_menu = QtWidgets.QMenu('Delete Bookmark', menu)
+        menu.addMenu(rename_menu)
+        menu.addMenu(delete_menu)
+        for index, record in enumerate(records):
+            rename = rename_menu.addAction(record[bookmarks.NAME])
+            rename.triggered.connect(partial(view.rename_bookmark_named,
+                                             index))
+            delete = delete_menu.addAction(record[bookmarks.NAME])
+            delete.triggered.connect(partial(model.remove_bookmark, index))
+
+    def lines_menu(self, parent=None):
+        """The Lines menu: which kinds of line the graph shows.
+
+        :rtype: QtWidgets.QMenu
+        """
+        menu = QtWidgets.QMenu('Lines', parent)
+        menu.setIcon(self.lines_icon)
+        menu.addAction(self.lines_action)
+        menu.addSeparator()
+        menu.addActions(self.lines_actions)
+        return menu
+
 class ExecuteActions(NxtActionContainer):
     def __init__(self, main_window):
         super(ExecuteActions, self).__init__(main_window)
@@ -1667,12 +2016,7 @@ class ExecuteActions(NxtActionContainer):
         self.execute_graph_action = NxtAction(text='Execute Graph',
                                               parent=self)
         self.execute_graph_action.setAutoRepeat(False)
-        exec_icon = QtGui.QIcon()
-        exec_pixmap_off = QtGui.QPixmap(':icons/icons/play.png')
-        exec_pixmap_hov = QtGui.QPixmap(':icons/icons/play_hover.png')
-        exec_icon.addPixmap(exec_pixmap_hov, QtGui.QIcon.Active, QtGui.QIcon.Off)
-        exec_icon.addPixmap(exec_pixmap_off, QtGui.QIcon.Normal, QtGui.QIcon.Off)
-        self.execute_graph_action.setIcon(exec_icon)
+        self.execute_graph_action.setIcon(exec_icons.execute_graph())
 
         def exec_stage():
             if not self.main_window.model:
@@ -1742,12 +2086,8 @@ class ExecuteActions(NxtActionContainer):
         self.add_start_action = NxtAction(text='Add Start Point',
                                           parent=self)
         self.add_start_action.setAutoRepeat(False)
-        add_icon = QtGui.QIcon()
-        add_pixmap_on = QtGui.QPixmap(':icons/icons/add_startpoint.png')
-        add_pixmap_hov = QtGui.QPixmap(':icons/icons/add_startpoint_hover.png')
-        add_icon.addPixmap(add_pixmap_hov, QtGui.QIcon.Active, QtGui.QIcon.On)
-        add_icon.addPixmap(add_pixmap_on, QtGui.QIcon.Normal, QtGui.QIcon.On)
-        self.add_start_action.setIcon(add_icon)
+        self.add_start_action.setIcon(
+            vector_icons.svg('add_startpoint', hover=vector_icons.BLUE))
 
         def add_start():
             self.main_window.model.set_startpoints(state=True)
@@ -1757,12 +2097,8 @@ class ExecuteActions(NxtActionContainer):
         self.remove_start_action = NxtAction(text='Remove Start Point',
                                              parent=self)
         self.remove_start_action.setAutoRepeat(False)
-        remove_icon = QtGui.QIcon()
-        remove_pixmap_on = QtGui.QPixmap(':icons/icons/remove_startpoint.png')
-        remove_pixmap_hov = QtGui.QPixmap(':icons/icons/remove_startpoint_hover.png')
-        remove_icon.addPixmap(remove_pixmap_hov, QtGui.QIcon.Active, QtGui.QIcon.On)
-        remove_icon.addPixmap(remove_pixmap_on, QtGui.QIcon.Normal, QtGui.QIcon.On)
-        self.remove_start_action.setIcon(remove_icon)
+        self.remove_start_action.setIcon(
+            vector_icons.svg('remove_startpoint', hover=vector_icons.BLUE))
 
         def rm_start():
             self.main_window.model.set_startpoints(state=False)
@@ -1774,14 +2110,8 @@ class ExecuteActions(NxtActionContainer):
         self.find_start_action.setToolTip('Find Startpoint(s)')
         self.find_start_action.setWhatsThis('Cycles the node focus through all '
                                             'start points.')
-        find_icon = QtGui.QIcon()
-        find_pixmap_on = QtGui.QPixmap(':icons/icons/find_startpoint.png')
-        find_pixmap_on = find_pixmap_on.scaled(QtCore.QSize(16, 16),
-                                               QtCore.Qt.KeepAspectRatioByExpanding)
-        find_pixmap_hov = QtGui.QPixmap(':icons/icons/find_startpoint_hover.png')
-        find_icon.addPixmap(find_pixmap_hov, QtGui.QIcon.Active, QtGui.QIcon.On)
-        find_icon.addPixmap(find_pixmap_on, QtGui.QIcon.Normal, QtGui.QIcon.On)
-        self.find_start_action.setIcon(find_icon)
+        self.find_start_action.setIcon(
+            vector_icons.svg('find_startpoint', hover=vector_icons.BLUE))
         self.find_start_action.triggered.connect(self.main_window.find_startpoint)
         # add breakpoint
         self.add_break_action = NxtAction(text='Add Breakpoint',
@@ -1802,12 +2132,8 @@ class ExecuteActions(NxtActionContainer):
         def add_breaks():
             self.main_window.model.set_breakpoints(value=True)
         self.add_break_action.triggered.connect(add_breaks)
-        add_icon = QtGui.QIcon()
-        add_pixmap_on = QtGui.QPixmap(':icons/icons/add_breakpoint.png')
-        add_pixmap_hov = QtGui.QPixmap(':icons/icons/add_breakpoint_hover.png')
-        add_icon.addPixmap(add_pixmap_hov, QtGui.QIcon.Active, QtGui.QIcon.On)
-        add_icon.addPixmap(add_pixmap_on, QtGui.QIcon.Normal, QtGui.QIcon.On)
-        self.add_break_action.setIcon(add_icon)
+        self.add_break_action.setIcon(
+            vector_icons.svg('add_breakpoint', hover=vector_icons.BLUE))
         # remove breakpoints
         self.remove_break_action = NxtAction(text='Remove Breakpoint',
                                              parent=self)
@@ -1818,12 +2144,8 @@ class ExecuteActions(NxtActionContainer):
             self.main_window.model.set_breakpoints(value=False)
         self.remove_break_action.triggered.connect(rm_breaks)
         self.remove_break_action.setAutoRepeat(False)
-        remove_icon = QtGui.QIcon()
-        remove_pixmap_on = QtGui.QPixmap(':icons/icons/remove_breakpoint.png')
-        remove_pixmap_hov = QtGui.QPixmap(':icons/icons/remove_breakpoint_hover.png')
-        remove_icon.addPixmap(remove_pixmap_hov, QtGui.QIcon.Active, QtGui.QIcon.On)
-        remove_icon.addPixmap(remove_pixmap_on, QtGui.QIcon.Normal, QtGui.QIcon.On)
-        self.remove_break_action.setIcon(remove_icon)
+        self.remove_break_action.setIcon(
+            vector_icons.svg('remove_breakpoint', hover=vector_icons.BLUE))
         # clear breakpoints
         self.clear_breaks_action = NxtAction(text='Clear All Breakpoints',
                                              parent=self)
@@ -1832,14 +2154,22 @@ class ExecuteActions(NxtActionContainer):
         def clear_breaks():
             self.main_window.model.clear_breakpoints()
         self.clear_breaks_action.triggered.connect(clear_breaks)
-        clear_icon = QtGui.QIcon()
-        clear_pixmap_on = QtGui.QPixmap(':icons/icons/clear_breakpoints.png')
-        clear_pixmap_hov = QtGui.QPixmap(':icons/icons/clear_breakpoints_hover.png')
-        clear_icon.addPixmap(clear_pixmap_hov, QtGui.QIcon.Active,
-                             QtGui.QIcon.On)
-        clear_icon.addPixmap(clear_pixmap_on, QtGui.QIcon.Normal,
-                             QtGui.QIcon.On)
-        self.clear_breaks_action.setIcon(clear_icon)
+        self.clear_breaks_action.setIcon(
+            vector_icons.svg('clear_breakpoints', hover=vector_icons.BLUE))
+        # Ignore breakpoints, without taking them off. Read as a run goes,
+        # so it can be flipped while a build is paused at one.
+        self.ignore_breaks_action = BoolUserPrefAction(
+            'Ignore Breakpoints', user_dir.USER_PREF.IGNORE_BREAKS,
+            parent=self)
+        self.ignore_breaks_action.setAutoRepeat(False)
+        self.ignore_breaks_action.setShortcutContext(QtCore.Qt.WindowShortcut)
+        self.ignore_breaks_action.setToolTip('Ignore Breakpoints')
+        self.ignore_breaks_action.setWhatsThis(
+            'Runs go straight through every breakpoint while this is on. The '
+            'breakpoints are kept.')
+        self.ignore_breaks_action.setIcon(exec_icons.ignore_breakpoints())
+        self.ignore_breaks_action.toggled.connect(
+            self.main_window.on_ignore_breaks_toggled)
 
         # Toggle start point
 
@@ -1915,14 +2245,7 @@ class ExecuteActions(NxtActionContainer):
         self.stop_exec_action.setAutoRepeat(True)
         self.stop_exec_action.setEnabled(False)
         self.stop_exec_action.triggered.connect(stop)
-        stop_icon = QtGui.QIcon()
-        stop_pixmap_off = QtGui.QPixmap(':icons/icons/stop.png')
-        stop_pixmap_hov = QtGui.QPixmap(':icons/icons/stop_hover.png')
-        stop_icon.addPixmap(stop_pixmap_hov, QtGui.QIcon.Active,
-                            QtGui.QIcon.Off)
-        stop_icon.addPixmap(stop_pixmap_off, QtGui.QIcon.Normal,
-                            QtGui.QIcon.Off)
-        self.stop_exec_action.setIcon(stop_icon)
+        self.stop_exec_action.setIcon(exec_icons.stop())
 
         def pause():
             self.main_window.model.pause_build()
@@ -1938,19 +2261,16 @@ class ExecuteActions(NxtActionContainer):
         self.pause_resume_exec_action.setAutoRepeat(True)
         self.pause_resume_exec_action.setCheckable(True)
         self.pause_resume_exec_action.setChecked(False)
-        pause_icon = QtGui.QIcon()
-        pause_pixmap_on = QtGui.QPixmap(':icons/icons/pause.png')
-        pause_pixmap_hov = QtGui.QPixmap(':icons/icons/pause_hover.png')
-        pause_pixmap_off = QtGui.QPixmap(':icons/icons/play.png')
-        pause_icon.addPixmap(pause_pixmap_on, QtGui.QIcon.Normal,
-                             QtGui.QIcon.On)
-        pause_icon.addPixmap(pause_pixmap_hov, QtGui.QIcon.Active,
-                             QtGui.QIcon.Off)
-        pause_icon.addPixmap(pause_pixmap_off, QtGui.QIcon.Active,
-                             QtGui.QIcon.On)
-        pause_icon.addPixmap(pause_pixmap_off, QtGui.QIcon.Normal,
-                             QtGui.QIcon.Off)
-        self.pause_resume_exec_action.setIcon(pause_icon)
+        # Play while paused and pause while running, and under the mouse what
+        # a click turns it to, in white.
+        def pause_or_play(painter, mode, state):
+            hover = mode == QtGui.QIcon.Active
+            if (state == QtGui.QIcon.On) != hover:
+                vector_icons.paint_svg(painter, 'pause', vector_icons.WHITE
+                                       if hover else vector_icons.GREY)
+            else:
+                vector_icons.paint_svg(painter, 'play', vector_icons.GREY)
+        self.pause_resume_exec_action.setIcon(vector_icons.drawn(pause_or_play))
 
         def step():
             self.main_window.model.step_build()
@@ -1958,12 +2278,8 @@ class ExecuteActions(NxtActionContainer):
         self.step_build_action.setShortcutContext(QtCore.Qt.WidgetShortcut)
         self.step_build_action.setAutoRepeat(False)
         self.step_build_action.triggered.connect(step)
-        step_icon = QtGui.QIcon()
-        step_pix = QtGui.QPixmap(':icons/icons/step_forward.png')
-        step_hov_pix = QtGui.QPixmap(':icons/icons/step_forward_hover.png')
-        step_icon.addPixmap(step_pix, QtGui.QIcon.Normal, QtGui.QIcon.Off)
-        step_icon.addPixmap(step_hov_pix, QtGui.QIcon.Active, QtGui.QIcon.Off)
-        self.step_build_action.setIcon(step_icon)
+        self.step_build_action.setIcon(vector_icons.svg(
+            'step_forward', hover=vector_icons.BLUE))
 
         def clear_cache():
             self.main_window.model.clear_cache()
@@ -2035,6 +2351,7 @@ class ExecuteActions(NxtActionContainer):
                                      self.add_break_action,
                                      self.remove_break_action,
                                      self.clear_breaks_action,
+                                     self.ignore_breaks_action,
                                      self.wt_recomp_action,
                                      self.clear_cache_action,
                                      self.enable_cmd_port_action,
@@ -2112,6 +2429,22 @@ class CodeEditorActions(NxtActionContainer):
                                            'under the cursor, to the line, to '
                                            'everything.')
         self.expand_selection.setShortcut('Ctrl+D')
+        # folding, which only changes what is on show, never the code
+        self.fold_block_action = NxtAction('Fold Block', parent=self)
+        self.fold_block_action.setWhatsThis('Fold away the indented block '
+                                            'the cursor is in.')
+        self.fold_block_action.setShortcut('Ctrl+Shift+[')
+        self.unfold_block_action = NxtAction('Unfold Block', parent=self)
+        self.unfold_block_action.setWhatsThis('Show the block folded away '
+                                              'behind the line the cursor '
+                                              'is on.')
+        self.unfold_block_action.setShortcut('Ctrl+Shift+]')
+        self.fold_all_action = NxtAction('Fold All', parent=self)
+        self.fold_all_action.setWhatsThis('Fold away every indented block.')
+        self.fold_all_action.setShortcut('Ctrl+K, Ctrl+0')
+        self.unfold_all_action = NxtAction('Unfold All', parent=self)
+        self.unfold_all_action.setWhatsThis('Show every folded block.')
+        self.unfold_all_action.setShortcut('Ctrl+K, Ctrl+J')
         # completion
         self.complete_action = NxtAction('Complete Word', parent=self)
         self.complete_action.setWhatsThis('Offer completions for the word '
@@ -2181,16 +2514,8 @@ class CodeEditorActions(NxtActionContainer):
         self.complete_jedi_action = NxtAction('Python Analysis (jedi)',
                                               parent=self)
         self.complete_jedi_action.setCheckable(True)
-        if code_completion.JEDI.installed():
-            self.complete_jedi_action.setWhatsThis(
-                'Uses jedi to work out what a name is, so that after a dot '
-                'it can complete what a call returns or what a variable '
-                'holds. Asked when typing pauses, or with Ctrl+Space.')
-        else:
-            self.complete_jedi_action.setEnabled(False)
-            self.complete_jedi_action.setWhatsThis(
-                'Needs jedi, which is not installed for this python. '
-                'pip install nxt-editor[completion] adds it.')
+        # Without jedi it offers to install it, see refresh_jedi_action.
+        self.complete_jedi_action.triggered.connect(self.on_jedi_triggered)
 
         self.completion_source_actions = (
             (self.complete_python_action,
@@ -2228,6 +2553,7 @@ class CodeEditorActions(NxtActionContainer):
 
         for source_action, pref, default in self.completion_source_actions:
             make_source_toggle(source_action, pref, default)
+        self.refresh_jedi_action()
         # accept edit
         self.accept_edit_action = NxtAction('Accept Code Edit', parent=self)
         self.accept_edit_action.setWhatsThis('Accept changes and commit them '
@@ -2336,9 +2662,60 @@ class CodeEditorActions(NxtActionContainer):
                                      self.duplicate_line,
                                      self.move_line_up, self.move_line_down,
                                      self.delete_line, self.expand_selection,
+                                     self.fold_block_action,
+                                     self.unfold_block_action,
+                                     self.fold_all_action,
+                                     self.unfold_all_action,
                                      self.complete_action,
                                      self.run_line_global_action,
                                      self.run_line_local_action]
+
+    def refresh_jedi_action(self):
+        """Python Analysis as it can be now: on as the preference says when
+        jedi is there, and off when it is not, where turning it on offers to
+        install it.
+
+        Asked again after Edit > Preferences > Optional Components installs or removes
+        jedi, so it is picked up without a restart. Its text stays the same,
+        because an NxtAction's hotkey is saved under its text.
+        """
+        action = self.complete_jedi_action
+        pref = user_dir.USER_PREF.CE_COMPLETE_JEDI
+        action.blockSignals(True)
+        try:
+            action.setCheckable(True)
+            if code_completion.JEDI.installed():
+                action.setChecked(user_dir.user_prefs.get(pref, True))
+                action.setWhatsThis(
+                    'Uses jedi to work out what a name is, so that after a '
+                    'dot it can complete what a call returns or what a '
+                    'variable holds. Asked when typing pauses, or with '
+                    'Ctrl+Space.')
+            else:
+                action.setChecked(False)
+                action.setWhatsThis(
+                    'Needs jedi, a free add on that is not installed yet. '
+                    'Turn this on to install it, or use Edit > Preferences > Optional '
+                    'Components.')
+            action.setToolTip(action.whatsThis())
+            action.setEnabled(True)
+        finally:
+            action.blockSignals(False)
+
+    def on_jedi_triggered(self, checked=False):
+        """Without jedi, turning Python Analysis on offers to install it.
+
+        The preference keeps the choice, so it is on once jedi is there.
+        """
+        if code_completion.JEDI.installed() or not checked:
+            return
+        action = self.complete_jedi_action
+        action.blockSignals(True)
+        action.setChecked(False)
+        action.blockSignals(False)
+        offer = getattr(self.main_window, 'offer_jedi', None)
+        if offer:
+            offer()
 
 
 def clear_action_data(action_list):

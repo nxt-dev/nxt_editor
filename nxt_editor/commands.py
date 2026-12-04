@@ -9,6 +9,7 @@ from Qt.QtWidgets import QUndoCommand
 
 # Internal
 from nxt_editor import backdrops
+from nxt_editor import bookmarks
 from nxt_editor import colors
 from nxt_editor import user_dir
 from nxt_editor import wires
@@ -33,7 +34,57 @@ def processing(func):
     return wrapper
 
 
+def _kept_in(run_step):
+    """redo or undo, with an error it raises logged rather than raised.
+
+    Qt's undo stack calls them, and an error raised back into it took the
+    whole application down, and the host the editor runs in with it. The
+    graph is composited again after one, so what the editor shows is what
+    the layers say, whatever the edit got through before it failed. Only
+    the outermost call catches, so a command calling its base's step still
+    stops where the error is.
+    """
+    def run(self):
+        depth = self.__dict__.get('_step_depth', 0)
+        self._step_depth = depth + 1
+        model = getattr(self, 'model', None)
+        builds = getattr(model, '_comp_builds', None)
+        try:
+            result = run_step(self)
+            if (not depth and builds is not None and self.changes_comp and
+                    model._comp_builds == builds):
+                # Changed in place, not built again.
+                model.mark_comp_patched()
+            return result
+        except Exception:
+            if depth:
+                raise
+            logger.exception('"{}" failed'.format(self.text() or
+                                                  type(self).__name__))
+            try:
+                self.model.update_comp_layer(rebuild=True)
+            except Exception:
+                self.model.mark_comp_patched()
+                logger.exception('Compositing the graph again failed')
+        finally:
+            self._step_depth = depth
+    run.__name__ = run_step.__name__
+    run.__doc__ = run_step.__doc__
+    run.kept_in = True
+    return run
+
+
 class NxtCommand(QUndoCommand):
+    #: Whether it can change the comp, see StageModel.comp_is_exact.
+    changes_comp = True
+
+    def __init_subclass__(cls, **kwargs):
+        super(NxtCommand, cls).__init_subclass__(**kwargs)
+        for name in ('redo', 'undo'):
+            step = cls.__dict__.get(name)
+            if step is not None and not getattr(step, 'kept_in', False):
+                setattr(cls, name, _kept_in(step))
+
     def __init__(self, model):
         super(NxtCommand, self).__init__()
         self.model = model
@@ -698,6 +749,7 @@ class InstanceNode(SetNodeAttributeValue):
 class SetNodesPosition(NxtCommand):
 
     """Move nodes"""
+    changes_comp = False
 
     def __init__(self, node_positions, model, layer_path):
         super(SetNodesPosition, self).__init__(model)
@@ -738,9 +790,111 @@ class SetNodesPosition(NxtCommand):
         self.redo_effected_layer(layer.real_path)
 
 
+class PushNodePositions(NxtCommand):
+
+    """Write where nodes are shown onto one layer's own positions."""
+    changes_comp = False
+
+    def __init__(self, node_positions, model, layer_path, text):
+        """
+        :param node_positions: {root node path: [x, y]}
+        """
+        super(PushNodePositions, self).__init__(model)
+        self.layer_path = layer_path
+        self.new = copy.deepcopy(node_positions)
+        layer = model.lookup_layer(layer_path)
+        # What the layer itself had, None where it had nothing, so undo
+        # takes away what it did not have rather than leave a copy.
+        self.old = {}
+        for path in node_positions:
+            old = layer.positions.get(path)
+            self.old[path] = copy.deepcopy(old) if old is not None else None
+        self.setText(text)
+
+    def _write(self, positions):
+        layer = self.model.lookup_layer(self.layer_path)
+        for path, pos in positions.items():
+            if pos is None:
+                layer.positions.pop(path, None)
+            else:
+                layer.positions[path] = list(pos)
+        return layer
+
+    @processing
+    def undo(self):
+        self._write(self.old)
+        self.undo_effected_layer(self.layer_path)
+
+    @processing
+    def redo(self):
+        layer = self._write(self.new)
+        self.redo_effected_layer(layer.real_path)
+
+
+class SetLayerMetaData(NxtCommand):
+
+    """Write node positions or collapse states onto one layer's own meta
+    data, or take them off it. What the graph shows is then the strongest
+    layer's, as when the graph is composited."""
+    changes_comp = False
+
+    def __init__(self, changes, model, layer_path, text):
+        """
+        :param changes: {'positions' or 'collapse': {node path: value, or
+            None to take it off}}
+        """
+        super(SetLayerMetaData, self).__init__(model)
+        self.layer_path = layer_path
+        self.new = copy.deepcopy(changes)
+        layer = model.lookup_layer(layer_path)
+        # What the layer itself had, None where it had nothing, so undo
+        # takes away what it did not have rather than leave a copy.
+        self.old = {}
+        for key, values in changes.items():
+            own = getattr(layer, key)
+            self.old[key] = {path: copy.deepcopy(own.get(path))
+                             for path in values}
+        self.setText(text)
+
+    def _write(self, changes):
+        model = self.model
+        layer = model.lookup_layer(self.layer_path)
+        comp = model.comp_layer
+        for key, values in changes.items():
+            own = getattr(layer, key)
+            shown = getattr(comp, key)
+            for path, value in values.items():
+                if value is None:
+                    own.pop(path, None)
+                else:
+                    own[path] = copy.deepcopy(value)
+                strongest = model.strongest_meta(key, path)
+                if strongest is None:
+                    shown.pop(path, None)
+                else:
+                    shown[path] = copy.deepcopy(strongest)
+            if key == 'positions':
+                for path in values:
+                    model.node_moved.emit(path, list(model.get_node_pos(path)))
+            elif key == 'collapse':
+                model.collapse_changed.emit(tuple(values))
+        return layer
+
+    @processing
+    def undo(self):
+        self._write(self.old)
+        self.undo_effected_layer(self.layer_path)
+
+    @processing
+    def redo(self):
+        layer = self._write(self.new)
+        self.redo_effected_layer(layer.real_path)
+
+
 class SetBackdrops(NxtCommand):
 
     """Add, change or remove backdrops on one layer."""
+    changes_comp = False
 
     def __init__(self, changes, model, layer_path, text='Edit backdrop'):
         """
@@ -773,10 +927,44 @@ class SetBackdrops(NxtCommand):
         self.redo_effected_layer(layer.real_path)
 
 
+class SetBookmarks(NxtCommand):
+
+    """Add, rename or remove camera bookmarks on one layer."""
+    changes_comp = False
+
+    def __init__(self, records, model, layer_path, text='Edit bookmarks'):
+        """
+        :param records: every bookmark the layer is to have, in order
+        """
+        super(SetBookmarks, self).__init__(model)
+        self.layer_path = layer_path
+        self.new = copy.deepcopy(list(records))
+        layer = model.lookup_layer(layer_path)
+        self.old = bookmarks.layer_bookmarks(layer)
+        self.setText(text)
+
+    def _write(self, records):
+        layer = self.model.lookup_layer(self.layer_path)
+        bookmarks.write(layer, records)
+        self.model.bookmarks_changed.emit()
+        return layer
+
+    @processing
+    def undo(self):
+        self._write(self.old)
+        self.undo_effected_layer(self.layer_path)
+
+    @processing
+    def redo(self):
+        layer = self._write(self.new)
+        self.redo_effected_layer(layer.real_path)
+
+
 class SetWires(NxtCommand):
 
     """Change how lines are drawn on one layer: the graph's style, and the
     points lines are routed through."""
+    changes_comp = False
 
     def __init__(self, model, layer_path, points=None, style=None,
                  text='Edit connection points', preference=None):
@@ -1070,6 +1258,23 @@ class RevertNode(DeleteNode):
         self.setText('Revert {}'.format(self.node_path))
 
 
+def refactor_attr_rename(stage):
+    """Whether renaming an attr updates the tokens that point at it: on
+    unless turned off in Preferences, and with an nxt_core that can."""
+    return (hasattr(stage, 'get_attr_ref_changes') and
+            user_dir.user_prefs.get(user_dir.USER_PREF.REFACTOR_ATTR_RENAME,
+                                    True))
+
+
+def refactor_instance_paths(stage):
+    """Whether parenting nodes updates the instance paths that point at
+    them: on unless turned off in Preferences, and with an nxt_core that
+    can."""
+    return (hasattr(stage, 'retarget_instance_paths') and
+            user_dir.user_prefs.get(
+                user_dir.USER_PREF.REFACTOR_INSTANCE_PATHS, True))
+
+
 class ParentNodes(NxtCommand):
 
     """Parent Nodes"""
@@ -1089,11 +1294,20 @@ class ParentNodes(NxtCommand):
         self.prev_selection = self.model.selection
         # get previous node data for all child nodes for undo
         self.prev_node_data = {}
+        # Instance paths changed to follow the nodes, see
+        # refactor_instance_paths
+        self.instance_path_changes = []
 
     @processing
     def undo(self):
         layer = self.model.target_layer
         self.undo_effected_layer(layer.real_path)
+        # Put the instance paths back while the nodes are still where they
+        # were changed.
+        if self.instance_path_changes:
+            self.stage.apply_attr_ref_changes(self.instance_path_changes,
+                                              layer, revert=True)
+        self.instance_path_changes = []
         # undo parent
         common_parent_nodes = {}
         for old_path, node_data in self.prev_node_data.items():
@@ -1202,10 +1416,13 @@ class ParentNodes(NxtCommand):
             if not node_hierarchy_data:
                 return
         # parent
-        self.node_path_data = self.stage.parent_nodes(nodes,
-                                                      self.parent_node_path,
-                                                      layer)
+        self.node_path_data = self.stage.parent_nodes(
+            nodes, self.parent_node_path, layer,
+            **self.model.comp_of_every_layer())
         self.new_node_paths = list(self.node_path_data.values())
+        if refactor_instance_paths(self.stage):
+            self.instance_path_changes = self.stage.retarget_instance_paths(
+                self.node_path_data, layer)
         idx = 0
         for new_node_path in self.new_node_paths:
             old_node_path = self.node_paths[idx]
@@ -1304,27 +1521,46 @@ class RenameAttribute(NxtCommand):
         self.model = model
         self.stage = model.stage
         self.layer_path = layer_path
+        # Tokens changed to the new name, see refactor_attr_rename
+        self.token_changes = []
 
     @processing
     def undo(self):
         layer = self.model.lookup_layer(self.layer_path)
-        self.rename_attribute(layer, self.new_attr_name, self.attr_name)
+        if self.token_changes:
+            self.stage.apply_attr_ref_changes(self.token_changes, layer,
+                                              revert=True)
+        self.rename_attribute(layer, self.new_attr_name, self.attr_name,
+                              rebuild=bool(self.token_changes))
+        self.token_changes = []
         self.undo_effected_layer(layer.real_path)
 
     @processing
     def redo(self):
         layer = self.model.lookup_layer(self.layer_path)
-        self.rename_attribute(layer, self.attr_name, self.new_attr_name)
+        self.token_changes = self.rename_attribute(
+            layer, self.attr_name, self.new_attr_name,
+            refactor=refactor_attr_rename(self.stage))
         self.redo_effected_layer(layer.real_path)
 
-    def rename_attribute(self, layer, attr_name, new_attr_name):
-
+    def rename_attribute(self, layer, attr_name, new_attr_name,
+                         refactor=False, rebuild=False):
+        """:return: the token changes made, when refactoring"""
         node = layer.lookup(self.node_path)
-        self.stage.rename_node_attr(node, attr_name, new_attr_name, layer)
-        self.model.update_comp_layer()
+        changes = []
+        if refactor:
+            changes = self.stage.rename_node_attr(
+                node, attr_name, new_attr_name, layer, refactor=True,
+                comp_layer=self.model.comp_layer) or []
+        else:
+            self.stage.rename_node_attr(node, attr_name, new_attr_name,
+                                        layer)
+        # Tokens on other nodes changed what they resolve to.
+        self.model.update_comp_layer(rebuild=rebuild or bool(changes))
         old_name = nxt_path.make_attr_path(self.node_path, attr_name)
         new_name = nxt_path.make_attr_path(self.node_path, new_attr_name)
         self.setText("Rename {} to {}".format(old_name, new_name))
+        return changes
 
 
 class SetAttributeComment(SetNodeAttributeData):
@@ -1407,6 +1643,7 @@ class SetNodeEnabledState(SetNodeAttributeValue):
 class SetNodeCollapse(NxtCommand):
 
     """Set the node collapse state"""
+    changes_comp = False
 
     def __init__(self, node_paths, value,
                  model, layer_path):
@@ -1703,8 +1940,13 @@ class NewLayer(NxtCommand):
                       SAVE_KEY.COLOR: layer_color,
                       SAVE_KEY.ALIAS: self.file_name
                       }
+        # A new layer over a file chosen to be replaced: the stage only
+        # writes a layer that has no file yet.
+        replaces = os.path.isfile(real_path)
         new_layer = self.stage.new_sublayer(layer_data=layer_data,
                                             idx=self.insert_idx)
+        if replaces:
+            new_layer.save()
         self.new_layer_path = new_layer.real_path
         self.redo_effected_layer(new_layer.real_path)
         # Fixme: The next 2 lines each build once
@@ -1784,6 +2026,8 @@ class ReloadLayers(NxtCommand):
         # Which of them were unsaved before, so undoing a reload leaves
         # them marked the way they were.
         self.was_unsaved = []
+        # The model's disk stamps for them before, see redo.
+        self.old_stamps = {}
 
     def _layers(self):
         """The layers to reload that are still in the stage.
@@ -1858,6 +2102,11 @@ class ReloadLayers(NxtCommand):
         was_stacked = self._stack()
         self.stash = self.stage.reload_layers(layers)
         reloaded = list(self.stash)
+        # What is in memory is the file as it is now. The stamps it had
+        # before are kept for undo, which puts back the older contents.
+        self.old_stamps = {p: self.model.disk_stamps.get(p) for p in reloaded}
+        for layer_path in reloaded:
+            self.model.stamp_layer_file(layer_path)
         self.was_unsaved = [p for p in reloaded
                             if p in self.model.effected_layers]
         for layer_path in self.was_unsaved:
@@ -1881,6 +2130,11 @@ class ReloadLayers(NxtCommand):
         self.stage.reload_layers(layers, source=self.stash)
         for layer_path in self.was_unsaved:
             self.model.effected_layers.add(layer_path)
+        for layer_path, stamp in self.old_stamps.items():
+            if stamp is None:
+                self.model.disk_stamps.pop(layer_path, None)
+            else:
+                self.model.disk_stamps[layer_path] = stamp
         self._settle(list(self.stash), was_stacked)
 
 
@@ -2159,6 +2413,7 @@ class SoloToggleLayer(NxtCommand):
 
 
 class SetLayerColor(NxtCommand):
+    changes_comp = False
     def __init__(self, color, layer_path, model):
         """Sets the color for a given layer, if the layer is not a top layer
         the top layer store an overrides.
@@ -2198,6 +2453,7 @@ class SetLayerColor(NxtCommand):
 
 
 class SetLayerLock(NxtCommand):
+    changes_comp = False
     def __init__(self, lock, layer_path, model):
         """Sets the color for a given layer, if the layer is not a top layer
         the top layer store an overrides.

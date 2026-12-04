@@ -23,6 +23,8 @@ import time
 import nxt_editor
 from nxt_editor import user_dir
 from nxt_editor.ai import mcp_server
+# claude -p takes one prompt, so earlier turns go in front of it.
+from nxt_editor.ai.images import as_prompt, anthropic_block, in_chat
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
 
@@ -73,9 +75,23 @@ def _unwrap(found):
     return found
 
 
+_found = {'at': 0, 'chosen': None, 'value': None}
+
+
 def find_cli():
-    """The claude command, or None when Claude Code is not installed."""
+    """The claude command, or None when Claude Code is not installed.
+    Looking through a host's long PATH takes a while, so what was found is
+    kept as long as a status is."""
     chosen = user_dir.user_prefs.get(user_dir.USER_PREF.AI_CLAUDE_CODE_PATH)
+    if (_found['chosen'] == chosen and
+            time.time() - _found['at'] < STATUS_LIFE):
+        return _found['value']
+    value = _find_cli(chosen)
+    _found.update(at=time.time(), chosen=chosen, value=value)
+    return value
+
+
+def _find_cli(chosen):
     if chosen and os.path.isfile(chosen):
         return _unwrap(chosen)
     found = shutil.which('claude')
@@ -130,6 +146,16 @@ def forget_status(older_than=0):
     with _status_lock:
         if time.time() - _status['at'] >= older_than:
             _status['at'] = 0
+            _found['at'] = 0
+
+
+def answers_now():
+    """True when status() answers without running Claude Code: what it
+    said is still fresh, or it is not installed."""
+    with _status_lock:
+        if time.time() - _status['at'] < STATUS_LIFE:
+            return True
+    return find_cli() is None
 
 
 def signed_in(cli=None, cached=True):
@@ -220,20 +246,6 @@ def logout(cli=None):
                        creationflags=_NO_WINDOW)
 
 
-def as_prompt(messages):
-    """claude -p takes one prompt, so earlier turns go in front of it."""
-    if len(messages) == 1:
-        return messages[0]['content']
-    lines = ['The chat so far:']
-    for message in messages[:-1]:
-        who = 'User' if message['role'] == 'user' else 'You'
-        lines.append('{}: {}'.format(who, message['content']))
-    lines.append('')
-    lines.append('Answer this next message from the user:')
-    lines.append(messages[-1]['content'])
-    return '\n\n'.join(lines)
-
-
 def _work_dir():
     # An empty folder of its own, so no project's CLAUDE.md is picked up.
     path = os.path.join(user_dir.PREF_DIR, 'claude_code')
@@ -261,6 +273,11 @@ def stream_chat(messages, system, model=None, cli=None, tools=None):
             '--strict-mcp-config', '--disable-slash-commands']
     if model:
         args += ['--model', model]
+    pictures = in_chat(messages)
+    if pictures:
+        # Pictures go in as content blocks, beside the prompt, which only
+        # a message in stream-json can carry.
+        args += ['--input-format', 'stream-json']
     server = token = config_file = None
     if tools is not None and tools.available():
         server = mcp_server.server()
@@ -279,7 +296,13 @@ def stream_chat(messages, system, model=None, cli=None, tools=None):
                                    stderr=subprocess.PIPE, cwd=_work_dir(),
                                    env=_child_env(),
                                    creationflags=_NO_WINDOW)
-        process.stdin.write(as_prompt(messages).encode('utf-8'))
+        prompt = as_prompt(messages)
+        if pictures:
+            prompt = json.dumps({'type': 'user', 'message': {
+                'role': 'user',
+                'content': [anthropic_block(path) for path in pictures] +
+                [{'type': 'text', 'text': prompt}]}}) + '\n'
+        process.stdin.write(prompt.encode('utf-8'))
         process.stdin.close()
         streamed = False
         # Text from before and after a tool is used, kept apart.

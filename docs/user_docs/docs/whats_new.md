@@ -1,85 +1,539 @@
 # What's New
 
 This page summarises what is new in recent releases of **nxt_editor**, and
-in **nxt_core 0.21**. Each item links to the part of the docs that explains
-it in full.
+in **nxt_core 0.23**.
+Each item links to the part of the docs that explains it in full.
+
+## nxt_editor 4.14.0
+
+**New**
+- **A faster comp engine.** Graphs are composited by a compiled module, two
+  to three times faster on big graphs, with exactly the same result. It is
+  on by default in every release, for Windows, macOS and Linux and in
+  Maya, Unreal and Blender, and `nxt --version` says whether it is in use.
+  See [The faster comp engine](install.md#the-faster-comp-engine).
+- **Preferences moved to Edit > Preferences...** (`Ctrl+,`), and the
+  Options menu is gone. Everything it held is in Preferences: the error
+  sound and the other toggles in their sections, and the AI Assistant,
+  Environment Variables and Optional Components as pages of their own.
+  Preferences stays open beside the editor while you work. See
+  [Preferences](reference.md#preferences).
+- **Hotkeys are a page of Preferences**, in the same style: each action
+  with what it does, its hotkey, Clear and Reset, and **Global** on the
+  ones that work anywhere in the window. The search finds hotkeys by name
+  or by their keys. **Window > Hotkey Editor** opens it. See
+  [Hotkeys](hotkeys.md).
+- **Layer Color View** is in the **Window** menu, and **Autocomplete** in
+  the code editor's right-click menu.
+- **Three looks to choose from**, in **Edit > Preferences... > Panels > Look**:
+  Modern, Classic (how the editor looked before) and Host application,
+  which looks like Maya, Blender or Unreal when the editor runs in them,
+  and a **Stylesheet** of your own to lay over it. A look or stylesheet
+  shows the moment you choose it, in the editor that is open, with its
+  graphs, selection and undo history as they were. See
+  [The editor's look](reference.md#the-editors-look).
+- **The graph has no edge.** Pan, frame and go to nodes as far out as you
+  like; the canvas grows as you go.
+- **Renaming an attribute renames the tokens that use it**, and
+  **parenting a node keeps its instances pointed at it**, both undoable,
+  with **Update Tokens on Attr Rename** and **Update Instance Paths on
+  Parent**, in **Edit > Preferences > Editing**, to turn them off. See
+  [Renaming an attribute](reference.md#renaming-an-attribute) and
+  [Parenting an instanced node](reference.md#parenting-an-instanced-node).
+- **Sub-graphs**: **Open Sub-graph** (`Ctrl+Shift+G`) opens the graph a
+  sub-graph node runs, and the Property Editor lists that graph's world
+  attributes the node does not set yet. See
+  [Sub-graph nodes](reference.md#sub-graph-nodes).
+- **Edit > Preferences...** has every preference you can set, with
+  what each does, including ones that had no menu, like drag zoom speed and
+  how the graph follows a run. Sections on the left, one page each, and a
+  search that looks through all of them. See
+  [Preferences](reference.md#preferences).
+- **AI Assistant settings** open one provider at a time: each is a section
+  whose header says how it is set up, the provider asked first starts open,
+  and the list scrolls so everything can be reached on a small screen. See
+  [Signing in](reference.md#signing-in).
+- The editor's title shows the name of the Maya scene or `.blend` file its
+  host has open, `nxt maya [rig_v012.ma]`, so the editors of two sessions
+  of the same host can be told apart in the taskbar.
+- **Every preference shows the moment you change it**, and is saved
+  then. **Simple Drawing Below** and **Layer Indent** no longer wait for a
+  restart, **Frame Rate** shows and hides in graphs already open, and
+  **Animate Nodes** and the line style default reach every open graph.
+- **Execute Graph**'s play button is green all the time, as Stop is red,
+  in the toolbar and in the Build View and in every look. They stay green
+  and red, only fainter, when there is nothing for them to do. Play was
+  grey until the mouse was over it, and Stop went grey when nothing ran.
+- **The Host application look reads well in Maya.** Panels such as the
+  Code Editor, Property Editor and Output Log are a step darker than
+  Maya's window instead of its light button grey, and text is light
+  enough to stand out from what it sits on.
+- **Tabs light up under the mouse** in the Host application look and in
+  Workflow Tools, without moving or changing size.
+- **Splitters show a grip instead of a line**, between docked panels and
+  inside them, in the Modern and Host application looks: three faint dots
+  in the middle of a wider handle that is easier to grab, which fills
+  softly under the mouse.
+
+**Faster**
+- **Big graphs show in seconds.** A graph of 5,000 nodes took about a
+  minute to show and now shows in about 2 seconds; one of 22,000 nodes took
+  over a quarter of an hour and now shows in about 8. The nodes in view are
+  drawn first and the rest while the editor is idle, and anything that
+  needs a node not drawn yet, like selecting it or Select All, draws it
+  there and then.
+- **Panning and zooming a big graph stays smooth.** The graph keeps a
+  picture of each node and reuses it, where it used to draw every node
+  again on every repaint once a graph passed a few thousand nodes.
+- **Adding, deleting and renaming nodes in a big graph is quicker.** The
+  graph keeps the nodes and lines it has drawn and only makes the ones that
+  changed: about 6 seconds an edit at 5,000 nodes, from about 20.
+- **A long chain of roots works out its run order at once**, instead of
+  taking seconds, and a build redraws only the node it runs.
+- **The editor opens and changes look seconds sooner.** Putting its
+  stylesheet together took over a second each time, and it is done several
+  times as a window opens; now it takes a few milliseconds. A new window
+  that took about 8 seconds opens in about 3.
+
+**Fixed**
+- The code editor's completion list opens under the line, with its names
+  starting where the word being completed starts. It was drawn to the left
+  by the width of the line numbers, and over the bottom of the line.
+- The mini map leaves out the backdrops of a layer hidden in the graph, as
+  it does that layer's nodes.
+- Two quick clicks on a Layer Manager toggle count as two: the second was
+  taken for a double click and did nothing.
+- The Environment Variables dialog shows its Name and List column titles
+  whole in an empty table, and a long file path no longer makes it wide.
+- Clicking into a node's code and away without typing no longer adds an
+  undo step, marks the layer as unsaved, or copies inherited code onto the
+  target layer.
+- A node selected while the Instance View is hidden, or behind another
+  tab, is framed in the middle of the view when it is shown. It was drawn
+  small in the upper left corner.
+- Right clicking a toolbar names each toolbar in its menu: Node Authoring,
+  Execute, Display and Grid Snap. They were four checked rows with no text.
+- **Open Recent**, **Reference Builtin Graph** and the output log's
+  **Filter Log** menu look like the editor's other menus inside a host.
+  They were drawn as the host's own menus.
+- In the Host application look in Maya, the Outliner's rows sit on one
+  even dark background. The space with the expand arrows was a lighter
+  grey than the rest.
+- **A menu torn off is a small window again**, with a title bar to drag it
+  by and a close button, standalone on Windows. It had neither.
+- **Ctrl and the mouse wheel size the Output Log's text**, as they do the
+  Code Editor's. They did nothing in the log.
+- **Referencing a graph leaves its files as they are.** The graph and
+  every file it references were written again as the reference was added,
+  so files no one had changed showed as modified in version control, and
+  the editor said they had changed on disk.
+- **Toolbar icons stay sharp** after View > Increase or Decrease Font
+  Size, and Stop keeps its red. They went blurry until the editor was
+  opened again.
+- **Ctrl+C in the terminal closes `nxt ui`** as its close button does,
+  asking about unsaved work. It showed an Uncaught Exception and left the
+  editor open.
+- The Build View and History View line up with the other panels, and a
+  preference's **Reset** is an icon.
+- **The Property Editor reads more easily.** Attribute text is exactly
+  its layer's color, as the graph shows it, and the instance, execute
+  input and comment fields above show their layer the same way, or as a
+  chip with **Neutral Property Text**; grid lines
+  show in every look; and the layer chips show in the Host application
+  look too. Read only code's stripes are faint, in the look's colors, so
+  the code reads through them on a host's lighter panels.
+- **Every icon is sharp at any size**: on a high DPI screen, in a host
+  that scales its interface, and as the font size grows. Toolbar, Build
+  View and panel buttons, checkboxes, radio buttons and arrows are drawn
+  for the size they are shown at, in the colors and shapes they had.
+- **Stripes never hide text.** A layer with unsaved changes is striped in
+  the Layer Manager in shades of its own color, no longer with the panel
+  showing through, so its name reads on bright layers too. Its stripes
+  look the same on its swatch and its row, target or not.
+- **The Property Editor is dark in Maya's look too**, as in the classic
+  look: its fields, attribute rows and their header sit on Maya's dark
+  field grey, not its lighter panel grey, so the layers' colors in it
+  look as they do on the nodes.
+- **Code reads better in Maya's look.** The Code Editor sits on Maya's dark
+  field grey, not its lighter panel grey, and the line the cursor is on is
+  a shade darker than the code, not a band of black.
+- **Show the AI Assistant a picture.** Paste or drop one into the message
+  box, or use **Picture**, to send screenshots of a graph, an error or a
+  rig with your message. They show in the chat, and stay with it.
+- **Isolate Selected** (`I`, or right click a node) shows only the
+  selected nodes, the nodes under them and the parents they are in, and
+  hides the rest of the graph until you choose it again. Only what the
+  graph shows changes: no layer is hidden and the graph runs the same.
+- **Edit > Preferences opens while you type in the Code Editor.** Typing
+  there still never sets off the graph's hotkeys, such as `Q`, `W` and
+  `E` or `Ctrl+S`, but their menu entries are no longer greyed out.
+- **Meta Data mode** edits node positions, collapse states and backdrops
+  on the target layer instead of the top layer. Turn it on with the tag
+  button after Raw, Resolved and Cached, the View menu or a layer's menu.
+  The graph, Layer Manager and Outliner are outlined and a pill names the
+  mode. `Del` then takes the selected nodes' meta data off the target
+  layer and leaves the nodes, and a layer's **Meta Data** menu removes the
+  selection's or all of its meta data. See
+  [Meta Data mode](reference.md#meta-data-mode).
+- The Property Editor's text no longer moves under the mouse, and a type's
+  dot is never under its name.
+
+## nxt_editor 4.13.0
+
+### The graph
+
+- **New graph from the tabs**: a **+** after the last tab, or a double
+  click on the empty bar beside the tabs, makes a new graph. See
+  [Tabs](reference.md#tabs).
+- **Bookmarks** save a view of the graph under a name, with `Ctrl+B`, and
+  `Ctrl+1` to `Ctrl+4` go back to the first four. They are saved with the
+  graph. See [Moving around](reference.md#moving-around).
+- **Pan with `Space`** and a left drag, for a trackpad or a mouse without a
+  middle button, and a graph is **framed when it opens** (**View > Frame
+  All on Open**). See [Moving around](reference.md#moving-around).
+- **Layout Nodes** (`Shift+L`) lays nodes out by the order they run in. See
+  [Laying out nodes](reference.md#laying-out-nodes).
+- **Snapping**: a dropped line snaps to the nearest plug that can take it,
+  and grid snapping goes to the nearest grid line. See
+  [Lines between nodes](reference.md#lines-between-nodes).
+- **Push Positions to Target Layer** gives a lower layer the layout you
+  see. See
+  [Pushing positions to a lower layer](reference.md#pushing-positions-to-a-lower-layer).
+- The **world node** can be copied and pasted onto another graph or layer.
+  See [Deleting and pasting nodes](reference.md#deleting-and-pasting-nodes).
+- **Ignore Breakpoints**, in the Execute menu and on the toolbar, lets runs
+  go straight through breakpoints without removing them. While it is on,
+  breakpoints are drawn as a red outline in the graph, the Outliner and the
+  Build View. See [Running nodes](reference.md#running-nodes).
+- When a build fails, the editor **dings and flashes** in the taskbar or
+  Dock if it is behind another window. See
+  [Running nodes](reference.md#running-nodes).
+
+### Layers and files
+
+- **Layer toggles are icons** with tooltips: display layer, mute, solo,
+  lock and the new eye. See [Layer toggles](reference.md#layer-toggles).
+- **Hide a layer in the graph** with the eye, or **Hide In Graph** on its
+  menu. Its nodes, lines and backdrops leave the graph a node at a time,
+  while the layer still composites and runs. See
+  [Hiding a layer in the graph](reference.md#hiding-a-layer-in-the-graph).
+- Shift click a layer's arrow to open or close every layer under it. See
+  [Layer Manager](reference.md#layer-manager).
+- **Files changed on disk**: saving over a file something else changed
+  asks first, and coming back to the editor offers to reload. See
+  [Files changed on disk](reference.md#files-changed-on-disk).
+- **References that cannot be found** are listed in a notice with **Edit
+  References...**, and a graph saved by a **newer nxt** asks before it
+  opens. See [Reference Editor](reference.md#reference-editor).
+- **Env files** set environment variables as nxt starts, in the editor, in
+  a host and in a headless run, and **Options > Environment Variables...**
+  edits them. See [Env files](extensions.md#env-files).
+- A file you pick under one of your `NXT_FILE_ROOTS` is stored relative to
+  that root, and one in a folder an env file variable names is stored from
+  that variable. See
+  [How references are found](reference.md#how-references-are-found).
+- **Any language**: graphs, logs and every other file nxt reads or writes
+  are UTF-8, so names, comments and code can be in any language on any
+  system. See [NXT file spec](reference.md#nxt-file-spec).
+
+### Outliner, Build View and Property Editor
+
+- **Drag rows in the Outliner** to parent their nodes. See
+  [Outliner](reference.md#outliner).
+- In the **Build View**, a selected node's name stays readable when its
+  breakpoint is set. See [Build View](reference.md#build-view).
+- The Property Editor can **filter attributes**, **copy and paste
+  attributes** between nodes, **complete node paths and tokens** as you
+  type, and shows where **running changed an attribute's type**. The
+  **Position** fields move every selected node. See
+  [Filtering attributes](reference.md#filtering-attributes),
+  [Copying and pasting attributes](reference.md#copying-and-pasting-attributes),
+  [Completing paths and tokens](reference.md#completing-paths-and-tokens),
+  [Types changed by running](reference.md#types-changed-by-running) and
+  [Position](reference.md#position).
+- Typing in the Property Editor's or Hotkey Editor's table jumps to the
+  row starting with what you typed. See [Hotkeys](hotkeys.md).
+
+### Code Editor and completion
+
+- **Fold** indented blocks from the gutter or with `Ctrl+Shift+[` and
+  `Ctrl+Shift+]`. See [Folding](reference.md#folding).
+- **Drop files** into the code to write a `${contents::}` token for them.
+  See [Dropping files](reference.md#dropping-files).
+- **Completion keeps up with typing**, offers a node's inherited and
+  instanced attributes after `self.`, and after a build completes
+  `STAGE.` and `self.` on what the build left there. See
+  [Completion](reference.md#completion) and
+  [STAGE and self after a build](reference.md#stage-and-self-after-a-build).
+- **Optional Components** (**Options > Optional Components**) installs Qt
+  and jedi in any host, with no restart. See
+  [Optional Components](optional_components.md).
+- A `#` inside a string is no longer coloured as a comment, the Code Editor
+  keeps its scroll when the same node is shown again, and the Output Log
+  keeps following new text, with a **Wrap Lines** option. See
+  [Highlighting](reference.md#highlighting) and
+  [Property Editor, History View, Output Log and Workflow Tools](reference.md#property-editor-history-view-output-log-and-workflow-tools).
+
+### Hosts
+
+- `NXT_NO_MENU=1` leaves nxt's own menu out of Maya, Blender and Unreal.
+  See [Leaving the nxt menu out](install.md#leaving-the-nxt-menu-out).
+- The Maya module ships jedi, so Python Analysis works from the zip.
+
+### Fixes and speed
+
+- **Save** saves the graph you are looking at, not a layer right clicked
+  earlier.
+- A big value stored by a build no longer stalls the editor afterwards,
+  and during a build only the nodes whose state changes are redrawn.
+- **Shift expanding a big hierarchy**, in the graph or the Outliner, draws
+  it in one pass and shows nodes as they are drawn, rather than freezing
+  the editor.
+
+### nxt_core 0.22.0
+
+- Graphs and the files they read are **UTF-8**, so they open in any
+  language on any system. Older files that are not UTF-8 still open.
+- An **instance path that loops** back to the node or its ancestors is
+  logged and ignored rather than hanging the comp, and an exec chain that
+  loops is stopped. See [Instancing](reference.md#instancing).
+- Running a node no longer copies the world node's attributes for every
+  node, so a big value on the world node no longer slows every node after
+  it.
+- `${/node._code}` gives a node's code as text. See
+  [Tokens](reference.md#tokens).
+- Loading a file warns about a **node path written twice**. See
+  [NXT file spec](reference.md#nxt-file-spec).
+- A node's enabled state shows straight away, without a recomp.
+- For tools: `rename_node_attr(refactor=True)` updates the tokens that use
+  a renamed attribute, `retarget_instance_paths` keeps instance paths on
+  nodes that were parented elsewhere, env files are read as nxt starts, and
+  a file saved by a newer nxt raises `NewerFileError` unless it is opened
+  inside `nxt_io.allow_newer_files()`.
+
+## nxt_editor 4.12.0
+
+**New**
+- **Align and distribute** nodes and the points on their lines: Align
+  Left, Center, Right, Top, Middle and Bottom, and Distribute
+  Horizontally and Vertically, from **Align** in the right click menu, a
+  new Align button on the toolbar, or `Shift+W`/`A`/`S`/`D` and
+  `Alt+Shift+W`/`S`/`A`/`D`. See
+  [Aligning nodes and points](reference.md#aligning-nodes-and-points).
+- **Points turn with the line**: a curved line runs smoothly through each
+  point in the direction it is going, instead of looping back round it.
+  See [Lines between nodes](reference.md#lines-between-nodes).
+- **Select All** has an icon on the toolbar, and its tooltip shows its
+  shortcut.
+
+**Fixes**
+- Docked panel tabs no longer shift over and cut their names short when
+  hovered; only their outline changes color.
+
+## nxt_editor 4.11.0
+
+**New**
+- The Instance View marks the node it is drawn from with a target at the end
+  of its name, the same target as on **Follow Selection**. It moves to
+  whichever node you show, from the graph, the Outliner, **Show Selected** or
+  a double click in the view.
+
+## nxt_editor 4.10.1
+
+**Fixed**
+- Only proxy nodes are striped again, as before 4.10.0: nodes made by an
+  instance that have nothing of their own yet. An instance, or a node that
+  overrides anything its instance gives it, looks like any other node, in the
+  graph and the Outliner.
+
+## nxt_editor 4.10.0
+
+**New**
+- **Instance View.** **Window > Instance View** shows a node's instance
+  connections and nothing else: what it instances from, back to the first
+  source, and every node that instances it. Nodes are grey cards with their
+  layer colors along the top. **Follow Selection** shows whichever node you
+  select, **Show Selected** shows it on demand, and **Sync Selection**
+  selects and frames the nodes you pick in it in the graph and the Outliner.
+- **Find nodes by name.** The Outliner's search and **Find Node** (`/`) work
+  like the filters in mix: `*` for anything, commas between names, and a `/`
+  to match the whole path. Find Node opens empty, lists the nodes it finds,
+  and Enter selects and frames all of them. Searches run once you stop
+  typing, or on Enter.
+- **Any layer color, shown your way.** **Change Color** picks from the full
+  spectrum, and the layer keeps exactly the color you pick. **View > Options
+  > Layer Color View** sets how colors are shown to you: as they are (the
+  default), darker where too light for the white names on them, or every
+  hue at one lightness and chroma that you set. It is saved as your
+  preference and never changes anyone's colors.
+- **Instanced nodes are striped** in the graph and the Outliner.
+- **Run buttons with icons.** Execute Selected, Execute From Selected and
+  Execute Hierarchy have their own icons and tooltips on the toolbar.
+- Shift click a build group's arrow in the Outliner, or Shift double click
+  its heading, to collapse or expand every node in it.
+
+**Fixed**
+- The Property Editor could crash the editor with **Neutral Property Text**
+  turned on.
+
+## nxt_editor 4.9.0
+
+**New**
+- **Colors white text reads on.** Layer and backdrop colors are kept dark
+  enough for their white names to read. **Change Color** has a new picker
+  that only offers those colors: the layer palette, a field of hues, and a
+  shade bar that stops before a color gets too light. Brighter colors
+  saved in older graphs show as the nearest readable color, keeping their
+  hue.
+- **The Outliner works like the graph.** The node hotkeys work in it
+  (**D**, **N**, **Del**, **S**, **B**, **X** and so on), double click or
+  the arrow collapses a node, Shift does everything below it, and Ctrl
+  double click or **F2** renames it in its row. Start, skip and break
+  points show on their rows, and right clicking below the rows adds or
+  pastes a node. Rows are larger, and hovering or selecting one outlines
+  it, as in the graph.
+- **The Build View outlines too.** The selected node has an amber edge and
+  the one under the mouse a white edge, and the node that runs next stays
+  red.
+- **Neutral Property Text.** Turn on **View > Options > Neutral Property
+  Text** to show the Property Editor's attributes in text that reads on
+  any layer color: bright and bold for a value set on the node,
+  and a softer grey for one it inherits. Each row's header is filled with
+  its layer's color, and stays in view as you scroll. Off by default.
+- **Faster on big graphs.** Opening a large graph takes about half as long,
+  mostly from building the Workflow Tools faster. Moving and panning are
+  smoother, toggling a break or skip point is immediate, and a hidden graph
+  or Outliner does no work until it is shown again.
+
+**Changed**
+- Node names are always white, on every layer color.
+- The layer chips on a node are wider and sit side by side.
+
+**Fixed**
+- Break and skip points work on a graph that has not been saved yet.
+- Collapsing a node in the Outliner and the graph always agree. Selecting a
+  node inside a collapsed one no longer opens its row, which made the next
+  click expand it instead.
+- A node collapsed by a lower layer expands on the first click.
+- Renaming a node opens the box over the node rather than above it.
+- The checkboxes in the list of layers to save on close always show.
+
+## nxt_editor 4.8.0
+
+**New**
+- **A new look.** Neutral dark greys, so the only color on screen is your
+  layers'. Nodes are rounded cards in their layer's color with a soft
+  shadow and a clearer font, and a selected node has an amber outline.
+  Panels, menus, tabs and the toolbar are restyled to match. Text is the
+  same size on every platform and in every host.
+- **Outliner.** **Window > Outliner** lists the graph's nodes as a tree,
+  grouped by the start point whose build runs them, with a section for
+  the nodes in no build. Rows are colored like their nodes, with a chip
+  for each other layer the node is on. A search box finds a node at any
+  depth by typing its name (regular expressions work too), and a right
+  click gives the same menu as the node in the graph.
+- **Hide the graph.** **Window > Stage View** hides the node graph to give
+  the space to the docks, and shows it again. The editor remembers your
+  choice.
+- **Curved lines.** **View > Curved Connections** draws the lines between
+  nodes as curves. It is saved with the graph, and remembered as your
+  preference for graphs that have not saved a choice.
+- **Points on lines.** Double click a line to add a point, then drag it to
+  route the line around other nodes. Points can be box selected, stay
+  visible at any zoom, and are saved with the layer.
+- **Break a connection.** Right click a line, a point on it, or a plug and
+  pick **Break Connection**. The exec input or attribute is left empty
+  rather than keeping the connected value.
+
+**Fixed**
+- Making a layer under a new, unsaved layer no longer fails to draw the
+  graph with `'NoneType' object has no attribute '_source_layer'`.
+- Layers show their colors again in the list of layers to save on close.
 
 ## nxt_editor 4.6.1
 
-- Only proxy nodes are striped again, as before 4.6.0: nodes made by an
-  instance that have nothing of their own yet. An instance, or a node that
-  overrides anything its instance gives it, looks like any other node, in
-  the graph and the Outliner. See [How nodes look](reference.md#how-nodes-look).
+**New**
+- **Backdrops.** Press **C**, or pick **Add Backdrop** in the graph's right
+  click menu, to put a colored box behind a group of nodes. With nodes
+  selected it fits around them. Drag its header to move it and everything
+  inside it, or Ctrl+drag to move just the backdrop. Double click the header
+  to give it a title, a note in its top left corner, and a color. Backdrops
+  can sit inside each other, show on the mini map, and are saved with the
+  layer.
+- **Sign in with Codex.** The AI Assistant can use your ChatGPT account
+  through Codex, the same way it uses Claude Code. Install Codex, then press
+  **Sign in with Codex** in **Options > AI Assistant**.
+- **More than one ChatGPT account.** Each account and workspace keeps its
+  own sign in. **Switch Account** lists the ones used before, plus
+  **Another Account or Workspace...**
 
-## nxt_editor 4.6
+**Fixed**
+- **Sign in with ChatGPT finishes.** It could fail with `invalid_grant`, or
+  turn away an account in an organization's workspace as "only available to
+  members of its workspace". Errors now say what went wrong and what to do.
+- **API keys save on Linux without a keyring.** With no system keyring,
+  keys and sign ins are kept in `~/nxt/ai_sign_ins.json`, readable only by
+  you.
+- **Child nodes move with their parent** again when it is dragged.
+- **Closing the editor no longer crashes** on the way out.
 
-### A new look, the same everywhere
+**Notes**
+- Carries nxt_core 0.21.2.
 
-The editor is drawn in neutral dark greys, so the only color on screen is
-your layers'. Nodes are rounded cards in their layer's color with white
-names, a selected node has an amber outline, and proxy nodes, made by an
-instance and not yet changed, are striped. It ships its own fonts and colors, so it looks the same on every
-platform and in every host. See [How nodes look](reference.md#how-nodes-look).
+## nxt_editor 4.5.3
 
-### Outliner
+**New**
+- **AI Assistant.** A panel to chat with Claude, OpenAI, Grok or a local
+  model about the open graph. Turn it on in **Options > AI Assistant**, then
+  open it from **Window > AI Assistant**. It looks over, searches, changes
+  and runs the graph, and lists each step it takes. All of its changes in
+  one reply are one undo. Chats are kept, to go back to, pin or delete. It
+  can read code on your computer (it asks first outside the graph's folder),
+  look into the modules a graph imports without running them, and remember
+  notes. Nothing is sent anywhere until you ask it something.
+- **Show a layer's file.** Right click a layer and pick **Show in Explorer**
+  (Windows), **Reveal in Finder** (Mac) or **Show in File Manager** (Linux).
 
-**Window > Outliner** lists the graph's nodes as a tree, grouped by the
-start point whose build runs them. Rows show their layer colors, start,
-skip and break points, and work like their nodes in the graph: hotkeys,
-double click to collapse (`Shift` for everything below, or for a whole
-group), `F2` to rename, and the graph's right click menu. See
-[Outliner](reference.md#outliner).
+**Fixed**
+- **The editor looks the same in Maya as it does on its own.** The workflow
+  buttons, tabs and panels lost their styling in a host.
+- **Every change to a layer shows on it as it happens.** Taking something
+  off a node now marks the layer as changed straight away.
+- **Stop puts the build back.** Stopping no longer empties the build list or
+  looks like it is still running, and in Maya the next node no longer runs
+  after Stop.
+- **Saving a layer no longer fails on a damaged editor cache** ("Ran out of
+  input").
+- **Turning a node on or off shows straight away**, without a recomp.
 
-### Instance View
+**Notes**
+- Carries nxt_core 0.21.2.
 
-**Window > Instance View** shows a node's instance connections and nothing
-else: what it instances from and everything that instances it. It can
-follow the selection, and select what you pick in it in the graph and the
-Outliner. See [Instance View](reference.md#instance-view).
+## nxt_editor 4.4.3
 
-### Finding nodes
+**New**
+- **Code completion knows your graph.** While typing in the code editor you
+  get node attributes, `${}` tokens and the modules a compute can import.
+  With jedi installed it also knows what a call returns.
+- **Reference Editor.** See and change the layers a graph references, in one
+  place.
+- **Hover a `${}` token to see its value, Ctrl+click it to go to its node.**
+- **Brackets and quotes close themselves** in the code editor.
+- **Double click a dock tab to float it.** **View > Reset Layout** puts every
+  dock back where it started.
+- **Save As into a new tab writes a copy** and leaves the original open and
+  unchanged.
+- **The Code Editor Data State Overlay is under View > Options**, and the
+  editor remembers whether it is on.
 
-[Find Node](reference.md#find-node) (`/`) and the Outliner's search find
-nodes by name, with `*` for anything, commas between names, and a `/` to
-match the whole path. `Enter` in Find Node selects and frames every match.
+**Fixed**
+- **Maya's own windows keep their fonts.** Opening the editor no longer
+  changes the font of Maya's windows, such as the node editor's tab search.
+- **References keep working after Save As to another folder.** A reference
+  relative to the graph is rewritten so it still points at the same file.
 
-### Lines and backdrops
-
-- [Lines between nodes](reference.md#lines-between-nodes) can be curved,
-  routed through points you drag, and broken with a right click.
-- [Backdrops](reference.md#backdrops) (`C`) put a colored, titled box behind
-  a group of nodes, and move them together.
-- **Window > Stage View** hides the graph to give the space to the docks.
-
-### Colors
-
-- **Change Color** picks any color, and the layer keeps exactly that color.
-- [Layer Color View](reference.md#layer-color-view) sets how layer colors
-  are shown to you: as they are, darker where too light for white text, or
-  every hue at one lightness and chroma. It is your preference only.
-- **View > Options > Neutral Property Text** shows the Property Editor's
-  attributes in neutral text, with each layer's color in the row header.
-
-### Faster on big graphs
-
-Opening a large graph takes about half as long, moving and panning are
-smoother, and a hidden graph, Outliner or Instance View does no work until
-it is shown again.
-
-### Smaller changes
-
-- The toolbar has its own buttons for [running](reference.md#running-nodes)
-  the selected nodes, from them, or their hierarchy.
-- The Build View outlines the selected node in amber and the hovered one in
-  white, and keeps the next node to run red.
-- Break and skip points work on graphs that have not been saved yet.
-- The list of layers to save on close shows their colors and checkboxes.
-
-## nxt_editor 4.4.2
-
-- **[Show in Explorer](reference.md#show-in-explorer)** on a layer's right
-  click menu opens the folder it is saved in, with its file selected:
-  Explorer on Windows, the Finder on a Mac, the file manager on Linux.
+**Notes**
+- Carries nxt_core 0.21.1.
 
 ## nxt_editor 4.4.1
 

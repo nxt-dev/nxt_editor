@@ -10,7 +10,7 @@ from nxt_editor.dockwidgets.dock_widget_base import DockWidgetBase
 from nxt import nxt_path
 from nxt_editor.dockwidgets.layer_manager import LetterCheckboxDelegeate
 import nxt_editor
-from nxt_editor import colors, theme
+from nxt_editor import colors, exec_icons, theme, user_dir, vector_icons
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
 
@@ -45,6 +45,7 @@ class BuildView(DockWidgetBase):
         self.addAction(self.execute_actions.pause_resume_exec_action)
         self.main_widget = QtWidgets.QWidget()
         self.main_layout = QtWidgets.QVBoxLayout()
+        self.main_layout.setContentsMargins(*[self.MARGIN] * 4)
         self.main_widget.setLayout(self.main_layout)
         self.setWidget(self.main_widget)
 
@@ -76,13 +77,7 @@ class BuildView(DockWidgetBase):
         # Start action and button
         self.run_build_action = self.execute_actions.run_build_action
         self.run_build_action.triggered.connect(self.exec_build_pressed)
-        self.restart_icon = QtGui.QIcon()
-        rest_off_pix = QtGui.QPixmap(':icons/icons/reset.png')
-        rest_hov_pix = QtGui.QPixmap(':icons/icons/reset_hover.png')
-        self.restart_icon.addPixmap(rest_hov_pix, QtGui.QIcon.Active,
-                                    QtGui.QIcon.Off)
-        self.restart_icon.addPixmap(rest_off_pix, QtGui.QIcon.Normal,
-                                    QtGui.QIcon.Off)
+        self.restart_icon = vector_icons.svg('reset', hover=vector_icons.BLUE)
         self.restart_button = QtWidgets.QPushButton(self.restart_icon, '')
         self.restart_button.pressed.connect(self.run_build_action.trigger)
         self.restart_button.setEnabled(False)
@@ -91,31 +86,15 @@ class BuildView(DockWidgetBase):
         self.step_button = QtWidgets.QPushButton(step_icon, '')
         self.step_button.pressed.connect(self.step_build_pressed)
         # Pause Button
-        self.pause_icon = QtGui.QIcon()
-        pause_pixmap_on = QtGui.QPixmap(':icons/icons/pause.png')
-        pause_pixmap_hov = QtGui.QPixmap(':icons/icons/pause_hover.png')
-        self.pause_icon.addPixmap(pause_pixmap_on, QtGui.QIcon.Normal,
-                             QtGui.QIcon.On)
-        self.pause_icon.addPixmap(pause_pixmap_hov, QtGui.QIcon.Active,
-                             QtGui.QIcon.Off)
+        self.pause_icon = vector_icons.svg('pause', hover=vector_icons.WHITE)
 
-        self.play_icon = QtGui.QIcon()
-        play_pixmap_on = QtGui.QPixmap(':icons/icons/play.png')
-        play_pixmap_hov = QtGui.QPixmap(':icons/icons/play_hover.png')
-        self.play_icon.addPixmap(play_pixmap_on, QtGui.QIcon.Normal,
-                             QtGui.QIcon.On)
-        self.play_icon.addPixmap(play_pixmap_hov, QtGui.QIcon.Active,
-                             QtGui.QIcon.Off)
+        # Green, as Execute Graph's is, and Stop beside it red.
+        self.play_icon = exec_icons.execute_graph()
         self.pause_resume_button = QtWidgets.QPushButton(self.play_icon, '')
         self.pause_resume_button.pressed.connect(self.pause_resume_pressed)
         # Find the selected node in the build
-        self.find_icon = QtGui.QIcon()
-        find_pixmap_on = QtGui.QPixmap(':icons/icons/find_startpoint.png')
-        find_pixmap_hov = QtGui.QPixmap(':icons/icons/find_startpoint_hover.png')
-        self.find_icon.addPixmap(find_pixmap_on, QtGui.QIcon.Normal,
-                                 QtGui.QIcon.Off)
-        self.find_icon.addPixmap(find_pixmap_hov, QtGui.QIcon.Active,
-                                 QtGui.QIcon.Off)
+        self.find_icon = vector_icons.svg('find_startpoint',
+                                          hover=vector_icons.BLUE)
         self.find_selected_button = QtWidgets.QPushButton(self.find_icon, '')
         self.find_selected_button.setToolTip('Scroll to the node selected in '
                                              'the graph')
@@ -463,6 +442,7 @@ class BuildPathDelegate(QtWidgets.QStyledItemDelegate):
         text = opt.fontMetrics.elidedText(opt.text, QtCore.Qt.ElideLeft,
                                           int(text_rect.width()))
         painter.drawText(text_rect, QtCore.Qt.AlignVCenter, text)
+        painter.setBrush(QtCore.Qt.NoBrush)
         if self.table.is_selected_row(index.row()):
             painter.setPen(QtGui.QPen(colors.SELECTED, 2))
             painter.drawRoundedRect(rect.adjusted(1, 1, -1, -1), 3, 3)
@@ -471,6 +451,18 @@ class BuildPathDelegate(QtWidgets.QStyledItemDelegate):
             painter.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5),
                                     3, 3)
         painter.restore()
+
+
+class BreakCheckboxDelegate(LetterCheckboxDelegeate):
+    """The B box, an outline while breakpoints are ignored, as they are in
+    the graph and the Outliner."""
+
+    def __init__(self):
+        super(BreakCheckboxDelegate, self).__init__('B')
+
+    def hollow(self, index):
+        return bool(user_dir.user_prefs.get(
+            user_dir.USER_PREF.IGNORE_BREAKS, False))
 
 
 class BuildTable(QtWidgets.QTableView):
@@ -483,7 +475,7 @@ class BuildTable(QtWidgets.QTableView):
         self.setSelectionMode(QtWidgets.QAbstractItemView.NoSelection)
         self.horizontalHeader().hide()
         self.verticalHeader().hide()
-        self.break_delegate = LetterCheckboxDelegeate('B')
+        self.break_delegate = BreakCheckboxDelegate()
         self.setItemDelegateForColumn(BuildModel.BREAK_COLUMN,
                                       self.break_delegate)
         self.skip_delegate = LetterCheckboxDelegeate('S')

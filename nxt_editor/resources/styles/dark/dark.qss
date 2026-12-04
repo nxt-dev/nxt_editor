@@ -91,12 +91,12 @@ QMainWindow::separator:hover {
 
 QMainWindow::separator:horizontal {
     width: 5px;
-    image: url(:/dark_style/styles/dark/rc/Vsepartoolbar.png);
+    image: url(:/dark_style/styles/dark/rc/Vsepartoolbar.svg);
 }
 
 QMainWindow::separator:vertical {
     height: 5px;
-    image: url(:/dark_style/styles/dark/rc/Hsepartoolbar.png);
+    image: url(:/dark_style/styles/dark/rc/Hsepartoolbar.svg);
 }
 
 /* QToolTip --------------------------------------------------------------- */
@@ -150,47 +150,47 @@ QCheckBox::indicator {
 }
 
 QCheckBox::indicator:unchecked {
-    image: url(:/dark_style/styles/dark/rc/checkbox_unchecked.png);
+    image: url(:/dark_style/styles/dark/rc/checkbox_unchecked.svg);
 }
 
 QCheckBox::indicator:unchecked:hover,
 QCheckBox::indicator:unchecked:focus,
 QCheckBox::indicator:unchecked:pressed {
     border: none;
-    image: url(:/dark_style/styles/dark/rc/checkbox_unchecked_focus.png);
+    image: url(:/dark_style/styles/dark/rc/checkbox_unchecked_focus.svg);
 }
 
 QCheckBox::indicator:unchecked:disabled {
-    image: url(:/dark_style/styles/dark/rc/checkbox_unchecked_disabled.png);
+    image: url(:/dark_style/styles/dark/rc/checkbox_unchecked_disabled.svg);
 }
 
 QCheckBox::indicator:checked {
-    image: url(:/dark_style/styles/dark/rc/checkbox_checked.png);
+    image: url(:/dark_style/styles/dark/rc/checkbox_checked.svg);
 }
 
 QCheckBox::indicator:checked:hover,
 QCheckBox::indicator:checked:focus,
 QCheckBox::indicator:checked:pressed {
     border: none;
-    image: url(:/dark_style/styles/dark/rc/checkbox_checked_focus.png);
+    image: url(:/dark_style/styles/dark/rc/checkbox_checked_focus.svg);
 }
 
 QCheckBox::indicator:checked:disabled{
-    image: url(:/dark_style/styles/dark/rc/checkbox_checked_disabled.png);
+    image: url(:/dark_style/styles/dark/rc/checkbox_checked_disabled.svg);
 }
 
 QCheckBox::indicator:indeterminate {
-    image: url(:/dark_style/styles/dark/rc/checkbox_indeterminate.png);
+    image: url(:/dark_style/styles/dark/rc/checkbox_indeterminate.svg);
 }
 
 QCheckBox::indicator:indeterminate:disabled {
-    image: url(:/dark_style/styles/dark/rc/checkbox_indeterminate_disabled.png);
+    image: url(:/dark_style/styles/dark/rc/checkbox_indeterminate_disabled.svg);
 }
 
 QCheckBox::indicator:indeterminate:focus,
 QCheckBox::indicator:indeterminate:hover,
 QCheckBox::indicator:indeterminate:pressed {
-    image: url(:/dark_style/styles/dark/rc/checkbox_indeterminate_focus.png);
+    image: url(:/dark_style/styles/dark/rc/checkbox_indeterminate_focus.svg);
 }
 
 /* QGroupBox -------------------------------------------------------------- */
@@ -229,22 +229,22 @@ QGroupBox::indicator:unchecked:hover,
 QGroupBox::indicator:unchecked:focus,
 QGroupBox::indicator:unchecked:pressed {
     border: none;
-    image: url(:/dark_style/styles/dark/rc/checkbox_unchecked_focus.png);
+    image: url(:/dark_style/styles/dark/rc/checkbox_unchecked_focus.svg);
 }
 
 QGroupBox::indicator:checked:hover,
 QGroupBox::indicator:checked:focus,
 QGroupBox::indicator:checked:pressed {
     border: none;
-    image: url(:/dark_style/styles/dark/rc/checkbox_checked_focus.png);
+    image: url(:/dark_style/styles/dark/rc/checkbox_checked_focus.svg);
 }
 
 QGroupBox::indicator:checked:disabled {
-    image: url(:/dark_style/styles/dark/rc/checkbox_checked_disabled.png);
+    image: url(:/dark_style/styles/dark/rc/checkbox_checked_disabled.svg);
 }
 
 QGroupBox::indicator:unchecked:disabled {
-    image: url(:/dark_style/styles/dark/rc/checkbox_unchecked_disabled.png);
+    image: url(:/dark_style/styles/dark/rc/checkbox_unchecked_disabled.svg);
 }
 
 /* QRadioButton ----------------------------------------------------------- */
@@ -287,7 +287,7 @@ QRadioButton::indicator {
 }
 
 QRadioButton::indicator:unchecked {
-    image: url(:/dark_style/styles/dark/rc/radio_unchecked.png);
+    image: url(:/dark_style/styles/dark/rc/radio_unchecked.svg);
 }
 
 QRadioButton::indicator:unchecked:hover,
@@ -295,13 +295,13 @@ QRadioButton::indicator:unchecked:focus,
 QRadioButton::indicator:unchecked:pressed {
     border: none;
     outline: none;
-    image: url(:/dark_style/styles/dark/rc/radio_unchecked_focus.png);
+    image: url(:/dark_style/styles/dark/rc/radio_unchecked_focus.svg);
 }
 
 QRadioButton::indicator:checked {
     border: none;
     outline: none;
-    image: url(:/dark_style/styles/dark/rc/radio_checked.png);
+    image: url(:/dark_style/styles/dark/rc/radio_checked.svg);
 }
 
 QRadioButton::indicator:checked:hover,
@@ -309,16 +309,16 @@ QRadioButton::indicator:checked:focus,
 QRadioButton::indicator:checked:pressed {
     border: none;
     outline: none;
-    image: url(:/dark_style/styles/dark/rc/radio_checked_focus.png);
+    image: url(:/dark_style/styles/dark/rc/radio_checked_focus.svg);
 }
 
 QRadioButton::indicator:checked:disabled {
     outline: none;
-    image: url(:/dark_style/styles/dark/rc/radio_checked_disabled.png);
+    image: url(:/dark_style/styles/dark/rc/radio_checked_disabled.svg);
 }
 
 QRadioButton::indicator:unchecked:disabled {
-    image: url(:/dark_style/styles/dark/rc/radio_unchecked_disabled.png);
+    image: url(:/dark_style/styles/dark/rc/radio_unchecked_disabled.svg);
 }
 
 /* QMenuBar --------------------------------------------------------------- */
@@ -396,42 +396,42 @@ QMenu::indicator {
 /* non-exclusive indicator = check box style indicator (see QActionGroup::setExclusive) */
 
 QMenu::indicator:non-exclusive:unchecked {
-    image: url(:/dark_style/styles/dark/rc/checkbox_unchecked.png);
+    image: url(:/dark_style/styles/dark/rc/checkbox_unchecked.svg);
 }
 
 QMenu::indicator:non-exclusive:unchecked:selected {
-    image: url(:/dark_style/styles/dark/rc/checkbox_unchecked_disabled.png);
+    image: url(:/dark_style/styles/dark/rc/checkbox_unchecked_disabled.svg);
 }
 
 QMenu::indicator:non-exclusive:checked {
-    image: url(:/dark_style/styles/dark/rc/checkbox_checked.png);
+    image: url(:/dark_style/styles/dark/rc/checkbox_checked.svg);
 }
 
 QMenu::indicator:non-exclusive:checked:selected {
-    image: url(:/dark_style/styles/dark/rc/checkbox_checked_disabled.png);
+    image: url(:/dark_style/styles/dark/rc/checkbox_checked_disabled.svg);
 }
 
 /* exclusive indicator = radio button style indicator (see QActionGroup::setExclusive) */
 
 QMenu::indicator:exclusive:unchecked {
-    image: url(:/dark_style/styles/dark/rc/radio_unchecked.png);
+    image: url(:/dark_style/styles/dark/rc/radio_unchecked.svg);
 }
 
 QMenu::indicator:exclusive:unchecked:selected {
-    image: url(:/dark_style/styles/dark/rc/radio_unchecked_disabled.png);
+    image: url(:/dark_style/styles/dark/rc/radio_unchecked_disabled.svg);
 }
 
 QMenu::indicator:exclusive:checked {
-    image: url(:/dark_style/styles/dark/rc/radio_checked.png);
+    image: url(:/dark_style/styles/dark/rc/radio_checked.svg);
 }
 
 QMenu::indicator:exclusive:checked:selected {
-    image: url(:/dark_style/styles/dark/rc/radio_checked_disabled.png);
+    image: url(:/dark_style/styles/dark/rc/radio_checked_disabled.svg);
 }
 
 QMenu::right-arrow {
     margin: 5px;
-    image: url(:/dark_style/styles/dark/rc/right_arrow.png)
+    image: url(:/dark_style/styles/dark/rc/right_arrow.svg)
 }
 
 /* QAbstractItemView ------------------------------------------------------ */
@@ -494,7 +494,7 @@ QScrollBar::handle:horizontal:hover {
 
 QScrollBar::add-line:horizontal {
     margin: 0px 0px 0px 0px;
-    border-image: url(:/dark_style/styles/dark/rc/right_arrow_disabled.png);
+    border-image: url(:/dark_style/styles/dark/rc/right_arrow_disabled.svg);
     width: 10px;
     height: 10px;
     subcontrol-position: right;
@@ -503,7 +503,7 @@ QScrollBar::add-line:horizontal {
 
 QScrollBar::sub-line:horizontal {
     margin: 0px 3px 0px 3px;
-    border-image: url(:/dark_style/styles/dark/rc/left_arrow_disabled.png);
+    border-image: url(:/dark_style/styles/dark/rc/left_arrow_disabled.svg);
     height: 10px;
     width: 10px;
     subcontrol-position: left;
@@ -512,7 +512,7 @@ QScrollBar::sub-line:horizontal {
 
 QScrollBar::add-line:horizontal:hover,
 QScrollBar::add-line:horizontal:on {
-    border-image: url(:/dark_style/styles/dark/rc/right_arrow.png);
+    border-image: url(:/dark_style/styles/dark/rc/right_arrow.svg);
     height: 10px;
     width: 10px;
     subcontrol-position: right;
@@ -521,7 +521,7 @@ QScrollBar::add-line:horizontal:on {
 
 QScrollBar::sub-line:horizontal:hover,
 QScrollBar::sub-line:horizontal:on {
-    border-image: url(:/dark_style/styles/dark/rc/left_arrow.png);
+    border-image: url(:/dark_style/styles/dark/rc/left_arrow.svg);
     height: 10px;
     width: 10px;
     subcontrol-position: left;
@@ -563,7 +563,7 @@ QScrollBar::handle:vertical:hover {
 
 QScrollBar::sub-line:vertical {
     margin: 3px 0px 3px 0px;
-    border-image: url(:/dark_style/styles/dark/rc/up_arrow_disabled.png);
+    border-image: url(:/dark_style/styles/dark/rc/up_arrow_disabled.svg);
     height: 10px;
     width: 10px;
     subcontrol-position: top;
@@ -572,7 +572,7 @@ QScrollBar::sub-line:vertical {
 
 QScrollBar::add-line:vertical {
     margin: 3px 0px 3px 0px;
-    border-image: url(:/dark_style/styles/dark/rc/down_arrow_disabled.png);
+    border-image: url(:/dark_style/styles/dark/rc/down_arrow_disabled.svg);
     height: 10px;
     width: 10px;
     subcontrol-position: bottom;
@@ -581,7 +581,7 @@ QScrollBar::add-line:vertical {
 
 QScrollBar::sub-line:vertical:hover,
 QScrollBar::sub-line:vertical:on {
-    border-image: url(:/dark_style/styles/dark/rc/up_arrow.png);
+    border-image: url(:/dark_style/styles/dark/rc/up_arrow.svg);
     height: 10px;
     width: 10px;
     subcontrol-position: top;
@@ -590,7 +590,7 @@ QScrollBar::sub-line:vertical:on {
 
 QScrollBar::add-line:vertical:hover,
 QScrollBar::add-line:vertical:on {
-    border-image: url(:/dark_style/styles/dark/rc/down_arrow.png);
+    border-image: url(:/dark_style/styles/dark/rc/down_arrow.svg);
     height: 10px;
     width: 10px;
     subcontrol-position: bottom;
@@ -647,7 +647,7 @@ QPlainTextEdit:selected {
 /* QSizeGrip --------------------------------------------------------------- */
 
 QSizeGrip {
-    image: url(:/dark_style/styles/dark/rc/sizegrip.png);
+    image: url(:/dark_style/styles/dark/rc/sizegrip.svg);
     width: 12px;
     height: 12px;
 }
@@ -675,29 +675,29 @@ QToolBar QToolButton{
 
 QToolBar::handle:horizontal {
     width: 6px;
-    image: url(:/dark_style/styles/dark/rc/Hmovetoolbar.png);
+    image: url(:/dark_style/styles/dark/rc/Hmovetoolbar.svg);
 }
 
 QToolBar::handle:vertical {
     height: 6px;
-    image: url(:/dark_style/styles/dark/rc/Vmovetoolbar.png);
+    image: url(:/dark_style/styles/dark/rc/Vmovetoolbar.svg);
 }
 
 QToolBar::separator:horizontal {
     width: 3px;
-    image: url(:/dark_style/styles/dark/rc/Hsepartoolbar.png);
+    image: url(:/dark_style/styles/dark/rc/Hsepartoolbar.svg);
 }
 
 QToolBar::separator:vertical {
     height: 3px;
-    image: url(:/dark_style/styles/dark/rc/Vsepartoolbar.png);
+    image: url(:/dark_style/styles/dark/rc/Vsepartoolbar.svg);
 }
 
 QToolButton#qt_toolbar_ext_button {
     background: #3E3E3E;
     border: 0px;
     color: #F0F0F0;
-    image: url(:/dark_style/styles/dark/rc/right_arrow.png);
+    image: url(:/dark_style/styles/dark/rc/right_arrow.svg);
 }
 
 /* QAbstractSpinBox ------------------------------------------------------- */
@@ -725,13 +725,13 @@ QAbstractSpinBox:up-button {
 QAbstractSpinBox::up-arrow,
 QAbstractSpinBox::up-arrow:disabled,
 QAbstractSpinBox::up-arrow:off {
-    image: url(:/dark_style/styles/dark/rc/up_arrow_disabled.png);
+    image: url(:/dark_style/styles/dark/rc/up_arrow_disabled.svg);
     width: 9px;
     height: 9px;
 }
 
 QAbstractSpinBox::up-arrow:hover {
-    image: url(:/dark_style/styles/dark/rc/up_arrow.png);
+    image: url(:/dark_style/styles/dark/rc/up_arrow.svg);
 }
 
 QAbstractSpinBox:down-button {
@@ -745,13 +745,13 @@ QAbstractSpinBox:down-button {
 QAbstractSpinBox::down-arrow,
 QAbstractSpinBox::down-arrow:disabled,
 QAbstractSpinBox::down-arrow:off {
-    image: url(:/dark_style/styles/dark/rc/down_arrow_disabled.png);
+    image: url(:/dark_style/styles/dark/rc/down_arrow_disabled.svg);
     width: 9px;
     height: 9px;
 }
 
 QAbstractSpinBox::down-arrow:hover {
-    image: url(:/dark_style/styles/dark/rc/down_arrow.png);
+    image: url(:/dark_style/styles/dark/rc/down_arrow.svg);
 }
 
 QAbstractSpinBox:hover{
@@ -1007,13 +1007,13 @@ QToolButton::menu-button:checked:hover {
 }
 
 QToolButton::menu-indicator {
-    image: url(:/dark_style/styles/dark/rc/down_arrow.png);
+    image: url(:/dark_style/styles/dark/rc/down_arrow.svg);
     top: -8px;     /* shift it a bit */
     left: -4px;    /* shift it a bit */
 }
 
 QToolButton::menu-arrow {
-    image: url(:/dark_style/styles/dark/rc/down_arrow.png);
+    image: url(:/dark_style/styles/dark/rc/down_arrow.svg);
 }
 
 QToolButton::menu-arrow:open {
@@ -1086,13 +1086,13 @@ QComboBox::drop-down {
 }
 
 QComboBox::down-arrow {
-    image: url(:/dark_style/styles/dark/rc/down_arrow_disabled.png);
+    image: url(:/dark_style/styles/dark/rc/down_arrow_disabled.svg);
 }
 
 QComboBox::down-arrow:on,
 QComboBox::down-arrow:hover,
 QComboBox::down-arrow:focus {
-    image: url(:/dark_style/styles/dark/rc/down_arrow.png);
+    image: url(:/dark_style/styles/dark/rc/down_arrow.svg);
 }
 
 /* QSlider ---------------------------------------------------------------- */
@@ -1244,15 +1244,15 @@ QTabBar::close-button {
     border: 0;
     margin: 2px;
     padding: 0;
-    image: url(:/dark_style/styles/dark/rc/close.png);
+    image: url(:/dark_style/styles/dark/rc/close.svg);
 }
 
 QTabBar::close-button:hover {
-    image: url(:/dark_style/styles/dark/rc/close-hover.png);
+    image: url(:/dark_style/styles/dark/rc/close-hover.svg);
 }
 
 QTabBar::close-button:pressed {
-    image: url(:/dark_style/styles/dark/rc/close-pressed.png);
+    image: url(:/dark_style/styles/dark/rc/close-pressed.svg);
 }
 
 /* QTabBar::tab - selected ----------------------------------------------- */
@@ -1310,21 +1310,29 @@ QTabBar::tab:right:!selected:disabled {
 /* QTabBar::tab - selected ----------------------------------------------- */
 
 QTabBar::tab:top:!selected {
+    /* The same size of border as on hover, so the tab does not move. */
+    border: 1px solid transparent;
     border-bottom: 2px solid #232323;
     margin-top: 2px;
 }
 
 QTabBar::tab:bottom:!selected {
+    /* The same size of border as on hover, so the tab does not move. */
+    border: 1px solid transparent;
     border-top: 2px solid #232323;
     margin-bottom: 3px;
 }
 
 QTabBar::tab:left:!selected {
+    /* The same size of border as on hover, so the tab does not move. */
+    border: 1px solid transparent;
     border-left: 2px solid #232323;
     margin-right: 2px;
 }
 
 QTabBar::tab:right:!selected {
+    /* The same size of border as on hover, so the tab does not move. */
+    border: 1px solid transparent;
     border-right: 2px solid #232323;
     margin-left: 2px;
 }
@@ -1353,8 +1361,7 @@ QTabBar::tab:top:selected {
 }
 
 QTabBar::tab:top:!selected:hover {
-    border: 1px solid #148CD2;
-    border-bottom: 3px solid #148CD2;
+    border-color: #148CD2;
 }
 
 QTabBar::tab:bottom {
@@ -1380,8 +1387,7 @@ QTabBar::tab:bottom:selected {
 }
 
 QTabBar::tab:bottom:!selected:hover {
-    border: 1px solid #148CD2;
-    border-top: 3px solid #148CD2;
+    border-color: #148CD2;
 }
 
 QTabBar::tab:left {
@@ -1406,8 +1412,7 @@ QTabBar::tab:left:selected {
 }
 
 QTabBar::tab:left:!selected:hover {
-    border: 1px solid #148CD2;
-    border-left: 3px solid #148CD2;
+    border-color: #148CD2;
 }
 
 QTabBar::tab:right {
@@ -1432,24 +1437,23 @@ QTabBar::tab:right:selected {
 }
 
 QTabBar::tab:right:!selected:hover {
-    border: 1px solid #148CD2;
-    border-right: 3px solid #148CD2;
+    border-color: #148CD2;
 }
 
 QTabBar QToolButton::right-arrow:enabled {
-    image: url(:/dark_style/styles/dark/rc/right_arrow.png);
+    image: url(:/dark_style/styles/dark/rc/right_arrow.svg);
 }
 
 QTabBar QToolButton::left-arrow:enabled {
-    image: url(:/dark_style/styles/dark/rc/left_arrow.png);
+    image: url(:/dark_style/styles/dark/rc/left_arrow.svg);
 }
 
 QTabBar QToolButton::right-arrow:disabled {
-    image: url(:/dark_style/styles/dark/rc/right_arrow_disabled.png);
+    image: url(:/dark_style/styles/dark/rc/right_arrow_disabled.svg);
 }
 
 QTabBar QToolButton::left-arrow:disabled {
-    image: url(:/dark_style/styles/dark/rc/left_arrow_disabled.png);
+    image: url(:/dark_style/styles/dark/rc/left_arrow_disabled.svg);
 }
 
 
@@ -1473,8 +1477,8 @@ QDockWidget {
     background-color: #232323;
     border: 1px solid #3E3E3E;
     border-radius: 4px;
-    titlebar-close-icon: url(:/dark_style/styles/dark/rc/close.png);
-    titlebar-normal-icon: url(:/dark_style/styles/dark/rc/undock.png);
+    titlebar-close-icon: url(:/dark_style/styles/dark/rc/close.svg);
+    titlebar-normal-icon: url(:/dark_style/styles/dark/rc/undock.svg);
 }
 
 QDockWidget::title {
@@ -1517,50 +1521,50 @@ QTreeView:branch:selected,
 QTreeView:branch:hover,
 QTreeWidget:branch:selected,
 QTreeWidget:branch:hover{
-    background: url(:/dark_style/styles/dark/rc/transparent.png);
+    background: url(:/dark_style/styles/dark/rc/transparent.svg);
 }
 
 QTreeView::branch:has-siblings:!adjoins-item
 QTreeWidget::branch:has-siblings:!adjoins-item {
-    border-image: url(:/dark_style/styles/dark/rc/transparent.png);
+    border-image: url(:/dark_style/styles/dark/rc/transparent.svg);
 }
 
 QTreeView::branch:has-siblings:adjoins-item
 QTreeWidget::branch:has-siblings:adjoins-item {
-    border-image: url(:/dark_style/styles/dark/rc/transparent.png);
+    border-image: url(:/dark_style/styles/dark/rc/transparent.svg);
 }
 
 QTreeView::branch:!has-children:!has-siblings:adjoins-item
 QTreeWidget::branch:!has-children:!has-siblings:adjoins-item {
-    border-image: url(:/dark_style/styles/dark/rc/transparent.png);
+    border-image: url(:/dark_style/styles/dark/rc/transparent.svg);
 }
 
 QTreeView::branch:has-children:!has-siblings:closed,
 QTreeView::branch:closed:has-children:has-siblings,
 QTreeWidget::branch:has-children:!has-siblings:closed,
 QTreeWidget::branch:closed:has-children:has-siblings {
-    image: url(:/dark_style/styles/dark/rc/branch_closed.png);
+    image: url(:/dark_style/styles/dark/rc/branch_closed.svg);
 }
 
 QTreeView::branch:open:has-children:!has-siblings,
 QTreeView::branch:open:has-children:has-siblings,
 QTreeWidget::branch:open:has-children:!has-siblings,
 QTreeWidget::branch:open:has-children:has-siblings {
-    image: url(:/dark_style/styles/dark/rc/branch_open.png);
+    image: url(:/dark_style/styles/dark/rc/branch_open.svg);
 }
 
 QTreeView::branch:has-children:!has-siblings:closed:hover,
 QTreeView::branch:closed:has-children:has-siblings:hover,
 QTreeWidget::branch:has-children:!has-siblings:closed:hover,
 QTreeWidget::branch:closed:has-children:has-siblings:hover {
-    image: url(:/dark_style/styles/dark/rc/branch_closed-on.png);
+    image: url(:/dark_style/styles/dark/rc/branch_closed-on.svg);
 }
 
 QTreeView::branch:open:has-children:!has-siblings:hover,
 QTreeView::branch:open:has-children:has-siblings:hover,
 QTreeWidget::branch:open:has-children:!has-siblings:hover,
 QTreeWidget::branch:open:has-children:has-siblings:hover {
-    image: url(:/dark_style/styles/dark/rc/branch_open-on.png);
+    image: url(:/dark_style/styles/dark/rc/branch_open-on.svg);
 }
 
 QListView::item:!selected:hover,
@@ -1583,13 +1587,13 @@ QColumnView::item:selected:hover {
 QTreeView::indicator:checked,
 QTableView::indicator:checked,
 QListView::indicator:checked {
-    image: url(:/dark_style/styles/dark/rc/checkbox_checked.png);
+    image: url(:/dark_style/styles/dark/rc/checkbox_checked.svg);
 }
 
 QTreeView::indicator:unchecked,
 QTableView::indicator:unchecked,
 QListView::indicator:unchecked {
-    image: url(:/dark_style/styles/dark/rc/checkbox_unchecked.png);
+    image: url(:/dark_style/styles/dark/rc/checkbox_unchecked.svg);
 }
 
 QTreeView::indicator:checked:hover,
@@ -1601,7 +1605,7 @@ QTableView::indicator:checked:pressed,
 QListView::indicator:checked:hover,
 QListView::indicator:checked:focus,
 QListView::indicator:checked:pressed {
-    image: url(:/dark_style/styles/dark/rc/checkbox_checked_focus.png);
+    image: url(:/dark_style/styles/dark/rc/checkbox_checked_focus.svg);
 }
 
 QTreeView::indicator:unchecked:hover,
@@ -1613,7 +1617,7 @@ QTableView::indicator:unchecked:pressed,
 QListView::indicator:unchecked:hover,
 QListView::indicator:unchecked:focus,
 QListView::indicator:unchecked:pressed {
-    image: url(:/dark_style/styles/dark/rc/checkbox_unchecked_focus.png);
+    image: url(:/dark_style/styles/dark/rc/checkbox_unchecked_focus.svg);
 }
 
 QTreeView::indicator:indeterminate:hover,
@@ -1625,13 +1629,13 @@ QTableView::indicator:indeterminate:pressed,
 QListView::indicator:indeterminate:hover,
 QListView::indicator:indeterminate:focus,
 QListView::indicator:indeterminate:pressed {
-    image: url(:/dark_style/styles/dark/rc/checkbox_indeterminate_focus.png);
+    image: url(:/dark_style/styles/dark/rc/checkbox_indeterminate_focus.svg);
 }
 
 QTreeView::indicator:indeterminate,
 QTableView::indicator:indeterminate,
 QListView::indicator:indeterminate {
-    image: url(:/dark_style/styles/dark/rc/checkbox_indeterminate.png);
+    image: url(:/dark_style/styles/dark/rc/checkbox_indeterminate.svg);
 }
 
 QListView,
@@ -1754,7 +1758,7 @@ QHeaderView::down-arrow {
     width: 16px;
     height: 16px;
     border-right: 1px solid #232323;
-    image: url(:/dark_style/styles/dark/rc/down_arrow.png);
+    image: url(:/dark_style/styles/dark/rc/down_arrow.svg);
 }
 
 QHeaderView::up-arrow {
@@ -1762,7 +1766,7 @@ QHeaderView::up-arrow {
     width: 16px;
     height: 16px;
     border-right: 1px solid #232323;
-    image: url(:/dark_style/styles/dark/rc/up_arrow.png);
+    image: url(:/dark_style/styles/dark/rc/up_arrow.svg);
 }
 
 /* QToolBox -------------------------------------------------------------- */
@@ -1858,12 +1862,12 @@ QSplitter::separator:hover {
 
 QSplitter::separator:horizontal {
     width: 5px;
-    image: url(:/dark_style/styles/dark/rc/Vsepartoolbar.png);
+    image: url(:/dark_style/styles/dark/rc/Vsepartoolbar.svg);
 }
 
 QSplitter::separator:vertical {
     height: 5px;
-    image: url(:/dark_style/styles/dark/rc/Hsepartoolbar.png);
+    image: url(:/dark_style/styles/dark/rc/Hsepartoolbar.svg);
 }
 
 
@@ -1894,13 +1898,13 @@ QDateEdit::drop-down {
 }
 
 QDateEdit::down-arrow {
-    image: url(:/dark_style/styles/dark/rc/down_arrow_disabled.png);
+    image: url(:/dark_style/styles/dark/rc/down_arrow_disabled.svg);
 }
 
 QDateEdit::down-arrow:on,
 QDateEdit::down-arrow:hover,
 QDateEdit::down-arrow:focus {
-    image: url(:/dark_style/styles/dark/rc/down_arrow.png);
+    image: url(:/dark_style/styles/dark/rc/down_arrow.svg);
 }
 
 QDateEdit QAbstractItemView {

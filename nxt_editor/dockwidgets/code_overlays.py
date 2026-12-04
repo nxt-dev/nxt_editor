@@ -39,7 +39,7 @@ PARAGRAPH_SEP = u'\u2029'
 WORD_BOUNDARY = '\\b'
 
 MARGIN = 10
-PANEL_QSS = theme.fill('''
+PANEL_QSS_TEMPLATE = '''
 QFrame#editorOverlay {
     background-color: #313131;
     border: 1px solid {BORDER_STRONG};
@@ -84,7 +84,7 @@ QFrame#editorOverlay QToolButton#overlayChevron:checked {
 QFrame#editorOverlay QToolButton:disabled {
     color: #6A6A6A;
 }
-''')
+'''
 
 
 class OverlayLineEdit(QtWidgets.QLineEdit):
@@ -102,16 +102,12 @@ class OverlayLineEdit(QtWidgets.QLineEdit):
         super(OverlayLineEdit, self).__init__(parent=parent)
         self.editor = editor
 
-    def focusInEvent(self, event):
-        # The editor stands the main window's shortcuts down while it has
-        # focus so typing cannot fire them. Typing happens in here too, so
-        # keep them down rather than handing Ctrl+N back mid search.
-        self.editor.suspend_global_actions()
-        super(OverlayLineEdit, self).focusInEvent(event)
-
-    def focusOutEvent(self, event):
-        self.editor.restore_global_actions()
-        super(OverlayLineEdit, self).focusOutEvent(event)
+    def event(self, event):
+        # Typing happens in here too, so the main window's shortcuts are
+        # kept from it as they are from the editor: no Ctrl+N mid search.
+        if self.editor.keep_from_window(self, event):
+            return True
+        return super(OverlayLineEdit, self).event(event)
 
     def keyPressEvent(self, event):
         key = event.key()
@@ -140,7 +136,7 @@ class EditorOverlay(QtWidgets.QFrame):
         super(EditorOverlay, self).__init__(parent=editor)
         self.editor = editor
         self.setObjectName('editorOverlay')
-        self.setStyleSheet(PANEL_QSS)
+        theme.style(self, PANEL_QSS_TEMPLATE)
         self.setVisible(False)
         # Whether the panel is open, as opposed to whether Qt considers it
         # visible. A dock tabbed behind another is not visible, and a search

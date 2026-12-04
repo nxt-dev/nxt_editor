@@ -9,10 +9,13 @@ one that matches.
 from Qt import QtWidgets, QtGui, QtCore
 
 # Internal
-from nxt_editor import node_search
+from nxt_editor import node_search, theme
 
 # How long after the last key the nodes found are listed.
 SEARCH_DELAY_MS = 300
+# How soon after the box opens a / is taken for the key that opened it.
+# Some hosts send the typed / to the box after the hotkey has opened it.
+OPENING_KEY_MS = 500
 
 
 class FinderLineEdit(QtWidgets.QLineEdit):
@@ -35,7 +38,7 @@ class FinderLineEdit(QtWidgets.QLineEdit):
         # before the list says which row it took.
         self.highlighted_path = None
         completer.highlighted.connect(self.on_highlighted)
-        completer.popup().setStyleSheet(parent.parent().stylesheet)
+        theme.style(completer.popup(), '{EDITOR_SHEET}')
         self.setCompleter(completer)
         # Searched once typing stops, or on Enter, rather than on every
         # key.
@@ -47,6 +50,14 @@ class FinderLineEdit(QtWidgets.QLineEdit):
         self.textEdited.connect(lambda text: self.search_timer.start())
         self.returnPressed.connect(self.on_return)
         self.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)
+        # Since the box opened, see is_opening_key.
+        self.opened = QtCore.QElapsedTimer()
+
+    def is_opening_key(self, event):
+        """Whether event is the / that opened the box, arriving after it."""
+        return (event.text() == '/' and not self.text() and
+                self.opened.isValid() and
+                self.opened.elapsed() < OPENING_KEY_MS)
 
     def update_matches(self, text):
         """List the nodes the text finds."""
@@ -75,6 +86,9 @@ class FinderLineEdit(QtWidgets.QLineEdit):
         self.parent().close()
 
     def keyPressEvent(self, event):
+        if self.is_opening_key(event):
+            event.accept()
+            return
         super(FinderLineEdit, self).keyPressEvent(event)
         if event.key() == QtCore.Qt.Key_Escape:
             self.setText('')
@@ -96,15 +110,18 @@ class FinderWidget(QtWidgets.QWidget):
         self.line_edit = FinderLineEdit(self, node_paths)
         self.line_edit.focus_node.connect(self.select_and_frame)
         self.layout.addWidget(self.line_edit)
-        self.line_edit.setStyleSheet(self.parent().stylesheet)
+        theme.style(self.line_edit, '{EDITOR_SHEET}')
 
     def show(self):
         super(FinderWidget, self).show()
         global_pos = QtGui.QCursor.pos()
         local_pos = self.mapFromGlobal(global_pos)
         self.move(local_pos)
+        # In front of the graph and the docks.
+        self.raise_()
         # Empty: the / that opened it is not part of the search.
         self.line_edit.setText('')
+        self.line_edit.opened.start()
         self.line_edit.setFocus()
 
     def select_and_frame(self, node_path=None):

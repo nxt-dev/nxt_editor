@@ -22,7 +22,22 @@ from .user_dir import USER_PREF, user_prefs
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
 
+#: Zoomed out past this, nodes and lines are drawn without their details.
+#: Kept here rather than read from the preferences on every paint.
 MIN_LOD = user_prefs.get(USER_PREF.LOD, .4)
+
+
+def _take_lod(key):
+    global MIN_LOD
+    if key == USER_PREF.LOD:
+        MIN_LOD = user_prefs.get(USER_PREF.LOD, .4)
+
+
+user_prefs.signals.changed.connect(_take_lod)
+
+
+#: NodeGraphicsPlug.boundingRect, by its radius and hover width.
+_PLUG_BOUNDS = {}
 
 
 class NodeGraphicsItem(QtWidgets.QGraphicsObject):
@@ -35,6 +50,12 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
     EXEC_PLUG_RADIUS = 6
     # A chip of a weaker layer's color at the title bar's right end.
     LAYER_CHIP = 8
+    #: boundingRect, by what it depends on.
+    _BOUNDS = {}
+    #: The size of a root node before it is made, for framing a graph not
+    #: all drawn yet: a node's width and title height, see __init__.
+    MAX_WIDTH_GUESS = 260
+    TITLE_HEIGHT_GUESS = 40
     ROUND_X = theme.NODE_RADIUS
     ROUND_Y = theme.NODE_RADIUS
     # Room around a root node for its shadow: left, top, right, bottom.
@@ -62,9 +83,7 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
         self.setAcceptHoverEvents(True)
 
         # draw settings
-        self.title_font = theme.font(theme.NODE_TITLE_PX,
-                                     QtGui.QFont.Medium)
-        self.attr_font = theme.font(theme.NODE_ATTR_PX)
+        self.take_fonts()
         self.title_rect_height = 40
         self.attr_rect_height = 26
         self.attr_rect_opacity = 0.9
@@ -96,8 +115,6 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
         self.node_enabled = None
         self.node_instance = None
 
-        self.model.build_idx_changed.connect(self.update_build_focus)
-        self.model.executing_changed.connect(self.update_build_focus)
         self.xChanged.connect(self._moved)
         self.yChanged.connect(self._moved)
         # draw node
@@ -221,6 +238,14 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
                                              self.model.comp_layer):
             self.dim_factor = 110
 
+    def take_fonts(self):
+        """The title and attribute fonts, in the code font where the look
+        says so."""
+        self.title_font = theme.font(theme.NODE_TITLE_PX,
+                                     QtGui.QFont.Medium,
+                                     mono=theme.NODE_MONO)
+        self.attr_font = theme.font(theme.NODE_ATTR_PX, mono=theme.NODE_MONO)
+
     def update_fonts(self):
         self.title_font.setStrikeOut(not self.node_enabled)
         self.node_instance = self.model.get_node_instance(self.node_path,
@@ -245,7 +270,8 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
         """
         out_rect = self.get_selection_rect()
         for child in self.childItems():
-            if isinstance(child, NodeGraphicsItem):
+            if (isinstance(child, NodeGraphicsItem) and
+                    not self.view.node_hidden(child.node_path)):
                 child_rect = child.stack_bounding_rect
                 out_rect.setHeight(child_rect.height() + out_rect.height())
         return out_rect
@@ -272,6 +298,12 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
         stacked under it, as it moves."""
         if self.scene() is None:
             return
+        # The Property Editor shows where a root node is as it is dragged.
+        # Only root nodes have a position of their own, a child's is where
+        # it sits under its parent.
+        if nxt_path.get_root_path(self.node_path) == self.node_path:
+            self.model.node_graphic_moved.emit(
+                self.node_path, [self.pos().x(), self.pos().y()])
         stack = [self]
         while stack:
             node = stack.pop()
@@ -304,7 +336,16 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
         """
         # The same whether or not the node is stacked under another and
         # has a shadow, so it does not change size when it is reparented.
-        return self.get_selection_rect().adjusted(*self.SHADOW_MARGIN)
+        # Qt asks for this many times a repaint, for every node in view, and
+        # it only depends on these, so it is worked out once for each.
+        key = (self.SHADOW_MARGIN, self.max_width, self.title_rect_height,
+               self.attr_rect_height,
+               len(self.user_attr_names))
+        rect = self._BOUNDS.get(key)
+        if rect is None:
+            rect = self.get_selection_rect().adjusted(*self.SHADOW_MARGIN)
+            self._BOUNDS[key] = rect
+        return QtCore.QRectF(rect)
 
     def shape(self):
         """Only the node itself takes clicks, not the shadow around it."""
@@ -680,7 +721,8 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
                     self.dim_factor)
             draw_details['title_color'] = title_color
             # font
-            font = theme.font(theme.NODE_ATTR_PX, italic=attr_is_instance)
+            font = theme.font(theme.NODE_ATTR_PX, italic=attr_is_instance,
+                              mono=theme.NODE_MONO)
             draw_details['title_font'] = font
 
             self._attribute_draw_details[attr_name] = draw_details
@@ -740,13 +782,25 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
         self.update()
         super(NodeGraphicsItem, self).hoverLeaveEvent(event)
 
-    def update_build_focus(self):
+    def update_build_focus(self, *signal_args, force=False):
+        """Draw this node as the one running, or not.
+
+        The view calls this on the node a build step leaves and the one it
+        runs, see StageView._build_focus_changed. Redrawing every node at
+        each step made a build cost the square of its length in drawing,
+        which a host, running nodes on the thread that draws, spent stalled.
+
+        :param signal_args: what the signal calling this carried, unused
+        :param force: redraw even if nothing changed here
+        """
+        was_focus = self.is_build_focus
         if not self.model.executing:
             self.is_build_focus = False
+        else:
+            focus = self.model.get_build_focus()
+            self.is_build_focus = self.node_path == focus
+        if force or self.is_build_focus != was_focus:
             self.update()
-            return
-        self.is_build_focus = self.node_path == self.model.get_build_focus()
-        self.update()
 
     def update_from_model(self):
         """Sync the visible state of this node with the model."""
@@ -764,7 +818,10 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
                                                            comp)
         self.node_enabled = self.model.get_node_enabled(self.node_path)
         self.update_color()
-        self.update_build_focus()
+        self.update_build_focus(force=True)
+        # The plugs show start, break and skip points, in layer colors.
+        self.exec_in_plug._refresh_from_model()
+        self.exec_out_plug._refresh_from_model()
         self._update_collapse()
         self.error_list = self.model.get_node_error(node_path, comp)
         self.update_fonts()
@@ -926,7 +983,9 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
                                         layer_path=LAYERS.TOP)
 
     def arrange_descendants(self):
-        """Recursively arrange this node's descendants
+        """Recursively arrange this node's descendants. A child hidden with
+        its layers takes no room, so the children after it close up, see
+        StageView.apply_layer_visibility.
         """
         self.stack_height = self.get_selection_rect().height()
         if self.model.get_node_collapse(self.node_path):
@@ -942,6 +1001,11 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
                 continue
             child.setParentItem(self)
             child.setFlag(QtWidgets.QGraphicsItem.ItemIsMovable, False)
+            if self.view.node_hidden(child_path):
+                # Kept under this node, so it is shown with it again, but
+                # it takes no room in the stack.
+                child.arrange_descendants()
+                continue
 
             if prev_child:
                 y = prev_child.stack_height
@@ -1019,11 +1083,17 @@ class NodeGraphicsPlug(QtWidgets.QGraphicsItem):
         """Override of QtWidgets.QGraphicsItem boundingRect. If this rectangle does not encompass the entire
         drawn item, artifacting will happen.
         """
-        offset = max(self.hover_width * 8, 3)
-        return QtCore.QRect((self.radius + offset) * -1,
-                            (self.radius + offset) * -1,
-                            (self.radius + offset) * 2,
-                            (self.radius + offset) * 2)
+        # Asked for many times a repaint; see NodeGraphicsItem.boundingRect.
+        key = (self.radius, self.hover_width)
+        rect = _PLUG_BOUNDS.get(key)
+        if rect is None:
+            offset = max(self.hover_width * 8, 3)
+            rect = QtCore.QRect((self.radius + offset) * -1,
+                                (self.radius + offset) * -1,
+                                (self.radius + offset) * 2,
+                                (self.radius + offset) * 2)
+            _PLUG_BOUNDS[key] = rect
+        return QtCore.QRect(rect)
 
     def _apply_lod_to_painter(self, painter):
         lod = QtWidgets.QStyleOptionGraphicsItem.levelOfDetailFromTransform(
@@ -1184,6 +1254,12 @@ class NodeExecutionPlug(NodeGraphicsPlug):
             painter.setBrush(colors.BREAK_COLOR)
             painter.setPen(shape_border_pen)
             painter.drawRect(self.radius * -1, self.radius * -1, self.radius * 2, self.radius * 2)
+            if self.model.breakpoints_ignored():
+                # Hollow while runs go through it, kept but not stopping.
+                inner = self.radius - 3
+                painter.setBrush(colors.GRAPH_BG_COLOR)
+                painter.setPen(QtCore.Qt.NoPen)
+                painter.drawRect(inner * -1, inner * -1, inner * 2, inner * 2)
 
     def _buildTriangle(self, offset, side_length):
         polygon = QtGui.QPolygonF()
@@ -1296,3 +1372,9 @@ class ErrorItem(QtWidgets.QGraphicsTextItem):
         painter.setFont(self.font())
         painter.drawText(QtCore.QRectF(0.6, 0.1, 20, 20), QtCore.Qt.AlignCenter,
                          self.text)
+
+
+@theme.follow_look
+def _take_look():
+    """The corners of nodes, from the look, kept to its changes."""
+    NodeGraphicsItem.ROUND_X = NodeGraphicsItem.ROUND_Y = theme.NODE_RADIUS

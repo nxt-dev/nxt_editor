@@ -18,11 +18,45 @@ def plugin_version():
     :rtype: str
     """
     try:
-        with open(VERSION_FILE, 'r') as file_object:
+        with open(VERSION_FILE, 'r', encoding='utf-8') as file_object:
             editor = json.load(file_object)['EDITOR']
         return '{MAJOR}.{MINOR}.{PATCH}'.format(**editor)
     except (IOError, OSError, ValueError, KeyError):
         return ''
+
+
+# A studio that opens the editor from its own pipeline menu or shelf does not
+# want a second, top level "nxt" menu beside it. Every host plugin asks this
+# one function, so the rule is the same in Maya, Blender and Unreal, and each
+# still has a way to open the editor without the menu. Blender and Unreal
+# load this file by its path before Qt may exist, which is one more reason
+# it imports nothing but the standard library.
+NO_MENU_ENV_VAR = 'NXT_NO_MENU'
+_FALSE_STRINGS = ('', '0', 'false', 'no', 'off')
+
+
+def wants_menu():
+    """Whether a DCC plugin should add nxt's own menu to the host.
+
+    :return: False when the env var NXT_NO_MENU is set to anything but an
+        empty string, 0, false, no or off
+    :rtype: bool
+    """
+    value = os.environ.get(NO_MENU_ENV_VAR, '')
+    return value.strip().lower() in _FALSE_STRINGS
+
+
+def scene_label(scene_path):
+    """The name the editor's title shows for the file a host has open, the
+    same in every host: its file name, or "untitled" before it is saved.
+
+    :param scene_path: path of the host's open file, empty for none
+    :type scene_path: str | None
+    :return: the label to give MainWindow.set_host_label
+    :rtype: str
+    """
+    name = (scene_path or '').replace('\\', '/').rpartition('/')[2]
+    return name or 'untitled'
 
 
 class NxtIntegration(object):

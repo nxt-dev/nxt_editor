@@ -18,6 +18,10 @@ class DockWidgetBase(QDockWidget):
     """All of nxt's dock widgets have a lot in common, this thin class
     mutates QDockWidget to nxt preferences"""
 
+    #: How far a panel's content sits from its dock's edges, the same for
+    #: every panel so panels docked side by side line up.
+    MARGIN = 4
+
     def __init__(self, title, parent=None, graph_model=None,
                  minimum_width=None, minimum_height=None):
         # We have to prefix the object name with Nxt so we don't blow up our
@@ -42,7 +46,7 @@ class DockWidgetBase(QDockWidget):
         self.setObjectName(re.sub(r'[^a-zA-Z0-9]', '', safe_name))
 
         # set title size
-        self.setStyleSheet(theme.fill('''
+        theme.style(self, '''
             QDockWidget {
                 font-size: {SMALL_PX}px;
                 font-weight: 600;
@@ -51,11 +55,13 @@ class DockWidgetBase(QDockWidget):
             QDockWidget::title {
                 text-align: left;
             }
-            '''))
+            ''')
 
         # set graph model
         self.stage_model = graph_model
         self.model_signal_connections = []
+        # See outline_meta_data_mode.
+        self.meta_outline = None
 
     def set_stage_model(self, stage_model):
         """Sets the stage model for docwidgets to use, also calls the
@@ -64,9 +70,39 @@ class DockWidgetBase(QDockWidget):
         """
         if self.stage_model:
             self.set_stage_model_connections(self.stage_model, False)
+            if self.meta_outline is not None:
+                self._connect_meta_outline(self.stage_model, False)
         self.stage_model = stage_model
         if self.stage_model:
             self.set_stage_model_connections(self.stage_model, True)
+            if self.meta_outline is not None:
+                self._connect_meta_outline(self.stage_model, True)
+        self.show_meta_data_mode()
+
+    def outline_meta_data_mode(self, widget):
+        """Outline widget, the panel's main part, while the graph is in
+        Meta Data mode. See mode_outline."""
+        from nxt_editor.mode_outline import ModeOutline
+        self.meta_outline = ModeOutline(widget)
+        if self.stage_model:
+            self._connect_meta_outline(self.stage_model, True)
+        self.show_meta_data_mode()
+
+    def _connect_meta_outline(self, model, connect):
+        signal = model.meta_data_mode_changed
+        if connect:
+            signal.connect(self.show_meta_data_mode)
+            return
+        try:
+            signal.disconnect(self.show_meta_data_mode)
+        except (RuntimeError, TypeError):
+            pass
+
+    def show_meta_data_mode(self, *_args):
+        if self.meta_outline is None:
+            return
+        self.meta_outline.set_on(bool(self.stage_model and
+                                      self.stage_model.meta_data_mode))
 
     def set_stage_model_connections(self, model, connect):
         """Connect and disconnect signals from the docwidget.

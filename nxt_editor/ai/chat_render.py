@@ -31,7 +31,7 @@ COLORS = {
     'code_label': '#7a7a7a',
     'inline_code_bg': theme.HOVER,
     'inline_code': '#e6c07b',
-    'link': '#6fb3ff',
+    'link': theme.LINK,
     'quote': '#a0a0a0',
     'heading': theme.TEXT,
     'done_bg': '#1f3324',
@@ -392,9 +392,33 @@ def changes_html(message):
     return ''.join(parts)
 
 
-def user_html(text, when=None):
+# How wide a picture sent with a message is shown, at most.
+PICTURE_WIDTH = 240
+
+
+def pictures_html(paths):
+    """The pictures sent with a message, side by side, no wider than
+    PICTURE_WIDTH. One that is gone says so."""
+    from Qt import QtCore, QtGui
+    shown = []
+    for path in paths or ():
+        size = QtGui.QImageReader(path).size()
+        if not size.isValid():
+            shown.append('<span style="color:{}">(picture no longer '
+                         'there)</span>'.format(COLORS['time']))
+            continue
+        width = min(size.width(), PICTURE_WIDTH)
+        shown.append('<a href="{0}"><img src="{0}" width="{1}"></a>'.format(
+            html.escape(QtCore.QUrl.fromLocalFile(path).toString()), width))
+    if not shown:
+        return ''
+    return '<p>{}</p>'.format('&nbsp;'.join(shown))
+
+
+def user_html(text, when=None, pictures=None):
     return _block('You', COLORS['user_name'], COLORS['user_bg'],
-                  markdown(text), when)
+                  pictures_html(pictures) + (markdown(text) if text else ''),
+                  when)
 
 
 def activity_html(steps):
@@ -424,7 +448,7 @@ def activity_html(steps):
     html_rows = []
     for mark, color, label, detail in rows:
         if detail:
-            label = '{} <span style="color:{}">— {}</span>'.format(
+            label = '{}: <span style="color:{}">{}</span>'.format(
                 html.escape(label), COLORS['failed_name'],
                 html.escape(detail[:200]))
         else:

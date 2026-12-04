@@ -444,27 +444,41 @@ class OutlinerTests(WindowCase):
                  for image in (plain, hovered, selected)}
         self.assertEqual(3, len(edges))
 
-    def test_nothing_fills_the_space_beside_a_selected_row(self):
+    def greys_beside(self, path):
+        """The colors left of a row, and the tree's ground right of it."""
         from Qt import QtGui
-        from nxt_editor import theme
+        self.show_outliner()
+        self.outliner.setFloating(True)
+        self.outliner.resize(360, 560)
+        self.model.set_selection([path])
+        for _ in range(10):
+            app.processEvents()
+        rect = self.tree.visualItemRect(self.outliner.items[path])
+        image = self.tree.viewport().grab().toImage()
+        greys = {QtGui.QColor(image.pixel(x, rect.top() + 2)).name()
+                 for x in range(0, rect.left())}
+        ground = QtGui.QColor(image.pixel(rect.right(),
+                                          rect.top() + 2)).name()
+        return greys, ground
+
+    def test_nothing_fills_the_space_beside_a_selected_row(self):
         # Fusion, as on Linux and in some hosts, filled the space beside a
         # selected row; the Windows style does not.
         before = app.style().objectName()
         app.setStyle('Fusion')
         self.addCleanup(app.setStyle, before)
-        self.show_outliner()
-        self.outliner.setFloating(True)
-        self.outliner.resize(360, 560)
-        self.model.set_selection(['/build/rig'])
-        for _ in range(10):
-            app.processEvents()
-        item = self.outliner.items['/build/rig']
-        rect = self.tree.visualItemRect(item)
-        image = self.tree.viewport().grab().toImage()
+        greys, ground = self.greys_beside('/build/rig')
         # Nothing but the background, and the arrow, left of the row.
-        greys = {QtGui.QColor(image.pixel(x, rect.top() + 2)).name()
-                 for x in range(0, rect.left())}
-        self.assertEqual({theme.BASE}, greys)
+        self.assertEqual({ground}, greys)
+
+    def test_the_space_beside_a_row_is_the_tree_ground(self):
+        from nxt_editor import theme
+        # A host draws the tree in its own field grey, darker than the
+        # look's panels, and the space beside each row was the panels'.
+        with mock.patch.object(theme, 'BASE', '#ff00ff'):
+            greys, ground = self.greys_beside('/build/rig')
+        self.assertEqual({ground}, greys)
+        self.assertNotEqual('#ff00ff', ground)
 
     def test_disabled_nodes_are_dimmed(self):
         self.show_outliner()
@@ -750,6 +764,33 @@ class StageViewTests(WindowCase):
         self.window_action(action, True)
         self.assertIsNotNone(view.get_node_graphic('/unseen'))
         self.assertIsNone(view.get_node_graphic('/build/rig'))
+
+
+class OpenGraphsTests(WindowCase):
+
+    def graph_items(self):
+        menu = self.win.menuBar().window_menu
+        menu.aboutToShow.emit()
+        found = []
+        for action in menu.actions():
+            if action.data() in [f['view'] for f in
+                                 self.win.open_files.values()]:
+                found.append(action)
+        return found
+
+    def test_the_graph_being_viewed_is_marked_without_a_check_box(self):
+        self.win.new_tab()
+        app.processEvents()
+        items = self.graph_items()
+        self.assertEqual(2, len(items))
+        current = [a for a in items if a.data() is self.win.view]
+        other = [a for a in items if a.data() is not self.win.view]
+        self.assertTrue(current[0].font().bold())
+        self.assertTrue(current[0].text().startswith(u'▸ '))
+        self.assertFalse(other[0].font().bold())
+        self.assertFalse(other[0].text().startswith(u'▸'))
+        for action in items:
+            self.assertFalse(action.isCheckable())
 
 
 if __name__ == '__main__':

@@ -5,7 +5,9 @@ import traceback
 import math
 import socket
 import pickle
+import inspect
 import sys
+import time
 
 # External
 from Qt import QtWidgets
@@ -22,6 +24,7 @@ from nxt import (nxt_path, nxt_layer, tokens, DATA_STATE,
 import nxt_editor
 from nxt_editor import DIRECTIONS, StringSignaler, color_range, theme, user_dir
 from nxt_editor import backdrops
+from nxt_editor import bookmarks
 from nxt_editor import wires
 from nxt.nxt_layer import LAYERS, CompLayer, SAVE_KEY
 from nxt.nxt_node import (get_node_attr, META_ATTRS, get_node_as_dict,
@@ -34,12 +37,40 @@ from nxt.remote import nxt_socket
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
 LAYER_DATA_KEYS = ['position_data', 'enabled_data', 'execute_data' 'break_data']
+#: Set to 1 to composite the graph again for each run, as the editor once
+#: did, rather than run in a copy of the comp it shows.
+RECOMP_ENV_VAR = 'NXT_EXEC_RECOMP'
+#: How long after an edit leaves the comp stale it is built again, when
+#: that is quick enough not to be noticed, in ms and seconds.
+STALE_COMP_MS = 600
+QUICK_COMP_SECONDS = 0.25
+#: Set to 1 to check each run's copy against a fresh comp of the graph.
+#: Where they differ the run is in the fresh comp, and what differs is
+#: logged.
+CHECK_COMP_ENV_VAR = 'NXT_EXEC_CHECK_COMP'
 
 
 class EXEC_FRAMING:
     NEVER = 0
     STEPPING = 1
     ALWAYS = 2
+
+
+#: The types a value has when its text reads back as itself, which is what
+#: determine_nxt_type names. Anything else it calls raw.
+LITERAL_TYPES = (bool, int, float, complex, list, tuple, dict, set,
+                 type(None))
+
+
+def cached_type_name(value):
+    """The type of a cached value, named as determine_nxt_type names the
+    type of the same value written out, without writing it out.
+
+    :rtype: str
+    """
+    if isinstance(value, LITERAL_TYPES):
+        return type(value).__name__
+    return 'raw'
 
 
 class StageModel(QtCore.QObject):
@@ -62,6 +93,12 @@ class StageModel(QtCore.QObject):
     layer_solo_changed = QtCore.Signal(tuple)  # Layer paths whose solo changed
     layer_alias_changed = QtCore.Signal(str)  # Layer path whose alias changed
     layer_lock_changed = QtCore.Signal(str)  # Layer path whose locked changed
+    # Which layers are hidden in the graph changed. Nothing about the graph
+    # itself did.
+    layer_visibility_changed = QtCore.Signal()
+    # A short message about something the editor did by itself, for the
+    # graph to show.
+    status_message = QtCore.Signal(str)
     layer_removed = QtCore.Signal(str)  # Layer path who was removed
     layer_added = QtCore.Signal(str)  # Layer path who was added
     # Which layers are loaded, or the order they stack in, changed.
@@ -74,6 +111,10 @@ class StageModel(QtCore.QObject):
     node_added = QtCore.Signal(str)
     node_deleted = QtCore.Signal(str)
     node_moved = QtCore.Signal(str, list)
+    # Where a root node's graphic is whenever it moves, which includes
+    # every step of a drag, before the move is set on a layer when the
+    # mouse is let go. Nothing goes on the undo stack for these.
+    node_graphic_moved = QtCore.Signal(str, list)
     selection_changed = QtCore.Signal(tuple)  # new selection
     node_focus_changed = QtCore.Signal(str)
     node_name_changed = QtCore.Signal(str, str)  # old node path, new node path
@@ -82,11 +123,15 @@ class StageModel(QtCore.QObject):
     breaks_changed = QtCore.Signal(tuple)  # new break point paths
     skips_changed = QtCore.Signal(tuple)  # new skip point paths
     collapse_changed = QtCore.Signal(tuple)  # node paths where changed
+    meta_data_mode_changed = QtCore.Signal(bool)
     backdrops_changed = QtCore.Signal()
     wires_changed = QtCore.Signal()  # line style or points
+    bookmarks_changed = QtCore.Signal()
     frame_items = QtCore.Signal(tuple)
     server_log = QtCore.Signal(str)
     request_ding = QtCore.Signal()
+    # A node raised an error and the build stopped there. The node's path.
+    build_failed = QtCore.Signal(str)
 
     def __init__(self, stage):
         super(StageModel, self).__init__()
@@ -115,6 +160,9 @@ class StageModel(QtCore.QObject):
         self.refresh_exec_framing_from_pref()
         # model states
         self._data_state = DATA_STATE.RESOLVED
+        # Meta Data mode: where node positions and collapse states go. See
+        # meta_layer. Each tab has its own, off when it opens.
+        self._meta_data_mode = False
         # Each tab has its own, starting from whatever was last chosen.
         self._implicit_connections = user_dir.user_prefs.get(
             user_dir.USER_PREF.SHOW_IMPLICIT, True)
@@ -125,6 +173,24 @@ class StageModel(QtCore.QObject):
         # the comp_layer property.
         self._comp_layer = None
         self._comp_generation = 0
+        # Whether the comp is the same as a fresh comp of the graph, see
+        # comp_is_exact.
+        self._comp_exact = False
+        self._comp_builds = 0
+        self._comp_patches = 0
+        self._drawn_layers = None
+        self._drawn_specs = None
+        # How long the last comp took, see refresh_stale_comp.
+        self._comp_seconds = None
+        # A fresh comp made for a run, to show once the run is done, see
+        # new_runtime_layer.
+        self._fresh_comp = None
+        self.stale_comp_timer = QtCore.QTimer(self)
+        self.stale_comp_timer.setSingleShot(True)
+        self.stale_comp_timer.setInterval(STALE_COMP_MS)
+        self.stale_comp_timer.timeout.connect(self.refresh_stale_comp)
+        self.nodes_changed.connect(self.mark_comp_patched)
+        self.attrs_changed.connect(self.mark_comp_patched)
         self._target_layer = stage.top_layer
         self._display_layer = stage.top_layer
         # selection
@@ -135,6 +201,22 @@ class StageModel(QtCore.QObject):
         # to keep them by in the user's prefs. {'breaks': {None: [paths]}}
         self._unsaved_points = {'breaks': {}, 'skips': {}}
         self.layer_saved.connect(self._keep_unsaved_points)
+        # Layers hidden in the graph, read from the cache by the graph's
+        # file when first asked for. See hidden_layer_paths.
+        self._hidden_layers = None
+        self._hidden_graph = None
+        self.layer_removed.connect(self._forget_unloaded_hidden_layers)
+        self.layers_restacked.connect(self._forget_unloaded_hidden_layers)
+        self.layer_saved.connect(self._check_hidden_graph)
+        # When and how big each layer's file was when it was last read or
+        # written here, {real_path: (mtime, size)}. A file that no longer
+        # matches was changed by something else, a version control update
+        # most often, and saving would write over that without a word.
+        self.disk_stamps = {}
+        for layer in stage._sub_layers:
+            self.stamp_layer_file(layer.real_path)
+        self.layer_saved.connect(self.stamp_layer_file)
+        self.layer_added.connect(self._stamp_new_layer_file)
         # attribute display state
         # {/node/path: STATE_INT}
         # 0 = no attributes
@@ -465,6 +547,133 @@ class StageModel(QtCore.QObject):
         self.data_state_changed.emit(value)
 
     @property
+    def meta_data_mode(self):
+        """Whether node positions and collapse states are written to the
+        target layer, rather than the top layer as they always are."""
+        return self._meta_data_mode
+
+    @meta_data_mode.setter
+    def meta_data_mode(self, value):
+        value = bool(value)
+        if value == self._meta_data_mode:
+            return
+        self._meta_data_mode = value
+        self.meta_data_mode_changed.emit(value)
+
+    @property
+    def meta_layer(self):
+        """The layer moving, collapsing and expanding nodes write to: the
+        target layer in Meta Data mode, the top layer otherwise."""
+        if self._meta_data_mode:
+            return self.target_layer
+        return self.top_layer
+
+    def strongest_meta(self, key, node_path):
+        """A node's position or collapse state as the graph shows it: the
+        strongest layer's that has one, or None.
+
+        :param key: 'positions' or 'collapse'
+        """
+        for layer in self.stage._sub_layers:
+            values = getattr(layer, key)
+            if node_path in values:
+                return values[node_path]
+        return None
+
+    def layers_with_meta(self, node_paths):
+        """The layers with a position or collapse state of their own for
+        any of the nodes."""
+        found = []
+        for layer in self.stage._sub_layers:
+            for path in node_paths:
+                if path in layer.positions or path in layer.collapse:
+                    found.append(layer)
+                    break
+        return found
+
+    def set_layer_meta(self, changes, layer, text):
+        """Write positions or collapse states onto one layer's own meta
+        data, or take them off it, as one undo.
+
+        :param changes: {'positions' or 'collapse': {node path: value, or
+            None to take it off}}
+        """
+        changes = {key: values for key, values in changes.items() if values}
+        if not changes:
+            return
+        self.undo_stack.push(SetLayerMetaData(changes, model=self,
+                                              layer_path=layer.real_path,
+                                              text=text))
+
+    def remove_node_meta_data(self, node_paths=None, layer=None):
+        """Take the nodes' positions and collapse states off a layer, the
+        target layer by default. The graph then shows the next strongest
+        layer's.
+
+        :return: how many values were taken off
+        """
+        layer = layer or self.target_layer
+        if node_paths is None:
+            node_paths = self.get_selected_nodes()
+        return self.clear_layer_meta_data(layer, node_paths=node_paths,
+                                          backdrop_ids=())
+
+    def layer_meta_count(self, layer, node_paths=None, backdrop_ids=None):
+        """How many positions, collapse states and backdrops a layer has
+        of its own, of the nodes and backdrops given, or of all with both
+        None."""
+        return sum(len(found) for found in self._layer_meta(
+            layer, node_paths, backdrop_ids).values())
+
+    def _layer_meta(self, layer, node_paths, backdrop_ids):
+        everything = node_paths is None and backdrop_ids is None
+        found = {}
+        for key in ('positions', 'collapse'):
+            values = getattr(layer, key)
+            found[key] = (list(values) if everything else
+                          [path for path in node_paths or ()
+                           if path in values])
+        own = backdrops.layer_backdrops(layer)
+        found['backdrops'] = (list(own) if everything else
+                              [bd for bd in backdrop_ids or () if bd in own])
+        return found
+
+    def clear_layer_meta_data(self, layer, node_paths=None,
+                              backdrop_ids=None):
+        """Take meta data off one layer, as one undo: the nodes' positions
+        and collapse states and the backdrops the layer itself has, or,
+        with both None, all of its meta data. The graph then shows the
+        next strongest layer's.
+
+        :return: how many were taken off
+        """
+        found = self._layer_meta(layer, node_paths, backdrop_ids)
+        count = sum(len(values) for values in found.values())
+        if not count:
+            return 0
+        if node_paths is None and backdrop_ids is None:
+            text = 'Remove all meta data from {}'.format(layer.get_alias())
+        elif len(node_paths or ()) == 1 and not backdrop_ids:
+            text = 'Remove meta data of {} from {}'.format(
+                node_paths[0], layer.get_alias())
+        else:
+            text = 'Remove meta data of the selection from {}'.format(
+                layer.get_alias())
+        stack = self.undo_stack
+        stack.beginMacro(text)
+        try:
+            self.set_layer_meta({key: {path: None for path in found[key]}
+                                 for key in ('positions', 'collapse')},
+                                layer, text)
+            if found['backdrops']:
+                stack.push(SetBackdrops(
+                    {bd: backdrops.ABSENT for bd in found['backdrops']},
+                    model=self, layer_path=layer.real_path, text=text))
+        finally:
+            stack.endMacro()
+        return count
+
+    @property
     def implicit_connections(self):
         return self._implicit_connections
 
@@ -491,10 +700,159 @@ class StageModel(QtCore.QObject):
         an edit replaces it.
         """
         if self._comp_layer is None:
-            self._comp_layer = self.stage.build_stage(
-                from_idx=self._display_layer.layer_idx())
+            self._comp_layer = self.build_comp(
+                self._display_layer.layer_idx())
             self._comp_generation += 1
+            self.comp_built()
         return self._comp_layer
+
+    def build_comp(self, from_idx):
+        """A new comp of the layers from from_idx, timed."""
+        start = time.time()
+        comp = self.stage.build_stage(from_idx=from_idx)
+        self._comp_seconds = time.time() - start
+        return comp
+
+    @property
+    def comp_is_exact(self):
+        """Whether the comp is the same as a fresh comp of the graph.
+
+        It is right after it is built. Most edits change it in place, and
+        some of those leave a node that inherits from the edited one as it
+        was, so after one it is no longer counted on. A run copies the comp
+        only while it is exact, see new_runtime_layer.
+        """
+        return self._comp_exact
+
+    def comp_built(self):
+        """The comp was just built from the layers."""
+        self._comp_exact = True
+        self._comp_builds += 1
+        self._drawn_layers = self.layers_as_drawn()
+        self._drawn_specs = self.specs_as_drawn()
+
+    def specs_as_drawn(self):
+        """The values of every node of the layers, as the comp was built
+        from them. An edit can change a layer's node and build the comp
+        again, and the old comp and the new inherit from that same node, so
+        only this says it changed."""
+        specs = {}
+        comp = self._comp_layer
+        if comp is None:
+            return specs
+        for table in comp._sublayer_node_tables:
+            for _path, node in table:
+                specs[node] = {k: (list(v) if type(v) is list else v)
+                               for k, v in node.__dict__.items()}
+        return specs
+
+    def layers_as_drawn(self):
+        """What of the layers, beyond their nodes, every node is drawn
+        with: which there are, in order, and their colors, mute and solo.
+        """
+        layers = []
+        for layer in self.stage._sub_layers:
+            layers.append((layer.real_path, layer.get_alias(),
+                           layer.get_muted(), layer.get_soloed(),
+                           self.get_layer_color(layer)))
+        return tuple(layers)
+
+    def changed_since(self, old, old_layers, new, old_specs=None):
+        """The nodes to draw again for the comp new, built in place of old.
+
+        Drawing every node again, for a graph of thousands, took longer
+        than anything else in the edit. Few change in a new comp of the
+        same layers, so only those are drawn again: see
+        nxt_layer.changed_nodes. When the layers themselves changed, or
+        there is nothing to compare, every node is.
+
+        :return: dirty node paths, or () for every node
+        :rtype: list | tuple
+        """
+        changed_nodes = getattr(nxt_layer, 'changed_nodes', None)
+        if (old is None or changed_nodes is None or
+                old_layers != self.layers_as_drawn()):
+            return ()
+        try:
+            dirty = set(changed_nodes(old, new))
+        except Exception:
+            logger.debug('Drawing every node again', exc_info=True)
+            return ()
+        edited = set()
+        for spec, values in (old_specs or {}).items():
+            if values != dict(spec.__dict__):
+                edited.add(spec)
+        if edited:
+            for path, node in new._nodes_path_as_key.items():
+                if not edited.isdisjoint(node.__mro__):
+                    dirty.add(path)
+        for name in ('positions', 'collapse'):
+            before = getattr(old, name, {}) or {}
+            after = getattr(new, name, {}) or {}
+            for path in set(before) | set(after):
+                if before.get(path) != after.get(path):
+                    dirty.add(path)
+        # Nothing to draw again, but something to say: the world is never
+        # drawn.
+        return list(dirty) or [nxt_path.WORLD]
+
+    def mark_comp_patched(self, *_args):
+        """The comp was changed in place, see comp_is_exact."""
+        self._comp_exact = False
+        self._comp_patches += 1
+        if (self._comp_seconds is not None and
+                self._comp_seconds < QUICK_COMP_SECONDS):
+            self.stale_comp_timer.start()
+
+    def refresh_stale_comp(self):
+        """Build the comp again, when an edit changed it in place and that
+        is quick: what the graph shows is then what the layers say, a node
+        inheriting from the edited one too, and the next run can copy it.
+        A graph that takes longer is built again by its next run, see
+        new_runtime_layer."""
+        if self._comp_exact or self._comp_layer is None or self.executing:
+            return
+        self.update_comp_layer(rebuild=True)
+
+    def comp_of_every_layer(self):
+        """The comp, to give to a stage call that would otherwise build one
+        of every layer, when it is that and exact: see
+        Stage.parent_nodes.
+
+        :return: keyword arguments for the call
+        :rtype: dict
+        """
+        comp = self._comp_layer
+        if (comp is None or not self._comp_exact or comp.layer_idx() != 0 or
+                not _takes_comp(self.stage.parent_nodes)):
+            return {}
+        return {'comp_layer': comp}
+
+    def comp_stamp(self):
+        """Says which comp the graph has: it is different after any
+        change."""
+        return (self._comp_builds, self._comp_patches)
+
+    def show_fresh_comp(self):
+        """Show the fresh comp the last run was copied from, as the comp
+        shown changed in place before it was made. Not if the graph has
+        changed since."""
+        fresh = self._fresh_comp
+        self._fresh_comp = None
+        if fresh is None or self.executing:
+            return
+        comp, stamp = fresh
+        if stamp != self.comp_stamp() or self._comp_exact:
+            return
+        self.processing.emit(True)
+        old = self._comp_layer
+        self._comp_layer = comp
+        dirty = self.changed_since(old, self._drawn_layers, comp,
+                                   self._drawn_specs)
+        self._comp_generation += 1
+        self.comp_layer_changed.emit(dirty)
+        self.comp_built()
+        self.processing.emit(False)
 
     @property
     def comp_is_built(self):
@@ -522,6 +880,7 @@ class StageModel(QtCore.QObject):
         comp_layer = self.stage.build_stage(from_idx=idx)
         self._display_layer = layer
         self.set_comp_layer(comp_layer, rebuild=False)
+        self.comp_built()
         self.disp_layer_changed.emit(self.get_layer_path(layer))
         self.processing.emit(False)
 
@@ -529,8 +888,14 @@ class StageModel(QtCore.QObject):
         self.processing.emit(True)
         if rebuild:
             idx = layer.layer_idx()
-            comp_layer = self.stage.build_stage(from_idx=idx)
+            old = self._comp_layer
+            old_layers = self._drawn_layers
+            old_specs = self._drawn_specs
+            comp_layer = self.build_comp(idx)
             self._comp_layer = comp_layer
+            if not dirty:
+                dirty = self.changed_since(old, old_layers, comp_layer,
+                                           old_specs)
         else:
             self._comp_layer = layer
         safe_selection = []
@@ -540,6 +905,10 @@ class StageModel(QtCore.QObject):
         self.selection = safe_selection
         self._comp_generation += 1
         self.comp_layer_changed.emit(dirty)
+        if rebuild:
+            self.comp_built()
+        else:
+            self.mark_comp_patched()
         self.processing.emit(False)
 
     def update_comp_layer(self, rebuild=False, dirty=()):
@@ -707,6 +1076,89 @@ class StageModel(QtCore.QObject):
         self.undo_stack.push(ReloadLayers(layer_paths, self))
         return True
 
+    def missing_references(self):
+        """The references that did not load, by the loaded layer holding
+        them. A file that could not be found or opened is kept as a
+        reference with no layer behind it.
+
+        :return: [(layer, [reference as stored, ...]), ...] in stack order,
+            each file once however many times it is loaded
+        :rtype: list
+        """
+        missing = []
+        seen = set()
+        for layer in self.stage._sub_layers:
+            if layer.real_path in seen:
+                continue
+            seen.add(layer.real_path)
+            references = [data.get(SAVE_KEY.FILEPATH)
+                          for data in layer.sub_layers
+                          if data.get('layer') is None]
+            if references:
+                missing.append((layer, references))
+        return missing
+
+    @staticmethod
+    def read_disk_stamp(layer_path):
+        """When and how big the file at layer_path is now, None when
+        there is no file.
+
+        :rtype: tuple or None
+        """
+        if not layer_path:
+            return None
+        try:
+            info = os.stat(layer_path)
+        except OSError:
+            return None
+        return info.st_mtime, info.st_size
+
+    def stamp_layer_file(self, layer_path):
+        """Note the file as it is now, as what this graph last read or
+        wrote. Called once a layer is loaded, saved or reloaded.
+        """
+        stamp = self.read_disk_stamp(layer_path)
+        if stamp is None:
+            self.disk_stamps.pop(layer_path, None)
+        else:
+            self.disk_stamps[layer_path] = stamp
+
+    def _stamp_new_layer_file(self, layer_path):
+        # A layer referenced after the graph was opened is read as it is
+        # added. A file already noted keeps its stamp: another copy of it
+        # in the stack does not mean it was read again.
+        if layer_path not in self.disk_stamps:
+            self.stamp_layer_file(layer_path)
+
+    def layer_file_changed_on_disk(self, layer_path):
+        """Whether something else has written the layer's file since this
+        graph last read or wrote it. A file that has gone away is not
+        counted, saving puts it back.
+
+        :rtype: bool
+        """
+        known = self.disk_stamps.get(layer_path)
+        if known is None:
+            return False
+        now = self.read_disk_stamp(layer_path)
+        return now is not None and now != known
+
+    def layer_files_changed_on_disk(self):
+        """The real paths of the loaded layers whose files have changed on
+        disk, each once, in stack order. A stat of each file, cheap enough
+        to ask whenever the window comes back to the front.
+
+        :rtype: list
+        """
+        changed = []
+        for layer in self.stage._sub_layers:
+            path = layer.real_path
+            if path in changed:
+                continue
+            if self.layer_file_changed_on_disk(path):
+                changed.append(path)
+        return changed
+
     def get_layer_colors(self, layer_list):
         layers_colors = []
         for layer in layer_list:
@@ -766,6 +1218,233 @@ class StageModel(QtCore.QObject):
             return
         cmd = SetLayerLock(lock, layer_path, self)
         self.undo_stack.push(cmd)
+
+    # -- hiding a layer's nodes ------------------------------------------
+    # A view of the graph, like the layer color view: it is kept per user
+    # and per graph in the editor's cache, never in the layer, so it does
+    # not mark anything unsaved and is not somebody else's view too. A
+    # hidden layer still comps, still runs, and is still in the Outliner.
+
+    def hidden_layer_paths(self):
+        """Real paths of the layers hidden in the graph. Only ever loaded
+        layers: one taken out of the graph is forgotten, see
+        _forget_unloaded_hidden_layers.
+
+        :rtype: set
+        """
+        graph = self.top_layer.real_path
+        if self._hidden_layers is None:
+            self._hidden_layers = set(self._stored_hidden_layers(graph))
+        elif graph != self._hidden_graph:
+            self._move_hidden_layers(self._hidden_graph, graph)
+        self._hidden_graph = graph
+        return self._hidden_layers
+
+    @staticmethod
+    def _stored_hidden_layers(graph):
+        stored = user_dir.editor_cache.get(
+            user_dir.EDITOR_CACHE.HIDDEN_LAYERS) or {}
+        return stored.get(graph, ())
+
+    def _move_hidden_layers(self, old_graph, graph):
+        """The graph was saved to a new file. What is remembered for that
+        file is read, if there is anything, and otherwise what was hidden
+        stays hidden and is remembered for it from now on."""
+        stored = self._stored_hidden_layers(graph)
+        if stored:
+            self._hidden_layers = set(stored)
+            return
+        if old_graph in self._hidden_layers:
+            # The top layer is the file that moved.
+            self._hidden_layers.discard(old_graph)
+            self._hidden_layers.add(graph)
+        self._store_hidden_layers(graph, hide=self._hidden_layers)
+
+    @staticmethod
+    def _store_hidden_layers(graph, hide=(), show=()):
+        """Change what is remembered for a graph by the paths that changed.
+
+        Read again first: another tab on the same graph has hidden layers
+        of its own, and writing this one's whole set would undo what that
+        one did.
+        """
+        if not graph:
+            # A graph that was never saved has nowhere to be remembered by.
+            return
+        key = user_dir.EDITOR_CACHE.HIDDEN_LAYERS
+        stored = dict(user_dir.editor_cache.get(key) or {})
+        paths = (set(stored.get(graph, ())) | set(hide)) - set(show)
+        if paths:
+            stored[graph] = sorted(paths)
+        else:
+            stored.pop(graph, None)
+        user_dir.editor_cache[key] = stored
+
+    def _forget_unloaded_hidden_layers(self, *args):
+        """Forget hidden layers that are no longer loaded, such as a
+        reference that was removed. Nothing in the Layer Manager could
+        show one again."""
+        if self._hidden_layers is None:
+            return
+        loaded = {layer.real_path for layer in self.stage._sub_layers}
+        gone = self._hidden_layers - loaded
+        if not gone:
+            return
+        self._hidden_layers -= gone
+        self._store_hidden_layers(self._hidden_graph, show=gone)
+        self.layer_visibility_changed.emit()
+
+    def _check_hidden_graph(self, *args):
+        """After a save, which can be to a new file. See
+        _move_hidden_layers."""
+        if self._hidden_layers is None:
+            return
+        before = set(self._hidden_layers)
+        if self.hidden_layer_paths() != before:
+            self.layer_visibility_changed.emit()
+
+    def get_layer_hidden(self, layer_path):
+        """Whether a layer's own nodes are hidden in the graph.
+
+        :param layer_path: layer real path
+        :type layer_path: str
+        :rtype: bool
+        """
+        return layer_path in self.hidden_layer_paths()
+
+    def set_layer_hidden(self, layer_path, hidden=True):
+        """Hide, or show again, the nodes only this layer has.
+
+        :param layer_path: layer real path
+        :type layer_path: str
+        :param hidden: True to hide
+        :type hidden: bool
+        """
+        paths = self.hidden_layer_paths()
+        if bool(hidden) == (layer_path in paths):
+            return
+        if hidden:
+            paths.add(layer_path)
+            self._store_hidden_layers(self._hidden_graph, hide=[layer_path])
+        else:
+            paths.discard(layer_path)
+            self._store_hidden_layers(self._hidden_graph, show=[layer_path])
+        self.layer_visibility_changed.emit()
+
+    def hidden_nodes(self):
+        """Paths of the nodes hidden in the graph.
+
+        Decided a node at a time. A node is hidden when every layer that
+        says anything about that node itself is hidden, and nothing under
+        it is shown. So hiding a layer takes away the nodes it adds, even
+        inside a tree other layers add to, while a node a layer that is
+        showing also has an opinion on stays, and so does every node above
+        one that is shown.
+
+        A proxy node, made by an instance and with no opinion of its own on
+        any layer, goes with the node it is stacked under: what an instance
+        brings with it is shown with the instance, wherever its source is.
+
+        Worked out in one pass over every layer's nodes, so ask once and
+        look each node up in the answer.
+
+        :rtype: frozenset
+        """
+        hidden_layers = self.hidden_layer_paths()
+        if not hidden_layers:
+            return frozenset()
+        world = nxt_path.WORLD
+        get_parent = nxt_path.get_parent_path
+        shown = set()
+        hidden = set()
+        for layer in self.stage._sub_layers:
+            if layer.real_path in hidden_layers:
+                hidden.update(layer._nodes_path_as_key)
+            else:
+                shown.update(layer._nodes_path_as_key)
+        # Up from every node, to take in the parents only implied by the
+        # nodes under them, and to show every parent of a shown node. A
+        # walk stops at a parent already known, which was or will be
+        # walked up from itself.
+        for found in (shown, hidden):
+            for path in list(found):
+                parent = get_parent(path)
+                while parent != world and parent not in found:
+                    found.add(parent)
+                    parent = get_parent(parent)
+        hidden -= shown
+        hidden.discard(world)
+        if not hidden:
+            return frozenset()
+        # Proxies, parents first, so each one's parent is decided.
+        proxies = [path for path in self.comp_layer._nodes_path_as_key
+                   if path != world and path not in shown and
+                   path not in hidden]
+        proxies.sort(key=lambda path: path.count(nxt_path.NODE_SEP))
+        for path in proxies:
+            if get_parent(path) in hidden:
+                hidden.add(path)
+        return frozenset(hidden)
+
+    def is_node_hidden(self, node_path, hidden_nodes=None):
+        """Whether a node is out of sight because its layers are hidden.
+        See hidden_nodes.
+
+        :param node_path: any node path
+        :type node_path: str
+        :param hidden_nodes: hidden_nodes, when it is already known
+        :rtype: bool
+        """
+        if hidden_nodes is None:
+            hidden_nodes = self.hidden_nodes()
+        return node_path in hidden_nodes
+
+    def hidden_backdrop_ids(self):
+        """Ids of the backdrops only hidden layers draw.
+
+        :rtype: set
+        """
+        hidden = self.hidden_layer_paths()
+        if not hidden:
+            return set()
+        shown = backdrops.merged([layer for layer in self.stage._sub_layers
+                                  if layer.real_path not in hidden])
+        return set(self.get_backdrops()) - set(shown)
+
+    def is_backdrop_hidden(self, backdrop_id):
+        """Whether a backdrop only hidden layers draw.
+
+        :rtype: bool
+        """
+        return backdrop_id in self.hidden_backdrop_ids()
+
+    def _show_layer_for_new_nodes(self, node_paths, layer_path,
+                                  why='a node was made on it'):
+        """Show a hidden layer again when nodes made on it would be hidden
+        the moment they are made, and say so.
+
+        :param node_paths: the nodes just made
+        :param layer_path: real path of the layer they were made on, or a
+            LAYERS constant
+        :param why: the end of the message: what was done on the layer
+        """
+        node_paths = [path for path in node_paths or () if path]
+        layer = self.lookup_layer(layer_path)
+        if not node_paths or layer is None:
+            return
+        layer_path = layer.real_path
+        if not self.get_layer_hidden(layer_path):
+            return
+        hidden_nodes = self.hidden_nodes()
+        if not any(self.is_node_hidden(path, hidden_nodes)
+                   for path in node_paths):
+            return
+        self.set_layer_hidden(layer_path, False)
+        name = layer.get_alias()
+        message = 'Showing layer "{}" in the graph again, {}'.format(name,
+                                                                   why)
+        logger.info(message)
+        self.status_message.emit(message)
 
     def get_layer(self, layer_alias):
         """Gets a layer via its alias.
@@ -1047,6 +1726,7 @@ class StageModel(QtCore.QObject):
                       pos=pos, model=self, layer_path=layer.real_path)
         self.undo_stack.push(cmd)
         new_node_path = cmd.node_path
+        self._show_layer_for_new_nodes([new_node_path], layer.real_path)
         return new_node_path
 
     def delete_is_orphaning(self, node_path, layer):
@@ -1169,7 +1849,7 @@ class StageModel(QtCore.QObject):
                              source_layer_path=source_layer_path,
                              target_layer_path=target_layer_path)
         self.undo_stack.push(cmd)
-
+        self._show_layer_for_new_nodes(cmd.new_node_paths, target_layer_path)
         return cmd.new_node_paths
 
     def instance_nodes(self, node_paths=(), source_layer=None,
@@ -1195,6 +1875,7 @@ class StageModel(QtCore.QObject):
         if new_nodes:
             self.selection = new_nodes
         self.undo_stack.endMacro()
+        self._show_layer_for_new_nodes(new_nodes, target_layer_path)
 
     def localize_nodes(self, node_paths=()):
         if not node_paths:
@@ -1247,6 +1928,7 @@ class StageModel(QtCore.QObject):
             layer_path = layer.real_path
         else:
             layer_path = LAYERS.TARGET
+            layer = self.target_layer
         safe_node_paths = []
         for node_path in node_paths:
             node = layer.lookup(node_path)
@@ -1312,7 +1994,11 @@ class StageModel(QtCore.QObject):
                                                  sort_keys=False))
 
         if cut:
-            self.delete_nodes(node_paths, layer or self.target_layer)
+            # The world node is copied but never deleted: a graph always
+            # has one.
+            node_paths = [p for p in node_paths if p != nxt_path.WORLD]
+            if node_paths:
+                self.delete_nodes(node_paths, layer or self.target_layer)
 
         output = ',\n'.join(node_copy_data)
         output = '\t' + '\t'.join(output.splitlines(True))
@@ -1330,6 +2016,95 @@ class StageModel(QtCore.QObject):
                                            data_state=data_state)
             vals += [str(val)]
         self.clipboard.setText(','.join(vals))
+
+    # The key copied attributes sit under on the clipboard, which is how a
+    # paste tells them from copied nodes or any other text.
+    ATTRS_CLIPBOARD_KEY = 'nxt_attrs'
+
+    def copy_attrs(self, node_path, attr_names, layer=None):
+        """Put attributes on the clipboard as JSON: each one's name, raw
+        value, type and comment, in the order given. paste_attrs puts them
+        on other nodes, in this graph or another.
+
+        :param node_path: the node they are on
+        :param attr_names: their names
+        :param layer: where to read them, the comp layer by default
+        :return: the attributes copied, as they are on the clipboard
+        :rtype: list
+        """
+        layer = layer or self.comp_layer
+        attrs = []
+        for attr_name in attr_names:
+            value = self.get_node_attr_value(node_path, attr_name, layer,
+                                             data_state=DATA_STATE.RAW,
+                                             as_string=True)
+            attrs += [{'name': attr_name,
+                       'value': value,
+                       'type': self.get_node_attr_type(node_path, attr_name,
+                                                       layer),
+                       'comment': self.get_node_attr_comment(node_path,
+                                                             attr_name,
+                                                             layer)}]
+        if not attrs:
+            return []
+        text = json.dumps({self.ATTRS_CLIPBOARD_KEY: attrs}, indent=4)
+        self.clipboard.setText(text)
+        return attrs
+
+    def get_clipboard_attrs(self):
+        """The attributes copy_attrs put on the clipboard, or an empty
+        list when it holds anything else.
+
+        :rtype: list
+        """
+        try:
+            data = json.loads(self.clipboard.text())
+        except (TypeError, ValueError):
+            return []
+        if not isinstance(data, dict):
+            return []
+        attrs = data.get(self.ATTRS_CLIPBOARD_KEY)
+        if not isinstance(attrs, list):
+            return []
+        return [attr for attr in attrs
+                if isinstance(attr, dict) and attr.get('name')]
+
+    def paste_attrs(self, node_paths, layer=None):
+        """Add the attributes on the clipboard to each of the nodes, on the
+        target layer, or set them where a node already has them. Their
+        comments come along too. It is one undo however many nodes and
+        attributes there are.
+
+        :param node_paths: the nodes to paste onto
+        :param layer: where to set them, the target layer by default
+        :return: whether anything was pasted
+        :rtype: bool
+        """
+        attrs = self.get_clipboard_attrs()
+        node_paths = [path for path in node_paths if path]
+        if not attrs or not node_paths:
+            return False
+        layer = layer or self.target_layer
+        msg = 'Paste {} attribute(s) onto {}'.format(
+            len(attrs), node_paths[0] if len(node_paths) == 1 else
+            '{} nodes'.format(len(node_paths)))
+        self.undo_stack.beginMacro(msg)
+        try:
+            for node_path in node_paths:
+                for attr in attrs:
+                    attr_name = str(attr['name'])
+                    value = attr.get('value')
+                    if value is None:
+                        value = ''
+                    self.set_node_attr_value(node_path, attr_name, value,
+                                             layer)
+                    comment = attr.get('comment')
+                    if comment:
+                        self.node_setattr_comment(node_path, attr_name,
+                                                  comment, layer)
+        finally:
+            self.undo_stack.endMacro()
+        return True
 
     def cut_nodes(self, node_paths=(), layer=None):
         if not node_paths:
@@ -1357,13 +2132,26 @@ class StageModel(QtCore.QObject):
             return []
         pos = pos or [0.0, 0.0]
         pasted = []
+        # The world node is not pasted as a node of its own, there is only
+        # one, so what it holds is merged into the target layer's.
+        worlds = [list(d.values())[0] for d in node_load_data
+                  if list(d.keys())[0] == nxt_path.WORLD]
+        node_load_data = [d for d in node_load_data
+                          if list(d.keys())[0] != nxt_path.WORLD]
         # A single node is already a single command; wrapping it would only
-        # bury the name of what was pasted under a macro.
-        as_macro = len(node_load_data) > 1
+        # bury the name of what was pasted under a macro. The world node's
+        # attributes and code are a command each.
+        as_macro = len(node_load_data) > 1 or bool(worlds)
         if as_macro:
-            msg = 'Paste {} nodes'.format(len(node_load_data))
+            if not node_load_data:
+                msg = 'Paste world node'
+            else:
+                count = len(node_load_data) + len(worlds)
+                msg = 'Paste {} nodes'.format(count)
             self.undo_stack.beginMacro(msg)
         try:
+            for data in worlds:
+                self._paste_world(data, layer)
             for node_data in node_load_data:
                 node_path, data = list(node_data.items())[0]
                 name = nxt_path.node_name_from_node_path(node_path)
@@ -1391,13 +2179,46 @@ class StageModel(QtCore.QObject):
         finally:
             if as_macro:
                 self.undo_stack.endMacro()
+        if worlds:
+            pasted = [nxt_path.WORLD] + pasted
         if not pasted:
             return []
         self.update_comp_layer()
         for new_node_path in pasted:
-            self.node_added.emit(new_node_path)
+            if new_node_path != nxt_path.WORLD:
+                self.node_added.emit(new_node_path)
         self.selection = pasted
         return pasted
+
+    def _paste_world(self, data, layer=None):
+        """Merge a copied world node into the layer's world node: its
+        attributes are set on it, a pasted one taking the place of one of
+        the same name, and its code and comment, when it has them, take
+        the place of the layer's. The world node is made if the layer has
+        none.
+
+        :param data: the world node as copied, see copy_nodes
+        :param layer: the layer to paste on, the target layer by default
+        """
+        layer = layer or self.target_layer
+        layer_path = self.get_layer_path(layer, fallback=LAYERS.TARGET)
+        world = nxt_path.WORLD
+        attrs = data.get(nxt_io.SAVE_KEY.ATTRS) or {}
+        for attr_name, attr_data in attrs.items():
+            attr_data = dict(attr_data or {})
+            attr_data.setdefault(META_ATTRS.VALUE, None)
+            cmd = SetNodeAttributeData(node_path=world, attr_name=attr_name,
+                                       data=attr_data, model=self,
+                                       layer_path=layer_path)
+            self.undo_stack.push(cmd)
+        code_key = INTERNAL_ATTRS.as_save_key(INTERNAL_ATTRS.COMPUTE)
+        code = data.get(code_key)
+        if code:
+            self.set_node_code_lines(world, list(code), layer=layer)
+        comment_key = INTERNAL_ATTRS.as_save_key(INTERNAL_ATTRS.COMMENT)
+        comment = data.get(comment_key)
+        if comment:
+            self.set_node_comment(world, comment, layer=layer)
 
     def get_node_attr_names(self, node_path, layer=None):
         layer = layer or self.target_layer
@@ -1494,6 +2315,11 @@ class StageModel(QtCore.QObject):
             cmd = ParentNodes(node_paths=node_paths,
                               parent_node_path=parent_path, model=self)
             self.undo_stack.push(cmd)
+            # Parented on a hidden target layer, a node would vanish from
+            # the graph as it moved, as a node made there would.
+            self._show_layer_for_new_nodes(
+                list(cmd.node_path_data.values()), LAYERS.TARGET,
+                why='a node was parented on it')
             return cmd.node_path_data
 
     def get_node_child_order(self, node_path, layer=None):
@@ -1704,9 +2530,20 @@ class StageModel(QtCore.QObject):
     def get_node_attr_type(self, node_path, attr_name, layer=None):
         layer = layer or self.target_layer
         node = layer.lookup(node_path)
-        if node:
-            value = self.stage.get_node_attr_value(node, attr_name, layer)
-            return determine_nxt_type(value)
+        if not node:
+            return None
+        if isinstance(layer, nxt_layer.CacheLayer):
+            # A cached value is whatever object a node's code left there,
+            # so its type is right there. Working it out the way a saved
+            # value's is, by resolving tokens in its text and parsing that
+            # back, took seconds for a big list and stalled the editor,
+            # and the host it runs in, at the end of every build.
+            value = self.stage.get_node_attr_value(node, attr_name, layer,
+                                                   resolved=False)
+            if not isinstance(value, str):
+                return cached_type_name(value)
+        value = self.stage.get_node_attr_value(node, attr_name, layer)
+        return determine_nxt_type(value)
 
     def get_node_attr_comment(self, node_path, attr_name, layer=None):
         layer = layer or self.target_layer
@@ -2032,6 +2869,8 @@ class StageModel(QtCore.QObject):
         :param layer: Layer object defaults to the top layer
         :return: None
         """
+        if layer is None and self.meta_layer is not self.top_layer:
+            layer = self.meta_layer
         layer_path = self.get_layer_path(layer, fallback=LAYERS.TOP)
         if not isinstance(node_paths, (list, tuple)):
             node_paths = [node_paths]
@@ -2044,6 +2883,13 @@ class StageModel(QtCore.QObject):
             for node_path in node_path_copy:
                 node_paths += self.get_descendants(node_path, self.comp_layer,
                                                    include_implied=True)
+        if layer is not None and layer is not self.top_layer:
+            # Onto that layer's own collapse states only, see meta_layer.
+            self.set_layer_meta({'collapse': {
+                path: bool(value) for path in node_paths}}, layer,
+                '{} on {}'.format('Collapse' if value else 'Expand',
+                                  layer.get_alias()))
+            return
         cmd = SetNodeCollapse(node_paths=node_paths, value=value, model=self,
                               layer_path=layer_path)
         self.undo_stack.push(cmd)
@@ -2131,7 +2977,7 @@ class StageModel(QtCore.QObject):
 
     def set_nodes_pos(self, node_positions, layer=None):
         if not layer:
-            layer = self.top_layer
+            layer = self.meta_layer
         clean_positions = {}
         for node_path, pos in node_positions.items():
             if len(nxt_path.str_path_to_node_namespace(node_path)) > 1:
@@ -2139,9 +2985,51 @@ class StageModel(QtCore.QObject):
             clean_positions[node_path] = pos
         if not clean_positions:
             return
+        if layer is not self.top_layer:
+            # Onto that layer's own positions only, see meta_layer.
+            self.set_layer_meta({'positions': {
+                path: list(pos) for path, pos in clean_positions.items()}},
+                layer, 'Move {} on {}'.format(
+                    list(clean_positions)[0] if len(clean_positions) == 1
+                    else 'nodes', layer.get_alias()))
+            return
         cmd = SetNodesPosition(node_positions=clean_positions, model=self,
                                layer_path=layer.real_path)
         self.undo_stack.push(cmd)
+
+    def push_node_positions(self, node_paths=None, layer=None):
+        """Write where nodes are shown onto a layer, the target layer by
+        default, as one undo. Moving a node only ever writes its position
+        to the top layer, so a layer below keeps where the nodes were when
+        it was last the top, or nothing. Only top level nodes have a
+        position: children are stacked under their root.
+
+        :param node_paths: the nodes, the selected ones by default
+        :param layer: the layer to write to
+        :return: how many positions were written
+        """
+        layer = layer or self.target_layer
+        if node_paths is None:
+            node_paths = self.get_selected_nodes()
+        positions = {}
+        for path in node_paths:
+            if nxt_path.get_root_path(path) != path:
+                continue
+            if not (self.node_exists(path) or self.node_is_implied(path)):
+                continue
+            positions[path] = list(self.get_node_pos(path))
+        if not positions:
+            return 0
+        if len(positions) == 1:
+            text = 'Push position of {} to {}'.format(
+                list(positions)[0], layer.get_alias())
+        else:
+            text = 'Push {} positions to {}'.format(len(positions),
+                                                    layer.get_alias())
+        cmd = PushNodePositions(positions, model=self,
+                                layer_path=layer.real_path, text=text)
+        self.undo_stack.push(cmd)
+        return len(positions)
 
     # Backdrops, see nxt_editor.backdrops ----------------------------------
 
@@ -2156,7 +3044,8 @@ class StageModel(QtCore.QObject):
         return self.get_backdrops().get(backdrop_id)
 
     def add_backdrop(self, record, backdrop_id=None):
-        """Add a backdrop to the top layer.
+        """Add a backdrop to the top layer, or the target layer in Meta
+        Data mode, see meta_layer.
 
         :return: the new backdrop's id
         """
@@ -2187,16 +3076,19 @@ class StageModel(QtCore.QObject):
         return record
 
     def remove_backdrops(self, backdrop_ids):
-        """Take backdrops away. The nodes in them stay where they are."""
-        top = self.top_layer
-        below = backdrops.merged(self.stage._sub_layers[1:])
+        """Take backdrops away, on the top layer or, in Meta Data mode, the
+        target layer. The nodes in them stay where they are."""
+        layer = self.meta_layer
+        layers = self.stage._sub_layers
+        below = backdrops.merged(layers[layers.index(layer) + 1:])
+        own = backdrops.layer_backdrops(layer)
         changes = {}
         for backdrop_id in backdrop_ids:
             if backdrop_id in below:
-                # A lower layer made it, and only the top layer is written,
-                # so it is hidden rather than removed.
+                # A lower layer made it, and only this layer is written, so
+                # it is hidden from here up rather than removed.
                 changes[backdrop_id] = None
-            elif backdrop_id in backdrops.layer_backdrops(top):
+            elif backdrop_id in own:
                 changes[backdrop_id] = backdrops.ABSENT
         if not changes:
             return
@@ -2207,15 +3099,67 @@ class StageModel(QtCore.QObject):
         self.set_backdrops(changes, text=text)
 
     def set_backdrops(self, changes, text='Edit backdrop'):
-        """Write backdrop records onto the top layer, as one undo.
+        """Write backdrop records onto the top layer, or the target layer
+        in Meta Data mode, as one undo.
 
         :param changes: {id: record, None or backdrops.ABSENT}
         """
         if not changes:
             return
-        cmd = SetBackdrops(changes, model=self,
+        layer = self.meta_layer
+        if layer is not self.top_layer:
+            text = '{} on {}'.format(text, layer.get_alias())
+        cmd = SetBackdrops(changes, model=self, layer_path=layer.real_path,
+                           text=text)
+        self.undo_stack.push(cmd)
+
+    # Camera bookmarks, see nxt_editor.bookmarks ----------------------------
+
+    def get_bookmarks(self):
+        """The graph's camera bookmarks, in order.
+
+        :return: [{'name': str, 'rect': [x, y, w, h]}]
+        """
+        return bookmarks.layer_bookmarks(self.top_layer)
+
+    def set_bookmarks(self, records, text='Edit bookmarks'):
+        """Save the graph's bookmarks, all of them, as one undo."""
+        cmd = SetBookmarks(records, model=self,
                            layer_path=self.top_layer.real_path, text=text)
         self.undo_stack.push(cmd)
+
+    def add_bookmark(self, rect, name=None):
+        """Bookmark a part of the graph.
+
+        :param rect: (x, y, width, height) in the scene
+        :param name: what to call it, "Bookmark 1" and so on by default
+        :return: the new bookmark's index
+        """
+        records = self.get_bookmarks()
+        name = (name or '').strip() or bookmarks.unique_name(records)
+        records.append(bookmarks.make(name, rect))
+        self.set_bookmarks(records, text='Add bookmark "{}"'.format(name))
+        return len(records) - 1
+
+    def rename_bookmark(self, index, name):
+        records = self.get_bookmarks()
+        name = (name or '').strip()
+        if not (0 <= index < len(records)) or not name:
+            return
+        if records[index][bookmarks.NAME] == name:
+            return
+        old = records[index][bookmarks.NAME]
+        records[index][bookmarks.NAME] = name
+        self.set_bookmarks(records, text='Rename bookmark "{}" to "{}"'.format(
+            old, name))
+
+    def remove_bookmark(self, index):
+        records = self.get_bookmarks()
+        if not (0 <= index < len(records)):
+            return
+        removed = records.pop(index)
+        self.set_bookmarks(records, text='Delete bookmark "{}"'.format(
+            removed[bookmarks.NAME]))
 
     # Line style and points, see nxt_editor.wires ------------------------
 
@@ -2295,7 +3239,8 @@ class StageModel(QtCore.QObject):
         and an attribute loses the reference, keeping any other text it
         has, and is left empty when that was all it held. Should a weaker
         layer still make the connection, the target layer is given an
-        empty value over it. The line's points go too.
+        empty value over it. An instance is removed from the node whichever
+        layer made it, as Remove Instance does. The line's points go too.
 
         :param lines: (source path, target attr path) pairs, as the graph
             draws them
@@ -2305,11 +3250,14 @@ class StageModel(QtCore.QObject):
         for src, tgt in lines:
             if not self._breakable(tgt):
                 continue
+            attr = nxt_path.attr_name_from_attr_path(tgt)
             owner = self._connection_layer(tgt)
-            if owner is not None and owner != self.target_layer.real_path:
-                # nxt reads an empty exec input or instance as no opinion,
-                # so a stronger layer cannot clear a weaker one's. It is
-                # broken on the layer that made it.
+            if (attr != INTERNAL_ATTRS.INSTANCE_PATH and owner is not None and
+                    owner != self.target_layer.real_path):
+                # nxt reads an empty exec input as no opinion, so a
+                # stronger layer cannot clear a weaker one's. It is broken
+                # on the layer that made it. An empty instance path is an
+                # opinion, so an instance is removed on any layer.
                 logger.warning(
                     'The connection into {} is made on {}. Make that the '
                     'target layer to break it.'.format(tgt, owner),
@@ -2369,8 +3317,16 @@ class StageModel(QtCore.QObject):
             return
         if attr == INTERNAL_ATTRS.INSTANCE_PATH:
             # An empty instance path is how an instance is removed, see
-            # the Remove Instance action.
-            self.set_node_instance(node_path, '', layer)
+            # the Remove Instance action. It is only written when a weaker
+            # layer would still instance the node.
+            def write(value):
+                if value is not None:
+                    self.set_node_instance(node_path, value, layer)
+                elif layer.lookup(node_path) is not None:
+                    self.revert_node_instance(node_path, layer)
+            self._clear_link(node_path, attr, layer, write,
+                             lambda: bool(self.get_node_instance_path(
+                                 node_path, self.comp_layer)))
             return
         value = self.get_node_attr_value(node_path, attr, self.comp_layer,
                                          data_state=DATA_STATE.RAW)
@@ -2445,7 +3401,7 @@ class StageModel(QtCore.QObject):
         :param layer: NxtLayer or None, defaults to top layer
         """
         if not layer:
-            layer = self.top_layer
+            layer = self.meta_layer
         clean_positions = {}
         for node_path in node_paths:
             if nxt_path.get_root_path(node_path) != node_path:
@@ -2453,6 +3409,9 @@ class StageModel(QtCore.QObject):
             clean_positions[node_path] = self.get_pos_offset(node_path,
                                                              offset, layer)
         if not clean_positions:
+            return
+        if layer is not self.top_layer:
+            self.set_nodes_pos(clean_positions, layer=layer)
             return
         cmd = SetNodesPosition(node_positions=clean_positions, model=self,
                                layer_path=layer.real_path)
@@ -2504,7 +3463,10 @@ class StageModel(QtCore.QObject):
         """
         if isinstance(offset, (int, float)):
             offset = [offset, offset]
-        layer_pos = layer.positions.get(node_path, [0, 0])
+        layer_pos = layer.positions.get(node_path)
+        if layer_pos is None:
+            # Nothing of its own yet: from where the node is shown.
+            layer_pos = self.get_node_pos(node_path)
         new_layer_pos = [c1 + c2 for c1, c2 in zip(layer_pos, offset)]
         key = user_dir.USER_PREF.GRID_SNAP
         if user_dir.user_prefs.get(key, False):
@@ -2518,8 +3480,11 @@ class StageModel(QtCore.QObject):
         :return: [float, float]
         """
         grid_size = GRID_SIZE
-        x = math.floor(pos[0] / grid_size) * grid_size
-        y = math.floor(pos[1] / grid_size) * grid_size
+        # The nearest line either way, not the one up and to the left, so
+        # a node dragged just short of a grid line still lands on it. Half
+        # way rounds up, the same in both directions.
+        x = math.floor(pos[0] / grid_size + .5) * grid_size
+        y = math.floor(pos[1] / grid_size + .5) * grid_size
         snapped_pos = [x, y]
         return snapped_pos
 
@@ -2612,6 +3577,16 @@ class StageModel(QtCore.QObject):
             points = self._unsaved_points[name].pop(None, None)
             if points:
                 prefs[layer_path] = points
+
+    @staticmethod
+    def breakpoints_ignored():
+        """Whether runs are going through every breakpoint, as the Ignore
+        Breakpoints toggle asks. The breakpoints themselves are kept.
+
+        :rtype: bool
+        """
+        pref_key = user_dir.USER_PREF.IGNORE_BREAKS
+        return bool(user_dir.user_prefs.get(pref_key, False))
 
     def get_breakpoints(self, layer=None):
         """The paths of the nodes with a breakpoint, on layer or the top
@@ -3373,10 +4348,55 @@ class StageModel(QtCore.QObject):
                                                 button_text=button_text,
                                                 icon=icon)
         if confirm:
-            temp_comp = self.stage.build_stage(self.comp_layer.layer_idx())
-            rt_layer = self.stage.setup_runtime_layer(temp_comp)
+            rt_layer = self.new_runtime_layer()
             self.current_rt_layer = rt_layer
         return rt_layer
+
+    def new_runtime_layer(self):
+        """A runtime layer to run in, made from a copy of the comp the
+        editor shows while that is exact, or else from a fresh comp.
+
+        Compositing the graph for each run cost as long as opening it,
+        before the first node started. A copy is much quicker, and is the
+        graph as it is now while the comp is exact, see comp_is_exact. A
+        run sets values on the nodes it runs in, so it has a copy of its
+        own. See RECOMP_ENV_VAR and CHECK_COMP_ENV_VAR.
+
+        :raises GraphError: when the world node fails
+        :rtype: CompLayer
+        """
+        comp = self.comp_layer
+        if (os.environ.get(RECOMP_ENV_VAR) == '1' or
+                not hasattr(comp, 'copy')):
+            build = self.stage.build_stage(comp.layer_idx())
+        elif not self.comp_is_exact:
+            # The comp shown changed in place. A fresh one is made, the
+            # run has a copy, and it is shown once the run is done.
+            self.stale_comp_timer.stop()
+            fresh = self.build_comp(comp.layer_idx())
+            self._fresh_comp = (fresh, self.comp_stamp())
+            build = fresh.copy()
+        else:
+            build = comp.copy()
+            if os.environ.get(CHECK_COMP_ENV_VAR) == '1':
+                build = self.checked_copy(build)
+        return self.stage.setup_runtime_layer(build)
+
+    def checked_copy(self, copied):
+        """The copy, or a fresh comp where it differs from one.
+
+        :param copied: a copy of the comp the editor shows
+        :rtype: CompLayer
+        """
+        fresh = self.stage.build_stage(copied.layer_idx())
+        found = nxt_layer.comp_differences(copied, fresh)
+        if not found:
+            logger.info('The graph shown is the same as a fresh comp of it.')
+            return copied
+        logger.warning('The graph shown differs from a fresh comp of it, '
+                       'so this run is in a fresh comp. Where they differ:\n'
+                       '{}'.format('\n'.join(found)))
+        return fresh
 
     def validate_socket_connection(self):
         """Attempts a round trip, if the client gets its message and returns
@@ -3547,6 +4567,9 @@ class StageModel(QtCore.QObject):
         if self._build_should_stop and not t.raised_exception:
             # Stop was pressed while the node ran, after it last looked.
             raise BuildStop
+        if t.failed:
+            # Told before the invalid node dialog below, which waits.
+            self.build_failed.emit(node_path)
         if t.raised_exception:
             if isinstance(t.raised_exception, InvalidNodeError):
                 details = ("A build runs against the graph as it was when "
@@ -3698,9 +4721,8 @@ class StageModel(QtCore.QObject):
         elif rt_layer:
             self.current_rt_layer = rt_layer
         else:
-            rt_build = self.stage.build_stage(self.comp_layer.layer_idx())
             try:
-                self.current_rt_layer = self.stage.setup_runtime_layer(rt_build)
+                self.current_rt_layer = self.new_runtime_layer()
             except GraphError as err:
                 logger.error("World node failed, cannot execute.\n" + str(err),
                              links=[nxt_path.WORLD])
@@ -3797,6 +4819,11 @@ class StageModel(QtCore.QObject):
         if self.last_hit_break is not None:
             if self.last_hit_break in breaks:
                 breaks.remove(self.last_hit_break)
+        # Ignored breakpoints stay where they are, a run just goes through.
+        if breaks and self.breakpoints_ignored():
+            logger.execinfo('Ignoring {} breakpoint(s), see Execute > Ignore '
+                            'Breakpoints.'.format(len(breaks)))
+            breaks = []
         self._set_build_paused(False)
         for i in range(start, stop):
             node_path = self.current_build_order[i]
@@ -3899,6 +4926,8 @@ class StageModel(QtCore.QObject):
         self._set_build_paused(False)
         self._set_executing(False)
         self.data_state_changed.emit(True)
+        if self._fresh_comp is not None:
+            QtCore.QTimer.singleShot(0, self.show_fresh_comp)
         if self._use_cmd_port:
             self.get_remote_cache()
             self.suspend_remote_visual_refreshes(False)
@@ -3969,6 +4998,15 @@ class StageModel(QtCore.QObject):
     @staticmethod
     def process_events():
         QtCore.QCoreApplication.processEvents()
+
+
+def _takes_comp(call):
+    """Whether a stage call takes a comp_layer, which an older nxt core
+    may not."""
+    try:
+        return 'comp_layer' in inspect.signature(call).parameters
+    except (TypeError, ValueError):
+        return False
 
 
 class NxtUndoStack(QtWidgets.QUndoStack):
@@ -4328,6 +5366,9 @@ class ExecuteNodeThread(QtCore.QThread):
         # Linux won't raise exceptions in threads so this is how we catch it
         # and let the model raise it in the main thread.
         self.raised_exception = None
+        # Whether the node raised an error, rather than the build being
+        # stopped or the graph exiting on purpose.
+        self.failed = False
 
     def run(self):
         self._run()
@@ -4347,6 +5388,7 @@ class ExecuteNodeThread(QtCore.QThread):
                                                           layer)
             except GraphError as err:
                 logger.grapherror(str(err), links=[self.node_path])
+                self.failed = True
                 if isinstance(err, InvalidNodeError):
                     self.raised_exception = err
                 else:

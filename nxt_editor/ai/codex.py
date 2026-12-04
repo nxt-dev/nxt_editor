@@ -24,6 +24,8 @@ import time
 import nxt_editor
 from nxt_editor import user_dir
 from nxt_editor.ai import mcp_server
+# codex exec takes one prompt, so earlier turns go in front of it.
+from nxt_editor.ai.images import as_prompt, in_chat
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
 
@@ -112,9 +114,23 @@ def _unwrap(found):
     return found
 
 
+_found = {'at': 0, 'chosen': None, 'value': None}
+
+
 def find_cli():
-    """The codex command, or None when Codex is not installed."""
+    """The codex command, or None when Codex is not installed. Looking
+    through a host's long PATH takes a while, so what was found is kept as
+    long as a status is."""
     chosen = user_dir.user_prefs.get(user_dir.USER_PREF.AI_CODEX_PATH)
+    if (_found['chosen'] == chosen and
+            time.time() - _found['at'] < STATUS_LIFE):
+        return _found['value']
+    value = _find_cli(chosen)
+    _found.update(at=time.time(), chosen=chosen, value=value)
+    return value
+
+
+def _find_cli(chosen):
     if chosen and os.path.isfile(chosen):
         return _unwrap(chosen)
     found = shutil.which('codex')
@@ -205,6 +221,16 @@ def forget_status(older_than=0):
     with _status_lock:
         if time.time() - _status['at'] >= older_than:
             _status['at'] = 0
+            _found['at'] = 0
+
+
+def answers_now():
+    """True when status() answers without running Codex: what it said is
+    still fresh, or it is not installed."""
+    with _status_lock:
+        if time.time() - _status['at'] < STATUS_LIFE:
+            return True
+    return find_cli() is None
 
 
 def signed_in(cli=None, cached=True):
@@ -307,7 +333,7 @@ def _explain(message):
     lower = message.lower()
     if '401' in lower or 'unauthorized' in lower or 'not logged in' in lower:
         return ('Codex is not signed in, or its sign in ran out. Sign in '
-                'with Codex in Options > AI Assistant. ({})'.format(message))
+                'with Codex in Edit > Preferences > AI Assistant. ({})'.format(message))
     if 'address already in use' in lower or 'port' in lower and \
             'in use' in lower:
         return ('Another Codex sign in is already waiting. Finish or close '
@@ -316,20 +342,6 @@ def _explain(message):
         return ('Your ChatGPT plan has hit its Codex limit for now. Try '
                 'again later. ({})'.format(message))
     return message
-
-
-def as_prompt(messages):
-    """codex exec takes one prompt, so earlier turns go in front of it."""
-    if len(messages) == 1:
-        return messages[0]['content']
-    lines = ['The chat so far:']
-    for message in messages[:-1]:
-        who = 'User' if message['role'] == 'user' else 'You'
-        lines.append('{}: {}'.format(who, message['content']))
-    lines.append('')
-    lines.append('Answer this next message from the user:')
-    lines.append(messages[-1]['content'])
-    return '\n\n'.join(lines)
 
 
 def _work_dir():
@@ -349,8 +361,12 @@ def _toml(value):
     return json.dumps(value, ensure_ascii=False)
 
 
-def exec_args(cli, system_file, model=None, mcp_url=None, extra=None):
-    """The codex exec command for one reply."""
+def exec_args(cli, system_file, model=None, mcp_url=None, extra=None,
+              pictures=()):
+    """The codex exec command for one reply.
+
+    :param pictures: paths of pictures to send with the prompt
+    """
     config = {'approval_policy': 'never', 'web_search': 'disabled',
               'model_instructions_file': system_file,
               'history.persistence': 'none'}
@@ -370,6 +386,8 @@ def exec_args(cli, system_file, model=None, mcp_url=None, extra=None):
         args += ['-c', '{}={}'.format(key, _toml(value))]
     if model:
         args += ['--model', model]
+    for path in pictures:
+        args += ['--image', path]
     # The prompt comes on stdin.
     args.append('-')
     return args
@@ -395,7 +413,7 @@ def stream_chat(messages, system, model=None, cli=None, tools=None,
         token = server.open(tools)
         mcp_url = server.url
     args = exec_args(cli, system_file, model=model, mcp_url=mcp_url,
-                     extra=extra)
+                     extra=extra, pictures=in_chat(messages))
     process = None
     errors = []
     try:

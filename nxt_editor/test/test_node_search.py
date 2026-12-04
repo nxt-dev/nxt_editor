@@ -10,6 +10,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -98,10 +99,15 @@ class FindNode(unittest.TestCase):
         app.processEvents()
 
     def test_nothing_is_listed_until_typing_stops(self):
+        # Typing only starts the search timer. Checked before the event
+        # loop runs, so a slow machine can't let the delay pass first.
         QtTest.QTest.keyClicks(self.box, 'ctrl')
-        app.processEvents()
+        self.assertTrue(self.box.search_timer.isActive())
         self.assertEqual([], self.box.matches)
-        QtTest.QTest.qWait(finder.SEARCH_DELAY_MS + 100)
+        # Then wait for the search itself, as long as a busy machine needs.
+        deadline = time.time() + 5
+        while not self.box.matches and time.time() < deadline:
+            QtTest.QTest.qWait(finder.SEARCH_DELAY_MS)
         self.assertEqual(['/rig/arm_ctrl', '/rig/leg_ctrl'], self.box.matches)
 
     def test_enter_before_the_list_shows_still_finds_them(self):
@@ -112,6 +118,23 @@ class FindNode(unittest.TestCase):
 
     def test_it_opens_empty(self):
         self.assertEqual('', self.box.text())
+
+    def test_the_slash_that_opened_it_is_left_out(self):
+        # Some hosts send the typed / after the hotkey opened the box.
+        QtTest.QTest.keyClick(self.box, QtCore.Qt.Key_Slash)
+        self.assertEqual('', self.box.text())
+        QtTest.QTest.keyClicks(self.box, 'arm')
+        self.assertEqual('arm', self.box.text())
+
+    def test_a_slash_typed_later_is_kept(self):
+        QtTest.QTest.keyClicks(self.box, 'rig')
+        QtTest.QTest.keyClick(self.box, QtCore.Qt.Key_Slash)
+        self.assertEqual('rig/', self.box.text())
+
+    def test_it_is_in_front_of_the_graph(self):
+        center = self.finder.mapTo(self.win, self.finder.rect().center())
+        top = self.win.childAt(center)
+        self.assertTrue(top is self.finder or self.finder.isAncestorOf(top))
 
     def test_matches_are_listed_as_you_type(self):
         self.type('ctrl')

@@ -311,5 +311,122 @@ class Syncing(InstanceViewCase):
             user_dir.USER_PREF.INSTANCE_VIEW_FOLLOW))
 
 
+class LineMenu(InstanceViewCase):
+    """A right click on a line here offers what it does in the graph."""
+
+    def setUp(self):
+        super(LineMenu, self).setUp()
+        self.open_view()
+        self.select(['/arm_L'])
+
+    def link(self, instance):
+        return [link for link in self.view.links
+                if link.instance_item.node_path == instance][0]
+
+    def menu_texts(self, link):
+        return [a.text() for a in self.view.line_menu(link).actions()
+                if not a.isSeparator()]
+
+    def trigger(self, link, text):
+        menu = self.view.line_menu(link)
+        [a for a in menu.actions() if a.text() == text][0].trigger()
+        app.processEvents()
+
+    def test_a_click_on_a_line_finds_it(self):
+        link = self.link('/arm_L')
+        middle = self.view.view.mapFromScene(link.path().pointAtPercent(0.5))
+        self.assertIs(link, self.view.view.link_at(middle))
+
+    def test_it_has_break_and_go_to(self):
+        self.assertEqual(['Break Connection', 'Go to Source: /arm',
+                          'Go to Target: /arm_L'],
+                         self.menu_texts(self.link('/arm_L')))
+
+    def test_breaking_removes_the_instance_and_the_view_keeps_up(self):
+        self.trigger(self.link('/arm_L_twist'), 'Break Connection')
+        self.assertFalse(self.model.get_node_instance_path(
+            '/arm_L_twist', self.model.comp_layer))
+        self.assertNotIn('/arm_L_twist', self.view.items)
+        self.model.undo_stack.undo()
+        app.processEvents()
+        self.assertIn('/arm_L_twist', self.view.items)
+
+    def test_go_to_selects_the_node(self):
+        self.view.follow_button.setChecked(False)
+        self.trigger(self.link('/arm_L'), 'Go to Source: /arm')
+        self.assertEqual(['/arm'], self.model.selection)
+
+
+class Framing(InstanceViewCase):
+    """Whatever is shown sits in the middle of the view."""
+
+    def assert_centered(self):
+        graph = self.view.view
+        rect = graph.scene().itemsBoundingRect()
+        middle = graph.mapFromScene(rect.center())
+        centre = graph.viewport().rect().center()
+        self.assertLessEqual(abs(middle.x() - centre.x()), 2)
+        self.assertLessEqual(abs(middle.y() - centre.y()), 2)
+
+    def assert_framed(self):
+        """As it would be framed now, at the view's size."""
+        graph = self.view.view
+        shown = graph.transform().m11()
+        self.assert_centered()
+        graph.frame_all()
+        self.assertAlmostEqual(graph.transform().m11(), shown, places=4)
+
+    def test_a_long_lineage_is_centered(self):
+        self.open_view()
+        self.select(['/arm_L'])
+        self.assert_centered()
+
+    def test_a_lone_node_is_centered(self):
+        self.open_view()
+        self.select(['/loose'])
+        self.assert_centered()
+        # And after showing a wider one first.
+        self.select(['/arm_L_twist'])
+        self.select(['/loose'])
+        self.assert_centered()
+
+    def test_selected_while_hidden_is_centered_when_shown(self):
+        self.view.hide()
+        app.processEvents()
+        self.select(['/arm_L'])
+        # Shown, the dock settles to its size after the view is drawn.
+        self.view.show()
+        self.win.resize(self.win.width() + 300, self.win.height() + 200)
+        app.processEvents()
+        self.assertIn('/arm_L_twist', self.view.items)
+        self.assert_framed()
+
+    def test_selected_behind_a_tab_is_centered_when_raised(self):
+        self.open_view()
+        self.select(['/loose'])
+        self.win.tabifyDockWidget(self.win.outliner, self.view)
+        self.win.outliner.raise_()
+        app.processEvents()
+        self.select(['/arm_L'])
+        self.view.raise_()
+        app.processEvents()
+        self.assertIn('/arm_L_twist', self.view.items)
+        self.assert_framed()
+
+    def test_it_stays_put_once_moved(self):
+        # Zoomed by hand, a new size does not frame it again.
+        self.open_view()
+        self.select(['/arm_L'])
+        graph = self.view.view
+        graph.wheelEvent(QtGui.QWheelEvent(
+            QtCore.QPointF(5, 5), QtCore.QPointF(5, 5), QtCore.QPoint(),
+            QtCore.QPoint(0, 120), QtCore.Qt.NoButton,
+            QtCore.Qt.NoModifier, QtCore.Qt.NoScrollPhase, False))
+        zoom = graph.transform().m11()
+        self.win.resize(self.win.width() + 300, self.win.height() + 200)
+        app.processEvents()
+        self.assertEqual(zoom, graph.transform().m11())
+
+
 if __name__ == '__main__':
     unittest.main()

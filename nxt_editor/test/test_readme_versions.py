@@ -7,8 +7,9 @@ the next bump quietly do it again.
 
 The badges at the top of the README are checked the same way: the
 version badge against version.json, the python badges against the same
-range, and every workflow badge against a workflow that exists. Static
-badges go stale without anyone noticing otherwise.
+range, and every workflow badge against a workflow that exists. They are
+static or point at private workflows, so nothing else would notice them
+going stale; the unittests badge pointed at a branch that never existed.
 
 Skipped when run against an installed copy, where neither file ships.
 """
@@ -80,6 +81,7 @@ class ReadmeMatchesSetup(unittest.TestCase):
         self.assertEqual(
             fmt % declared_high, fmt % documented_high,
             'README ceiling disagrees with setup.py python_requires')
+
 
     def test_python_badges_cover_the_range(self):
         low, high = self.declared_range()

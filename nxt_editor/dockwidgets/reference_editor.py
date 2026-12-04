@@ -31,7 +31,7 @@ from Qt import QtCore, QtWidgets, QtGui
 
 # Internal
 import nxt_editor
-from nxt_editor import theme
+from nxt_editor import theme, vector_icons
 from nxt import nxt_io
 from nxt_editor.reference_paths import stored_reference_path
 
@@ -41,7 +41,13 @@ logger = logging.getLogger(nxt_editor.LOGGER_NAME)
 # resembling it: faint text for what a path resolved to, and the warning
 # red.
 MISSING_COLOR = QtGui.QColor('#B14A4A')
-RESOLVED_COLOR = QtGui.QColor(theme.TEXT_FAINT)
+RESOLVED_COLOR = None
+
+
+@theme.follow_look
+def _take_look():
+    global RESOLVED_COLOR
+    RESOLVED_COLOR = QtGui.QColor(theme.TEXT_FAINT)
 
 # The stored path lives on the item, because what the item says is the
 # resolved path half the time and the two must not be confused.
@@ -91,7 +97,7 @@ class ReferenceEditor(QtWidgets.QDialog):
 
         self.resolved_button = self._tool_button(
             'Show where each reference resolves to on this machine',
-            icon=':icons/icons/resolved_12.png', text=u'∷')
+            icon=vector_icons.svg('resolved', hover=vector_icons.LIGHT))
         self.resolved_button.setCheckable(True)
         self.resolved_button.toggled.connect(self.set_showing_resolved)
         layer_row.addWidget(self.resolved_button)
@@ -125,9 +131,9 @@ class ReferenceEditor(QtWidgets.QDialog):
                                   'machines')
         self.path_edit.textEdited.connect(self.on_path_typed)
         path_row.addWidget(self.path_edit, 1)
-        self.browse_button = self._tool_button('Find the layer file',
-                                               icon=':icons/icons/browse.svg',
-                                               text=u'…')
+        self.browse_button = self._tool_button(
+            'Find the layer file',
+            icon=QtGui.QIcon(':icons/icons/browse.svg'))
         self.browse_button.clicked.connect(self.browse_for_reference)
         path_row.addWidget(self.browse_button)
 
@@ -135,14 +141,14 @@ class ReferenceEditor(QtWidgets.QDialog):
         controls = QtWidgets.QHBoxLayout()
         controls.setSpacing(2)
         layout.addLayout(controls)
-        self.add_button = self._tool_button('Add a reference',
-                                            icon=':icons/icons/plus.png',
-                                            text='+')
+        self.add_button = self._tool_button(
+            'Add a reference',
+            icon=vector_icons.svg('plus', hover=vector_icons.LIGHT))
         self.add_button.clicked.connect(self.add_reference)
         controls.addWidget(self.add_button)
-        self.remove_button = self._tool_button('Remove the selected reference',
-                                               icon=':icons/icons/minus.png',
-                                               text=u'−')
+        self.remove_button = self._tool_button(
+            'Remove the selected reference',
+            icon=vector_icons.svg('minus', hover=vector_icons.LIGHT))
         self.remove_button.clicked.connect(self.remove_reference)
         controls.addWidget(self.remove_button)
         controls.addSpacing(8)
@@ -189,13 +195,10 @@ class ReferenceEditor(QtWidgets.QDialog):
         button = QtWidgets.QToolButton()
         button.setToolTip(tip)
         button.setAutoRaise(True)
-        if icon:
-            pixmap = QtGui.QPixmap(icon)
-            if not pixmap.isNull():
-                button.setIcon(QtGui.QIcon(pixmap))
-                return button
-        # No such resource, so say it in text rather than show a blank.
-        button.setText(text)
+        if icon is not None:
+            button.setIcon(icon)
+        else:
+            button.setText(text)
         return button
 
     # -- layers ---------------------------------------------------------
@@ -312,13 +315,13 @@ class ReferenceEditor(QtWidgets.QDialog):
                                 if missing > 1 else '1 could not be found')
             self.status.setToolTip(
                 'Kept as written, in case they resolve on another machine.')
-            self.status.setStyleSheet('color: %s;' % MISSING_COLOR.name())
+            theme.style(self.status, 'color: %s;' % MISSING_COLOR.name())
             self.status.setVisible(True)
         elif self.changed():
             self.status.setText('Will reload and recomposite')
             self.status.setToolTip('Applying reloads the referenced layers '
                                    'and recomposites the graph.')
-            self.status.setStyleSheet('color: %s;' % RESOLVED_COLOR.name())
+            theme.style(self.status, 'color: {TEXT_FAINT};')
             self.status.setVisible(True)
         else:
             self.status.setText('')

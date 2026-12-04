@@ -43,15 +43,49 @@ QWidget:item:selected {
 
 /* -- window frame ---------------------------------------------------------- */
 
-QMainWindow::separator {
-    background-color: {BASE};
-    width: 4px;
-    height: 4px;
-    image: none;
+/* Splitters, between docked panels and inside one: no line, a grip.
+   Panels have their own edges, so a handle draws only three faint dots
+   in its middle. Under the mouse it fills softly, so its reach shows;
+   dragged, it takes the accent. 8px to grab. A dock separator's
+   orientation is the way it is dragged, the other way from a splitter's,
+   so its grips are the other way round. */
+QMainWindow::separator,
+QSplitter::handle {
+    background-color: transparent;
+    border-radius: 4px;
 }
 
-QMainWindow::separator:hover {
-    background-color: {ACCENT};
+QMainWindow::separator {
+    width: 8px;
+    height: 8px;
+}
+
+QSplitter::handle:horizontal {
+    width: 8px;
+}
+
+QSplitter::handle:vertical {
+    height: 8px;
+}
+
+QMainWindow::separator:vertical,
+QSplitter::handle:horizontal {
+    image: url({GRIP_V_IMAGE});
+}
+
+QMainWindow::separator:horizontal,
+QSplitter::handle:vertical {
+    image: url({GRIP_H_IMAGE});
+}
+
+QMainWindow::separator:hover,
+QSplitter::handle:hover {
+    background-color: {HOVER};
+}
+
+QMainWindow::separator:pressed,
+QSplitter::handle:pressed {
+    background-color: {ACCENT_DIM};
 }
 
 QStatusBar {
@@ -62,7 +96,7 @@ QStatusBar {
 }
 
 QToolTip {
-    background-color: {RAISED};
+    background-color: {MENU};
     color: {TEXT};
     border: 1px solid {BORDER_STRONG};
     padding: 4px 6px;
@@ -92,7 +126,7 @@ QMenuBar::item:pressed {
 /* Square: a menu is a window, and round corners on an opaque window leave
    black corners behind them on some platforms. */
 QMenu {
-    background-color: {RAISED};
+    background-color: {MENU};
     border: 1px solid {BORDER_STRONG};
     padding: 4px;
 }
@@ -177,7 +211,7 @@ QToolButton:checked:hover {
 /* -- buttons and inputs ---------------------------------------------------- */
 
 QPushButton {
-    background-color: {RAISED};
+    background-color: {BUTTON};
     border: 1px solid {BORDER_STRONG};
     border-radius: {RADIUS}px;
     padding: 5px 12px;
@@ -210,7 +244,7 @@ QPushButton:disabled {
 QLineEdit,
 QAbstractSpinBox,
 QComboBox {
-    background-color: {GRAPH};
+    background-color: {INPUT};
     border: 1px solid {BORDER_STRONG};
     border-radius: {RADIUS}px;
     padding: 4px 6px;
@@ -236,7 +270,7 @@ QComboBox::drop-down {
 }
 
 QComboBox QAbstractItemView {
-    background-color: {RAISED};
+    background-color: {MENU};
     border: 1px solid {BORDER_STRONG};
     padding: 2px;
     outline: none;
@@ -244,7 +278,7 @@ QComboBox QAbstractItemView {
 
 QTextEdit,
 QPlainTextEdit {
-    background-color: {GRAPH};
+    background-color: {INPUT};
     border: 1px solid {BORDER};
     border-radius: {RADIUS}px;
 }

@@ -5,11 +5,19 @@ from Qt import QtCore
 
 
 class PixmapButton(QtWidgets.QAbstractButton):
-    """https://stackoverflow.com/questions/2711033/how-code-a-image-button-in-pyqt"""
-    def __init__(self, pixmap, pixmap_hover, pixmap_pressed, pixmap_checked=None,
-                 pixmap_checked_hover=None, pixmap_checked_pressed=None, size=32, checkable=False,
-                 parent=None, resize_signal=None):
+    """A button that is only a picture: an icon, drawn for the size the
+    button is (see vector_icons), or a picture for each way it can be.
+
+    :param icon: QtGui.QIcon, in place of the pictures. Under the mouse or
+        pressed it is drawn Active, and checked in its On state.
+    """
+    def __init__(self, pixmap=None, pixmap_hover=None, pixmap_pressed=None,
+                 pixmap_checked=None, pixmap_checked_hover=None,
+                 pixmap_checked_pressed=None, size=32, checkable=False,
+                 parent=None, resize_signal=None, icon=None):
         super(PixmapButton, self).__init__(parent=parent)
+        if icon is not None:
+            self.setIcon(icon)
         self.pixmap = pixmap
         self.pixmap_hover = pixmap_hover
         self.pixmap_pressed = pixmap_pressed
@@ -60,6 +68,15 @@ class PixmapButton(QtWidgets.QAbstractButton):
 
     def paintEvent(self, event):
         if not isinstance(event, QtGui.QPaintEvent):
+            return
+        if self.pixmap is None:
+            hover = self.underMouse() or self.isDown()
+            painter = QtGui.QPainter(self)
+            self.icon().paint(
+                painter, self.rect(), QtCore.Qt.AlignCenter,
+                QtGui.QIcon.Active if hover else QtGui.QIcon.Normal,
+                QtGui.QIcon.On if self.isChecked() else QtGui.QIcon.Off)
+            painter.end()
             return
         if self.isChecked():
             pix = self.pixmap_checked_hover if self.underMouse() else self.pixmap_checked

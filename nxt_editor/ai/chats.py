@@ -21,7 +21,7 @@ CHATS_DIR = os.path.join(PREF_DIR, 'ai_chats')
 TITLE_LENGTH = 60
 # What a message keeps, the rest is only for this session.
 KEPT = ('role', 'content', 'shown', 'who', 'time', 'note', 'done',
-        'failed', 'tools')
+        'failed', 'tools', 'images')
 
 
 def title_for(messages):
@@ -91,7 +91,7 @@ class ChatStore(object):
             record = self.memory.get(chat_id)
             return json.loads(json.dumps(record)) if record else None
         try:
-            with open(self._path(chat_id), 'r') as fp:
+            with open(self._path(chat_id), 'r', encoding='utf-8') as fp:
                 record = json.load(fp)
         except (OSError, ValueError):
             return None
@@ -137,6 +137,14 @@ class ChatStore(object):
         if self.folder is None:
             self.memory.pop(chat_id, None)
             return
+        # The pictures sent in it go with it.
+        record = self.load(chat_id) or {}
+        for message in record.get('messages') or []:
+            for path in message.get('images') or []:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
         try:
             os.remove(self._path(chat_id))
         except OSError:

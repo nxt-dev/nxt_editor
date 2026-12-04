@@ -2,6 +2,8 @@ import os
 
 from Qt import QtCore, QtWidgets, QtGui
 
+from nxt_editor import theme
+
 
 class SearchLineEdit(QtWidgets.QLineEdit):
 
@@ -17,7 +19,7 @@ class SearchLineEdit(QtWidgets.QLineEdit):
         completer.setCaseSensitivity(QtCore.Qt.CaseInsensitive)
         mode = completer.CompletionMode.UnfilteredPopupCompletion
         completer.setCompletionMode(mode)
-        completer.popup().setStyleSheet(parent.parent().stylesheet)
+        theme.style(completer.popup(), '{EDITOR_SHEET}')
         self.returnPressed.connect(self.file_chosen.emit)
         self.setCompleter(completer)
         self.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)
@@ -52,7 +54,7 @@ class Searcher(QtWidgets.QDialog):
         self.line_edit = SearchLineEdit(self)
         default = os.path.normcase(default)
         self.line_edit.setText(default)
-        self.line_edit.setStyleSheet(self.parent().stylesheet)
+        theme.style(self.line_edit, '{EDITOR_SHEET}')
         self.line_edit.file_chosen.connect(self.close)
         self.layout.addWidget(self.line_edit)
 

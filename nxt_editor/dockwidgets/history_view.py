@@ -16,7 +16,11 @@ class HistoryView(DockWidgetBase):
     def __init__(self, parent=None):
         super(HistoryView, self).__init__(title='History View', parent=parent)
         self.undo_view = QtWidgets.QUndoView()
-        self.setWidget(self.undo_view)
+        main = QtWidgets.QWidget(self)
+        layout = QtWidgets.QVBoxLayout(main)
+        layout.setContentsMargins(*[self.MARGIN] * 4)
+        layout.addWidget(self.undo_view)
+        self.setWidget(main)
 
     def set_stage_model(self, model):
         super(HistoryView, self).set_stage_model(model)

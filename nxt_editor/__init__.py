@@ -1,10 +1,25 @@
 # Builtin
 import os
 import logging
+import signal
 import sys
 
+# Optional components installed in nxt's own folder, jedi say, made
+# importable before anything asks for them. See optional_deps.
+from nxt_editor.integration import optional_deps as _optional_deps
+try:
+    _optional_deps.add_to_path()
+except Exception as _error:
+    logging.getLogger('nxt.nxt_editor').warning(
+        'Could not add the optional components to the path: %s', _error)
+
 # External
+import Qt as _Qt
 from Qt import QtCompat, QtCore, QtWidgets, QtGui
+
+# Before anything Qt calls back into Python, see pyside_refcount.
+from nxt_editor import pyside_refcount as _pyside_refcount
+_pyside_refcount.protect_if_needed(_Qt.__binding__)
 
 # Internal
 import nxt
@@ -64,8 +79,34 @@ def stylesheet():
     after it so the modern one wins where both style something.
     """
     from nxt_editor import theme
-    return (theme.restyle(_read_resource(STYLESHEET)) + '\n' +
-            theme.fill(_read_resource(MODERN_STYLESHEET)))
+    if theme.LOOK == theme.LOOK_HOST and theme.HOST_DRAWS:
+        # The host's own widgets, as the host draws them, but for the
+        # few places that do not read.
+        sheet = theme.fill(theme.HOST_SHEET)
+    elif theme.LOOK == theme.LOOK_CLASSIC:
+        sheet = _read_resource(STYLESHEET)
+    else:
+        sheet = (theme.restyle(_read_resource(STYLESHEET)) + '\n' +
+                 theme.fill(_read_resource(MODERN_STYLESHEET)))
+    extra = theme.extra_stylesheet()
+    return sheet + '\n' + extra if extra else sheet
+
+
+def dress_app():
+    """Put the editor's stylesheet on the application, when it is nxt's
+    own, and never on a host's."""
+    if owns_qapp():
+        app = QtWidgets.QApplication.instance()
+        sheet = stylesheet()
+        if app.styleSheet() != sheet:
+            app.setStyleSheet(sheet)
+
+
+def modern_shapes():
+    """The modern stylesheet in the look's colors, for widgets that keep
+    their modern shapes in a host that draws the rest of the editor."""
+    from nxt_editor import theme
+    return theme.fill(_read_resource(MODERN_STYLESHEET))
 
 
 def _read_resource(path):
@@ -121,11 +162,43 @@ def launch_editor(paths=None, start_rpc=False):
     instance = show_new_editor(paths, start_rpc)
     app.setActiveWindow(instance)
     if not existing:
-        app.exec_()
-        # Delete the window while Qt is still running. Left to Python's
+        before = close_on_interrupt(app)
+        try:
+            app.exec_()
+        finally:
+            if before is not None:
+                signal.signal(signal.SIGINT, before)
+        # Delete the windows while Qt is still running. Left to Python's
         # exit, Qt's objects can go in the wrong order and crash.
-        QtCompat.delete(instance)
+        from nxt_editor.main_window import MainWindow
+        for window in app.topLevelWidgets():
+            if isinstance(window, MainWindow):
+                QtCompat.delete(window)
     return instance
+
+
+def close_on_interrupt(app):
+    """Ctrl+C in the terminal closes nxt's own application as its close
+    button does, asking about unsaved work first. It raised
+    KeyboardInterrupt in whatever ran next, which showed as an error and
+    left the editor open. Never for a host's application.
+
+    Python runs a signal handler only between Python calls, and Qt can
+    wait for events a long time with none, so a timer wakes it.
+
+    :return: the handler there was before, to put back, or None when
+        there is no handling signals here
+    """
+    def interrupted(signum, frame):
+        QtCore.QTimer.singleShot(0, app.closeAllWindows)
+    try:
+        before = signal.signal(signal.SIGINT, interrupted)
+    except ValueError:
+        return None  # Not the main thread.
+    waker = QtCore.QTimer(app)
+    waker.timeout.connect(lambda: None)
+    waker.start(250)
+    return before
 
 
 def show_new_editor(paths=None, start_rpc=False):
