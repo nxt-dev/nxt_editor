@@ -167,6 +167,16 @@ Each item links to the part of the docs that explains it in full.
 - **Edit > Preferences opens while you type in the Code Editor.** Typing
   there still never sets off the graph's hotkeys, such as `Q`, `W` and
   `E` or `Ctrl+S`, but their menu entries are no longer greyed out.
+- **Meta Data mode** edits node positions, collapse states and backdrops
+  on the target layer instead of the top layer. Turn it on with the tag
+  button after Raw, Resolved and Cached, the View menu or a layer's menu.
+  The graph, Layer Manager and Outliner are outlined and a pill names the
+  mode. `Del` then takes the selected nodes' meta data off the target
+  layer and leaves the nodes, and a layer's **Meta Data** menu removes the
+  selection's or all of its meta data. See
+  [Meta Data mode](reference.md#meta-data-mode).
+- The Property Editor's text no longer moves under the mouse, and a type's
+  dot is never under its name.
 
 ## nxt_editor 4.13.0
 

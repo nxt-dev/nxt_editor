@@ -211,7 +211,8 @@ start a rubber band selection inside a backdrop.
 Backdrops are saved in the top layer's meta data, next to the node
 positions. Backdrops from referenced layers are shown too. Changing one
 saves the change on the top layer and leaves the referenced layer as it
-was.
+was. To edit a referenced layer's backdrops on that layer, use
+[Meta Data mode](#meta-data-mode).
 
 ### Lines between nodes
 
@@ -361,6 +362,43 @@ pick **Push Positions to Target Layer** from the right click menu. It
 writes where the selected top level nodes are now onto the target layer,
 as one undo, and nothing moves. It is greyed out while the top layer is
 the target, as that is where positions go already.
+
+### Meta Data mode
+
+A node's position, whether it is collapsed, and [backdrops](#backdrops)
+are meta data, kept by each layer for itself; the graph shows the
+strongest layer's. Normally they are all edited on the top layer. **Meta
+Data Mode** edits them on the target layer instead, to lay out or tidy a
+lower layer without touching the layers above it.
+
+- Turn it on with the tag button after **Raw**, **Resolved** and
+  **Cached** on the toolbar, which turns violet while it is on, in the
+  **View** menu, or from a layer's right click menu in the Layer Manager,
+  which also makes that layer the target. Each tab has its own, and it is
+  off when a graph opens.
+- While it is on, the graph, the Layer Manager and the Outliner are
+  outlined in violet, and a pill at the bottom left of the graph names the
+  mode and the layer being written to.
+- Moving, collapsing and expanding nodes writes to the target layer's own
+  meta data. A stronger layer's position for a node still wins, as it does
+  when the graph is built, so the node stays where that layer has it.
+- Adding, moving, resizing, renaming, recoloring and deleting backdrops
+  edits the target layer's. Deleting one a lower layer made hides it from
+  the target layer up.
+- The Layer Manager underlines the layers with meta data of their own for
+  the selected nodes, rather than the layers with the nodes.
+- `Del`, or **Remove Meta Data from Target Layer** on the node menu, takes
+  the selected nodes' positions and collapse states off the target layer.
+  The nodes are not deleted, and the graph shows the next strongest
+  layer's. The recursive delete takes off the meta data of the nodes under
+  them too.
+- A layer's right click menu has **Meta Data > Remove Selected**, which
+  takes the selected nodes' positions and collapse states and the selected
+  backdrops off that layer, and **Remove All**, which takes all of its
+  meta data off, as one undo. They work only in Meta Data mode, and are
+  greyed out otherwise.
+- A layer with a meta data edit is marked unsaved like any other edit,
+  with its `*` and stripes, in either mode. Everything can be undone.
 
 ## Code Editor
 
