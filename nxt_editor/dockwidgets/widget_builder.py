@@ -695,32 +695,7 @@ class Tab(QtWidgets.QWidget):
         # scroll area
         self.scroll_area = QtWidgets.QScrollArea(self)
         self.scroll_area.setWidgetResizable(True)
-        style = '''
-                QScrollBar:vertical {
-                    background-color: {RAISED};
-                    width: 16px;
-                    margin: 16px 2px 16px 2px;
-                    border: none;
-                    border-radius: 4px;
-                }
-
-                QScrollBar::handle:vertical {
-                    background-color: {PRESSED};
-                    border: none;
-                    min-height: 8px;
-                    border-radius: 4px;
-                }
-
-                QScrollBar::handle:vertical:hover {
-                    background-color: {ACCENT};
-                    border: none;
-                    border-radius: 4px;
-                    min-height: 8px;
-
-                }
-                '''
-        theme.style(self.scroll_area.verticalScrollBar(), style)
-        theme.style(self.scroll_area, style)
+        # Its scroll bar is the editor's, see theme.SCROLLBAR_SHEET.
         self.main_layout.addWidget(self.scroll_area)
 
         self.scroll_widget = QtWidgets.QWidget(self.scroll_area)

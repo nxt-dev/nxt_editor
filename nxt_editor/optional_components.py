@@ -78,30 +78,6 @@ QPlainTextEdit#log {
     color: {TEXT_DIM};
     padding: 2px;
 }
-QPlainTextEdit#log QScrollBar:vertical {
-    background: transparent;
-    width: 10px;
-    margin: 2px;
-    border: none;
-}
-QPlainTextEdit#log QScrollBar::handle:vertical {
-    background-color: {BORDER_STRONG};
-    border-radius: 3px;
-    min-height: 24px;
-}
-QPlainTextEdit#log QScrollBar::handle:vertical:hover {
-    background-color: {TEXT_FAINT};
-}
-QPlainTextEdit#log QScrollBar::add-line:vertical,
-QPlainTextEdit#log QScrollBar::sub-line:vertical {
-    height: 0;
-    border: none;
-    background: none;
-}
-QPlainTextEdit#log QScrollBar::add-page:vertical,
-QPlainTextEdit#log QScrollBar::sub-page:vertical {
-    background: none;
-}
 """
 
 

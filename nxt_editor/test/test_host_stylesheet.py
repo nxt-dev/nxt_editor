@@ -36,7 +36,8 @@ class HostStylesheet(unittest.TestCase):
             dark = fp.read().decode('utf-8')
         with open(MODERN_QSS, 'rb') as fp:
             modern = fp.read().decode('utf-8')
-        self.assertEqual(theme.restyle(dark) + '\n' + theme.fill(modern),
+        self.assertEqual(theme.restyle(dark) + '\n' + theme.fill(modern) +
+                         '\n' + theme.fill(theme.SCROLLBAR_SHEET),
                          nxt_editor.stylesheet())
 
     def test_every_theme_name_is_filled_in(self):

@@ -383,53 +383,6 @@ QTableView {
 
 /* -- scroll bars, thin and without arrows ------------------------------------ */
 
-QScrollBar:vertical {
-    background: transparent;
-    width: 10px;
-    margin: 0px;
-    border: none;
-}
-
-QScrollBar:horizontal {
-    background: transparent;
-    height: 10px;
-    margin: 0px;
-    border: none;
-}
-
-QScrollBar::handle:vertical {
-    background-color: {BORDER_STRONG};
-    min-height: 24px;
-    border-radius: 3px;
-    margin: 2px;
-    border: none;
-}
-
-QScrollBar::handle:horizontal {
-    background-color: {BORDER_STRONG};
-    min-width: 24px;
-    border-radius: 3px;
-    margin: 2px;
-    border: none;
-}
-
-QScrollBar::handle:hover {
-    background-color: {TEXT_FAINT};
-}
-
-QScrollBar::add-line,
-QScrollBar::sub-line {
-    width: 0px;
-    height: 0px;
-    border: none;
-    background: none;
-}
-
-QScrollBar::add-page,
-QScrollBar::sub-page {
-    background: none;
-}
-
 /* -- tabs ------------------------------------------------------------------ */
 
 QTabWidget::pane {

@@ -88,6 +88,8 @@ def stylesheet():
     else:
         sheet = (theme.restyle(_read_resource(STYLESHEET)) + '\n' +
                  theme.fill(_read_resource(MODERN_STYLESHEET)))
+    # The same scroll bars in every look, see theme.SCROLLBAR_SHEET.
+    sheet += '\n' + theme.fill(theme.SCROLLBAR_SHEET)
     extra = theme.extra_stylesheet()
     return sheet + '\n' + extra if extra else sheet
 
