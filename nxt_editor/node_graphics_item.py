@@ -12,7 +12,6 @@ from Qt import QtCore
 # Internal
 import nxt_editor
 from nxt import nxt_path, nxt_node
-from nxt.nxt_layer import LAYERS
 from nxt_editor.constants import FONTS
 from . import colors, theme
 from nxt.stage import INTERNAL_ATTRS
@@ -976,11 +975,13 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
             self.model.set_node_name(self.node_path, new_name, self.model.target_layer)
 
     def collapse_node(self, recursive=False):
-        """Collapse the node hierarchy below this node"""
-        is_collapsed = self.model.get_node_collapse(self.node_path)
+        """Collapse or expand the node hierarchy below this node, the
+        opposite of how it is shown. That is the state of whichever layer
+        has one, not only the top layer's: with it collapsed on a lower
+        layer, as Meta Data mode does, the top layer said nothing, so a
+        double click collapsed it again and only the next one opened it."""
         self.model.toggle_node_collapse(node_paths=[self.node_path],
-                                        recursive_down=recursive,
-                                        layer_path=LAYERS.TOP)
+                                        recursive_down=recursive)
 
     def arrange_descendants(self):
         """Recursively arrange this node's descendants. A child hidden with

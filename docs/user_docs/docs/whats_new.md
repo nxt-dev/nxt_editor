@@ -4,6 +4,16 @@ This page summarises what is new in recent releases of **nxt_editor**, and
 in **nxt_core 0.23**.
 Each item links to the part of the docs that explains it in full.
 
+## Unreleased
+
+- Double clicking a node opens or closes it the first time, also when a
+  lower layer has it collapsed, as Meta Data mode leaves it. It took two
+  double clicks.
+- **One scroll bar everywhere**, in every look and in Maya: a rounded track
+  and handle like the Workflow Tools', with an arrow at each end in a space
+  of its own. Under the mouse only its color changes, so the handle no
+  longer shrinks and the arrows no longer cover it.
+
 ## nxt_editor 4.14.0
 
 **New**

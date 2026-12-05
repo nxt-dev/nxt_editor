@@ -106,6 +106,20 @@ class MetaDataMode(unittest.TestCase):
         self.assertNotIn('/a', self.top.collapse)
         self.assertTrue(self.model.get_node_collapse('/a'))
 
+    def test_a_double_click_opens_a_node_collapsed_on_a_lower_layer(self):
+        # Collapsed on the base layer, the top layer saying nothing: the
+        # graph's double click read the top layer, collapsed it again and
+        # only opened it on the second double click.
+        self.on_base()
+        self.model.set_node_collapse(['/a'], True)
+        self.action.trigger()
+        app.processEvents()
+        self.assertFalse(self.model.meta_data_mode)
+        self.assertTrue(self.model.get_node_collapse('/a'))
+        self.assertNotIn('/a', self.top.collapse)
+        self.view.get_node_graphic('/a').collapse_node()
+        self.assertFalse(self.model.get_node_collapse('/a'))
+
     def test_delete_takes_off_meta_data_and_leaves_the_node(self):
         self.on_base()
         self.model.set_node_collapse(['/a'], True)
