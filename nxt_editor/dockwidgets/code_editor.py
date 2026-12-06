@@ -2225,7 +2225,8 @@ class NxtCodeEditor(ZoomedFont, QtWidgets.QPlainTextEdit):
             self.setTextCursor(self.cursorForPosition(event.pos()))
         block_localize = (self.ce_widget.editing_active or
                           self.ce_widget.code_is_local)
-        self.standard_menu = self.createStandardContextMenu()
+        self.standard_menu = vector_icons.dress_standard_menu(
+            self.createStandardContextMenu())
         self.standard_menu.addAction(self.ce_actions.run_line_global_action)
         self.standard_menu.addAction(self.ce_actions.run_line_local_action)
         index = 1 if self.isReadOnly() else 5

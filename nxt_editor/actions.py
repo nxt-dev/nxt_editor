@@ -20,6 +20,60 @@ from nxt_editor.layer_color_dialog import LayerColorDialog
 
 logger = logging.getLogger('nxt')
 
+# The icon an action has in menus, by its text, for the actions not given
+# one of their own below: the drawing of whatever does the same to a node,
+# or of what the action makes or changes.
+MENU_ICONS = {
+    'Open Graph': 'folder',
+    'Find and Open Graph': 'folder',
+    'Open Source': 'folder',
+    file_browser.ACTION_TEXT: 'folder',
+    'Reload Source...': 'reset',
+    'Reset Font Size': 'reset',
+    'Revert Font Size': 'reset',
+    'Create Layer Above': 'plus',
+    'Create Layer Below': 'plus',
+    'Reference Layer Above': 'link',
+    'Reference Layer Below': 'link',
+    'Edit References...': 'link',
+    'Remove Layer': 'delete',
+    'Change Alias': 'pencil',
+    'Rename Node': 'pencil',
+    'Add Backdrop': 'plus',
+    'Add Bookmark...': 'plus',
+    'Recursive Delete Node': 'delete_node',
+    'Find Node': 'locate',
+    'Push Positions to Target Layer': 'meta_data',
+    'Remove Meta Data from Target Layer': 'meta_data',
+    'Revert child order': 'revert_node',
+    'Toggle Start Point': 'add_startpoint',
+    'Revert Start Point': 'remove_startpoint',
+    'Toggle Breakpoint': 'add_breakpoint',
+    'Pause Execution': 'pause',
+    'Run Build': 'play',
+    'Localize Instance Path': 'localize_node',
+    'Revert Instance Path': 'revert_node',
+    'Localize Exec Path': 'localize_node',
+    'Revert Exec Path': 'revert_node',
+    'Add Attribute': 'plus',
+    'Remove Attribute': 'minus',
+    'Localize Attribute': 'localize_node',
+    'Revert Attribute': 'revert_node',
+    'Copy Attributes': 'copy_node',
+    'Paste Attributes': 'paste_node',
+    'Copy Raw': 'raw_view',
+    'Copy Resolved': 'copy_resolved',
+    'Copy Cached': 'cached_view',
+    'Copy Resolved Code': 'copy_resolved',
+    'Localize Code': 'localize_node',
+    'Revert Code': 'revert_node',
+    'Execute Selection Locally': 'play',
+    'Execute Selection Globally': 'play',
+    'Delete Line': 'delete',
+    'Clear All Logs': 'delete',
+}
+
+
 class NxtAction(QtWidgets.QAction):
     def __init__(self, text, parent=None):
         """Creates action that can have user defined shortcuts
@@ -31,6 +85,8 @@ class NxtAction(QtWidgets.QAction):
         self.cached_user_shortcuts = self.cache_shortcuts()
         self.setShortcutContext(QtCore.Qt.WidgetShortcut)
         self.default_shortcut = None
+        if text in MENU_ICONS:
+            self.setIcon(vector_icons.svg(MENU_ICONS[text]))
         if parent:
             parent.addAction(self)
         if text in self.cached_user_shortcuts.keys():

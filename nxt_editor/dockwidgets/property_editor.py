@@ -1215,7 +1215,8 @@ class PropertyEditor(DockWidgetBase):
     def instance_context_menu(self):
         self.instance_field.clearFocus()
         l_inst = self.instance_field
-        menu = QtWidgets.QLineEdit.createStandardContextMenu(l_inst)
+        menu = vector_icons.dress_standard_menu(
+            QtWidgets.QLineEdit.createStandardContextMenu(l_inst))
         menu.addAction(self.localize_inst_path_action)
         menu.addAction(self._actions.revert_inst_path_action)
         if not l_inst.text():
@@ -1235,7 +1236,8 @@ class PropertyEditor(DockWidgetBase):
     def exec_context_menu(self):
         self.execute_field.clearFocus()
         l_exec = self.execute_field
-        menu = QtWidgets.QLineEdit.createStandardContextMenu(l_exec)
+        menu = vector_icons.dress_standard_menu(
+            QtWidgets.QLineEdit.createStandardContextMenu(l_exec))
         menu.addAction(self.localize_exec_path_action)
         menu.addAction(self.revert_exec_path_action)
         layer, src_path = self.stage_model.get_node_attr_source(self.node_path,

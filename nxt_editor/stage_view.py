@@ -29,7 +29,7 @@ from nxt_editor.layer_color_dialog import LayerColorDialog
 from nxt_editor.mini_map import MiniMap, node_scene_rect
 from nxt_editor.mode_outline import ModeOutline, meta_mode_text
 from nxt_editor.commands import *
-from nxt_editor import colors
+from nxt_editor import colors, exec_icons
 from .user_dir import USER_PREF, user_prefs
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
@@ -3055,7 +3055,8 @@ class StageView(QtWidgets.QGraphicsView):
         menu = QtWidgets.QMenu(parent or self)
         if hov_path:
             exec_hovered_text = 'Execute {}'.format(hov_path)
-            exec_hovered_action = menu.addAction(exec_hovered_text)
+            exec_hovered_action = menu.addAction(
+                exec_icons.execute_selected(), exec_hovered_text)
 
             def exec_hovered():
                 self.model.execute_nodes([hov_path])

@@ -15,6 +15,9 @@ Each item links to the part of the docs that explains it in full.
   `Del` works on the selection without clicking a node again. `Del` on a
   backdrop in the mode takes only the target layer's copy of it off; it
   deleted the backdrop from the graph.
+- **Icons in every menu** that has one for what an item does: the layer,
+  node, attribute, code and log menus, the File and View menus, and the
+  cut, copy, paste and delete of text fields.
 - Double clicking a node opens or closes it the first time, also when a
   lower layer has it collapsed, as Meta Data mode leaves it. It took two
   double clicks.

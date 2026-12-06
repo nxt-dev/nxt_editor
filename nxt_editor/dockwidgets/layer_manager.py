@@ -219,8 +219,9 @@ class LayerTreeView(QtWidgets.QTreeView):
         in Meta Data mode: otherwise it is there, greyed out."""
         backdrop_ids = list(stage_model.selected_backdrops)
         nodes = list(stage_model.get_selected_nodes())
-        sub = menu.addMenu('Meta Data')
-        localize = sub.addAction('Localize Selected')
+        sub = menu.addMenu(vector_icons.svg('meta_data'), 'Meta Data')
+        localize = sub.addAction(vector_icons.svg('localize_node'),
+                                 'Localize Selected')
         localize.setToolTip('Put what the graph shows of the selected '
                             "nodes' positions and collapse states, and the "
                             'selected backdrops, onto this layer')
@@ -229,7 +230,8 @@ class LayerTreeView(QtWidgets.QTreeView):
         localize.triggered.connect(
             lambda: stage_model.localize_layer_meta_data(layer, nodes,
                                                          backdrop_ids))
-        selected = sub.addAction('Remove Selected')
+        selected = sub.addAction(vector_icons.svg('delete'),
+                                 'Remove Selected')
         selected.setToolTip("Take the selected nodes' positions and "
                             'collapse states, and the selected backdrops, '
                             'off this layer')
@@ -238,7 +240,7 @@ class LayerTreeView(QtWidgets.QTreeView):
         selected.triggered.connect(
             lambda: stage_model.clear_layer_meta_data(layer, nodes,
                                                       backdrop_ids))
-        everything = sub.addAction('Remove All')
+        everything = sub.addAction(vector_icons.svg('delete'), 'Remove All')
         everything.setToolTip('Take every node position, collapse state '
                               'and backdrop off this layer')
         everything.setEnabled(bool(stage_model.layer_meta_count(layer)))
@@ -305,7 +307,8 @@ class LayerTreeView(QtWidgets.QTreeView):
                                            LayerModel.ALIAS_COLUMN,
                                            index.parent())
             self.edit(alias_idx)
-        menu.addAction("Edit Alias", start_edit_alias)
+        menu.addAction(vector_icons.svg('pencil'), 'Edit Alias',
+                       start_edit_alias)
 
         if layer != stage_model.target_layer:
             layer_path = stage_model.get_layer_path(layer)

@@ -14,7 +14,7 @@ from Qt import QtWidgets, QtGui, QtCore
 
 # Internal
 import nxt_editor
-from nxt_editor import theme, user_dir
+from nxt_editor import theme, user_dir, vector_icons
 from nxt_editor.constants import FONTS, ZoomedFont
 from nxt_editor.dockwidgets.dock_widget_base import DockWidgetBase
 from nxt import nxt_log
@@ -346,7 +346,8 @@ class OutputLog(DockWidgetBase):
 
     def add_menu_actions(self, menu, text_edit):
         """What both logs add to their right click menus."""
-        menu.addAction('Clear', text_edit.clear)
+        vector_icons.dress_standard_menu(menu)
+        menu.addAction(vector_icons.svg('delete'), 'Clear', text_edit.clear)
         menu.addAction(self.parent().app_actions.clear_logs_action)
         menu.addSeparator()
         menu.addAction(self.wrap_action)
