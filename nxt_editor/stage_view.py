@@ -405,6 +405,27 @@ class StageView(QtWidgets.QGraphicsView):
     def focusInEvent(self, event):
         super(StageView, self).focusInEvent(event)
 
+    def take_focus_for_meta_data_mode(self):
+        """In Meta Data mode the graph takes the keyboard when the mouse
+        comes onto it or scrolls it, so Delete takes the selection's meta
+        data off a layer just picked in the Layer Manager without a node
+        being clicked again. Never from a field being typed in, and never
+        from another window."""
+        if not self.model.meta_data_mode or self.hasFocus():
+            return
+        if not self.isActiveWindow():
+            return
+        focused = QtWidgets.QApplication.focusWidget()
+        typing = (QtWidgets.QLineEdit, QtWidgets.QTextEdit,
+                  QtWidgets.QPlainTextEdit, QtWidgets.QAbstractSpinBox)
+        if isinstance(focused, typing):
+            return
+        self.setFocus(QtCore.Qt.MouseFocusReason)
+
+    def enterEvent(self, event):
+        self.take_focus_for_meta_data_mode()
+        super(StageView, self).enterEvent(event)
+
     def focusOutEvent(self, event):
         self.zooming = False
         self.zoom_keys_down = False
@@ -1881,6 +1902,8 @@ class StageView(QtWidgets.QGraphicsView):
             if graphic.selected != selected:
                 graphic.selected = selected
                 graphic.update()
+        # Known to the model too, see StageModel.set_backdrop_selection.
+        self.model.set_backdrop_selection(self.selected_backdrops)
 
     def backdrop_contents(self, graphic):
         """What moves with a backdrop: every top level node whose middle is
@@ -2750,6 +2773,7 @@ class StageView(QtWidgets.QGraphicsView):
                     item.collapse_node()
 
     def wheelEvent(self, event):
+        self.take_focus_for_meta_data_mode()
         self._view_pos = event.position().toPoint()
         self._scene_pos = self.mapToScene(self._view_pos)
 

@@ -386,17 +386,29 @@ lower layer without touching the layers above it.
   edits the target layer's. Deleting one a lower layer made hides it from
   the target layer up.
 - The Layer Manager underlines the layers with meta data of their own for
-  the selected nodes, rather than the layers with the nodes.
+  the selected nodes and backdrops, rather than the layers with the nodes,
+  so you can see where a backdrop lives.
+- The graph takes the keyboard as soon as the mouse is on it or scrolls
+  it, so after picking a layer in the Layer Manager, `Del` works on the
+  selection straight away, without clicking a node again. Not while you
+  are typing in a field.
 - `Del`, or **Remove Meta Data from Target Layer** on the node menu, takes
-  the selected nodes' positions and collapse states off the target layer.
-  The nodes are not deleted, and the graph shows the next strongest
-  layer's. The recursive delete takes off the meta data of the nodes under
+  the selected nodes' positions and collapse states off the target layer,
+  and `Del` the selected backdrops' copies on it. The nodes and backdrops
+  are not deleted, and the graph shows the next strongest layer's. The recursive delete takes off the meta data of the nodes under
   them too.
-- A layer's right click menu has **Meta Data > Remove Selected**, which
-  takes the selected nodes' positions and collapse states and the selected
-  backdrops off that layer, and **Remove All**, which takes all of its
-  meta data off, as one undo. They work only in Meta Data mode, and are
-  greyed out otherwise.
+- A layer's right click menu has a **Meta Data** menu, each item one undo:
+    - **Localize Selected** puts what the graph shows of the selected
+      nodes' positions and collapse states, and the selected backdrops,
+      onto that layer, where it has none of its own or its own differs.
+    - **Remove Selected** takes the selected nodes' positions and collapse
+      states and the selected backdrops off that layer.
+    - **Remove All** takes all of its meta data off.
+
+    To move a backdrop or a layout from one layer to another, Localize
+    Selected on the layer it goes to, then Remove Selected on the one it
+    came from. They work only in Meta Data mode, and are greyed out
+    otherwise.
 - A layer with a meta data edit is marked unsaved like any other edit,
   with its `*` and stripes, in either mode. Everything can be undone.
 

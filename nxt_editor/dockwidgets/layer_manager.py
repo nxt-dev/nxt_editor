@@ -217,10 +217,18 @@ class LayerTreeView(QtWidgets.QTreeView):
         """The Meta Data submenu of a layer's menu: take the selected
         nodes' and backdrops' meta data, or all of it, off the layer. Only
         in Meta Data mode: otherwise it is there, greyed out."""
-        view = getattr(window, 'view', None)
-        backdrop_ids = list(getattr(view, 'selected_backdrops', None) or ())
+        backdrop_ids = list(stage_model.selected_backdrops)
         nodes = list(stage_model.get_selected_nodes())
         sub = menu.addMenu('Meta Data')
+        localize = sub.addAction('Localize Selected')
+        localize.setToolTip('Put what the graph shows of the selected '
+                            "nodes' positions and collapse states, and the "
+                            'selected backdrops, onto this layer')
+        localize.setEnabled(bool(stage_model.localize_count(
+            layer, nodes, backdrop_ids)))
+        localize.triggered.connect(
+            lambda: stage_model.localize_layer_meta_data(layer, nodes,
+                                                         backdrop_ids))
         selected = sub.addAction('Remove Selected')
         selected.setToolTip("Take the selected nodes' positions and "
                             'collapse states, and the selected backdrops, '
@@ -420,7 +428,9 @@ class LayerModel(QtCore.QAbstractItemModel):
         # the selection, which these change.
         for signal in (self.stage_model.meta_data_mode_changed,
                        self.stage_model.node_moved,
-                       self.stage_model.collapse_changed):
+                       self.stage_model.collapse_changed,
+                       self.stage_model.backdrop_selection_changed,
+                       self.stage_model.backdrops_changed):
             signal.connect(self.on_meta_changed)
         self.stage_model.effected_layers.signal.connect(self.on_command)
         # Layers that indices point at, kept alive for as long as the
@@ -474,9 +484,10 @@ class LayerModel(QtCore.QAbstractItemModel):
         self.layers_with_selected = []
         selected = self.stage_model.get_selected_nodes()
         if self.stage_model.meta_data_mode:
-            # The layers with meta data of their own for the selection.
+            # The layers with meta data of their own for the selection,
+            # backdrops included.
             self.layers_with_selected = self.stage_model.layers_with_meta(
-                selected)
+                selected, self.stage_model.selected_backdrops)
         else:
             for idx in self.get_all_layer_indices():
                 for path in selected:

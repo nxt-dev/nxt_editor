@@ -20,7 +20,6 @@ from nxt_editor.layer_color_dialog import LayerColorDialog
 
 logger = logging.getLogger('nxt')
 
-
 class NxtAction(QtWidgets.QAction):
     def __init__(self, text, parent=None):
         """Creates action that can have user defined shortcuts
@@ -922,20 +921,19 @@ class NodeActions(NxtActionContainer):
             view = self.main_window.view
             model = self.main_window.model
             if model is not None and model.meta_data_mode:
-                # Backdrops are meta data, so they go as they always do, but
-                # from the target layer.
-                if view and view.delete_selected_backdrops():
-                    return
-                # Only meta data is edited in Meta Data mode: the nodes stay,
-                # and what the target layer says of where they are and
-                # whether they are collapsed goes, below them too with the
-                # recursive delete.
+                # Only meta data is edited in Meta Data mode: the nodes and
+                # backdrops stay, and what the target layer itself says of
+                # them goes, so the graph shows the next layer's. Below the
+                # nodes too with the recursive delete.
                 paths = list(model.get_selected_nodes())
                 if recursive:
                     for path in list(paths):
                         paths += model.get_descendants(path, model.comp_layer,
                                                        include_implied=True)
-                model.remove_node_meta_data(paths)
+                backdrop_ids = view.selected_backdrops if view else ()
+                model.clear_layer_meta_data(model.target_layer,
+                                            node_paths=paths,
+                                            backdrop_ids=backdrop_ids)
                 return
             if view and view.selected_points:
                 if not model.selection:

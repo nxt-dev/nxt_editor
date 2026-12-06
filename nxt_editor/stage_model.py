@@ -124,6 +124,8 @@ class StageModel(QtCore.QObject):
     skips_changed = QtCore.Signal(tuple)  # new skip point paths
     collapse_changed = QtCore.Signal(tuple)  # node paths where changed
     meta_data_mode_changed = QtCore.Signal(bool)
+    # The backdrops selected in the graph, see set_backdrop_selection.
+    backdrop_selection_changed = QtCore.Signal(tuple)
     backdrops_changed = QtCore.Signal()
     wires_changed = QtCore.Signal()  # line style or points
     bookmarks_changed = QtCore.Signal()
@@ -163,6 +165,9 @@ class StageModel(QtCore.QObject):
         # Meta Data mode: where node positions and collapse states go. See
         # meta_layer. Each tab has its own, off when it opens.
         self._meta_data_mode = False
+        # The backdrops selected in this graph's view, kept here beside the
+        # node selection so panels such as the Layer Manager can know them.
+        self.selected_backdrops = ()
         # Each tab has its own, starting from whatever was last chosen.
         self._implicit_connections = user_dir.user_prefs.get(
             user_dir.USER_PREF.SHOW_IMPLICIT, True)
@@ -580,16 +585,92 @@ class StageModel(QtCore.QObject):
                 return values[node_path]
         return None
 
-    def layers_with_meta(self, node_paths):
+    def set_backdrop_selection(self, backdrop_ids):
+        """Note the backdrops the view has selected."""
+        backdrop_ids = tuple(backdrop_ids)
+        if backdrop_ids == self.selected_backdrops:
+            return
+        self.selected_backdrops = backdrop_ids
+        self.backdrop_selection_changed.emit(backdrop_ids)
+
+    def layers_with_meta(self, node_paths, backdrop_ids=()):
         """The layers with a position or collapse state of their own for
-        any of the nodes."""
+        any of the nodes, or a record of their own for any of the
+        backdrops."""
         found = []
         for layer in self.stage._sub_layers:
-            for path in node_paths:
-                if path in layer.positions or path in layer.collapse:
-                    found.append(layer)
-                    break
+            own = backdrops.layer_backdrops(layer)
+            if (any(path in layer.positions or path in layer.collapse
+                    for path in node_paths) or
+                    any(bd in own for bd in backdrop_ids)):
+                found.append(layer)
         return found
+
+    def _localize_changes(self, layer, node_paths, backdrop_ids):
+        """What localizing the nodes' and backdrops' meta data onto a
+        layer writes: what the graph shows of each, where the layer's own
+        differs or it has none.
+
+        :return: ({'positions'/'collapse': {path: value}}, {id: record})
+        """
+        meta = {'positions': {}, 'collapse': {}}
+        for path in node_paths or ():
+            if nxt_path.get_root_path(path) == path:
+                shown = list(self.get_node_pos(path))
+                if layer.positions.get(path) != shown:
+                    meta['positions'][path] = shown
+            if self.strongest_meta('collapse', path) is not None:
+                shown = bool(self.get_node_collapse(path))
+                if layer.collapse.get(path) != shown:
+                    meta['collapse'][path] = shown
+        shown_backdrops = self.get_backdrops()
+        own = backdrops.layer_backdrops(layer)
+        records = {}
+        for backdrop_id in backdrop_ids or ():
+            record = shown_backdrops.get(backdrop_id)
+            if record is not None and backdrops.clean(
+                    own.get(backdrop_id)) != record:
+                records[backdrop_id] = record
+        return meta, records
+
+    def localize_count(self, layer, node_paths, backdrop_ids):
+        """How many values localizing would write onto the layer."""
+        meta, records = self._localize_changes(layer, node_paths,
+                                               backdrop_ids)
+        return sum(len(values) for values in meta.values()) + len(records)
+
+    def localize_layer_meta_data(self, layer, node_paths=None,
+                                 backdrop_ids=None):
+        """Write onto one layer the meta data the graph shows for the
+        nodes and backdrops, the selected ones by default: positions,
+        collapse states and backdrop records, where the layer's own
+        differs or it has none. One undo. With Remove Selected on the
+        layer it came from, it moves meta data from one layer to another.
+
+        :return: how many were written
+        """
+        if node_paths is None:
+            node_paths = self.get_selected_nodes()
+        if backdrop_ids is None:
+            backdrop_ids = self.selected_backdrops
+        meta, records = self._localize_changes(layer, node_paths,
+                                               backdrop_ids)
+        count = sum(len(values) for values in meta.values()) + len(records)
+        if not count:
+            return 0
+        text = 'Localize meta data of the selection onto {}'.format(
+            layer.get_alias())
+        stack = self.undo_stack
+        stack.beginMacro(text)
+        try:
+            self.set_layer_meta(meta, layer, text)
+            if records:
+                stack.push(SetBackdrops(records, model=self,
+                                        layer_path=layer.real_path,
+                                        text=text))
+        finally:
+            stack.endMacro()
+        return count
 
     def set_layer_meta(self, changes, layer, text):
         """Write positions or collapse states onto one layer's own meta

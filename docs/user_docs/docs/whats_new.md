@@ -6,6 +6,15 @@ Each item links to the part of the docs that explains it in full.
 
 ## Unreleased
 
+- **Meta Data mode** underlines the layers a selected backdrop is on, as
+  it does for nodes, and a layer's **Meta Data** menu can **Localize
+  Selected**: put what the graph shows of the selected nodes and
+  backdrops onto that layer. With **Remove Selected** on another layer,
+  that moves a backdrop or a layout from one layer to another. The graph
+  takes the keyboard as the mouse comes onto it, so after picking a layer,
+  `Del` works on the selection without clicking a node again. `Del` on a
+  backdrop in the mode takes only the target layer's copy of it off; it
+  deleted the backdrop from the graph.
 - Double clicking a node opens or closes it the first time, also when a
   lower layer has it collapsed, as Meta Data mode leaves it. It took two
   double clicks.

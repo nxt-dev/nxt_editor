@@ -236,6 +236,111 @@ class MetaDataMode(unittest.TestCase):
         self.assertFalse(self.meta_menu(self.base)[
             'Remove Selected'].isEnabled())
 
+    def test_a_selected_backdrop_underlines_its_layers(self):
+        layers = LayerModel(self.model)
+        self.on_base()
+        self.model.set_selection([])
+        self.view.select_backdrops(['bd_base'])
+        app.processEvents()
+        self.assertEqual(('bd_base',), self.model.selected_backdrops)
+        self.assertEqual([self.base], layers.layers_with_selected)
+        # Edited off the mode, the top layer has its own copy too.
+        self.action.trigger()
+        self.model.edit_backdrop('bd_base', title='On top')
+        self.on_base()
+        self.view.select_backdrops(['bd_base'])
+        app.processEvents()
+        self.assertEqual([self.top, self.base], layers.layers_with_selected)
+
+    def test_localize_puts_what_is_shown_on_a_layer(self):
+        self.on_base()
+        self.model.set_selection(['/b'])
+        self.view.select_backdrops([])
+        items = self.meta_menu(self.base)
+        self.assertTrue(items['Localize Selected'].isEnabled())
+        items['Localize Selected'].trigger()
+        # The top layer's position, as the graph shows it.
+        self.assertEqual([400.0, 0.0], self.base.positions['/b'])
+        self.assertIn(self.base.real_path, self.model.effected_layers)
+        # Nothing left to localize: greyed out.
+        self.assertFalse(self.meta_menu(self.base)[
+            'Localize Selected'].isEnabled())
+        self.model.undo_stack.undo()
+        self.assertNotIn('/b', self.base.positions)
+
+    def test_a_backdrop_moves_to_another_layer(self):
+        # Localize it onto the top layer, then remove it from the base.
+        self.on_base()
+        self.model.set_selection([])
+        self.view.select_backdrops(['bd_base'])
+        self.meta_menu(self.top)['Localize Selected'].trigger()
+        self.meta_menu(self.base)['Remove Selected'].trigger()
+        self.assertIn('bd_base', backdrops.layer_backdrops(self.top))
+        self.assertNotIn('bd_base', backdrops.layer_backdrops(self.base))
+        self.assertEqual('Base', self.model.get_backdrop('bd_base')['title'])
+
+    def test_delete_on_a_backdrop_takes_off_only_the_layers_own(self):
+        # The top layer has its own copy of a backdrop a lower layer made.
+        # Delete there leaves the backdrop, as the base layer has it.
+        self.model.edit_backdrop('bd_base', title='On top')
+        self.on_base()
+        self.model.set_target_layer(self.top.real_path)
+        self.model.set_selection([])
+        self.view.select_backdrops(['bd_base'])
+        self.win.node_actions.delete_node_action.trigger()
+        app.processEvents()
+        self.assertNotIn('bd_base', backdrops.layer_backdrops(self.top))
+        self.assertEqual('Base', self.model.get_backdrop('bd_base')['title'])
+        # Nothing of it left on the target layer: Delete does nothing.
+        self.view.select_backdrops(['bd_base'])
+        self.win.node_actions.delete_node_action.trigger()
+        self.assertEqual('Base', self.model.get_backdrop('bd_base')['title'])
+        self.model.undo_stack.undo()
+        self.assertEqual('On top', self.model.get_backdrop('bd_base')['title'])
+
+    def enter_graph(self):
+        import importlib
+        import Qt
+        from Qt import QtCore
+        # Qt.py does not list QEnterEvent; the binding has it.
+        gui = importlib.import_module(Qt.__binding__ + '.QtGui')
+        point = QtCore.QPointF(20, 20)
+        QtWidgets.QApplication.sendEvent(
+            self.view, gui.QEnterEvent(point, point,
+                                       self.view.mapToGlobal(point)))
+        app.processEvents()
+
+    def test_the_graph_takes_the_keyboard_so_delete_works_again(self):
+        # A layer picked in the Layer Manager has the keyboard. Back on the
+        # graph, Delete takes the selection's meta data off it at once.
+        self.win.activateWindow()
+        self.model.set_selection(['/a'])
+        self.on_base()
+        tree = self.win.layer_manager.layer_tree
+        tree.setFocus()
+        app.processEvents()
+        self.assertTrue(tree.hasFocus())
+        self.enter_graph()
+        self.assertTrue(self.view.hasFocus())
+        self.win.node_actions.delete_node_action.trigger()
+        self.assertNotIn('/a', self.base.positions)
+        self.assertTrue(self.model.node_exists('/a'))
+
+    def test_not_from_typing_nor_outside_the_mode(self):
+        self.win.activateWindow()
+        field = self.win.property_editor.comment_field
+        self.on_base()
+        field.setFocus()
+        app.processEvents()
+        self.enter_graph()
+        self.assertFalse(self.view.hasFocus())
+        self.action.trigger()
+        tree = self.win.layer_manager.layer_tree
+        tree.setFocus()
+        app.processEvents()
+        self.enter_graph()
+        self.assertFalse(self.view.hasFocus())
+
     def test_it_is_beside_raw_resolved_and_cached_after_a_line(self):
         toolbar = self.win.findChild(QtWidgets.QToolBar, 'Display Tools')
         actions = toolbar.actions()
