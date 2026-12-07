@@ -1064,11 +1064,14 @@ resizing it keeps it there. Scroll up to read something and it stays where
 you left it; scroll back to the bottom and it follows again.
 
 Each log keeps its last 10,000 lines, and drops older ones from the top.
-Long lines wrap to the width of the log. Turn off **Wrap Lines** in the
-log's right click menu to show them on one line with a horizontal scroll
-bar instead, which also keeps resizing the window quick when the log is
-long. The setting applies to both the Rich Output and Raw Output tabs and
-is remembered with your preferences.
+Long lines wrap to the width of the log. The log lays out only the lines
+on show, so dragging the window or a panel beside it stays quick however
+much is in it. A line longer than 1,000 characters, a big
+dictionary printed say, is broken into lines of up to 1,000 characters
+as it is written. Turn off **Wrap Lines** in the log's right click menu
+to show lines whole with a horizontal scroll bar instead. The setting
+applies to both the Rich Output and Raw Output tabs and is remembered
+with your preferences.
 
 In the Property Editor's attribute table, each row is in the color of the
 layer its value comes from, lighter where the selected node sets the value

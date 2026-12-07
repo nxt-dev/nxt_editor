@@ -6,6 +6,11 @@ Each item links to the part of the docs that explains it in full.
 
 ## Unreleased
 
+- **Resizing beside a full Output Log is quick.** The logs lay out and
+  draw only the lines on show, and a line over 1,000 characters is broken
+  up as it is written, so dragging a splitter or the window is as quick as
+  with an empty log, and writing a lot to the log is quicker too. See
+  [Output Log](reference.md#property-editor-history-view-output-log-and-workflow-tools).
 - **Meta Data mode** underlines the layers a selected backdrop is on, as
   it does for nodes, and a layer's **Meta Data** menu can **Localize
   Selected**: put what the graph shows of the selected nodes and

@@ -76,7 +76,7 @@ class TestStickToBottom(OutputLogTestCase):
         # the log it catches up from the log file at start up does.
         rich = self.log.rich_output_textedit
         self.check_follows_after_resize(rich, self.log.write_rich_output,
-                                        fill=lambda text: rich.append(text))
+                                        fill=rich.appendPlainText)
 
     def test_raw_log_follows_after_resize(self):
         self.check_follows_after_resize(self.log.raw_output_textedit,
@@ -124,12 +124,13 @@ class TestLongLogs(OutputLogTestCase):
         key = user_dir.USER_PREF.OUTPUT_LOG_WRAP
         self.log.wrap_action.setChecked(False)
         for text_edit in self.log.text_edits():
-            self.assertEqual(QtWidgets.QTextEdit.NoWrap,
+            self.assertEqual(QtWidgets.QPlainTextEdit.NoWrap,
                              text_edit.lineWrapMode())
         self.assertIs(False, user_dir.user_prefs.get(key))
         self.log.wrap_action.setChecked(True)
         for text_edit in self.log.text_edits():
-            self.assertEqual(QtWidgets.QTextEdit.WidgetWidth,
+            self.assertTrue(text_edit.wraps)
+            self.assertEqual(QtWidgets.QPlainTextEdit.WidgetWidth,
                              text_edit.lineWrapMode())
         self.assertIs(True, user_dir.user_prefs.get(key))
 
@@ -146,7 +147,7 @@ class TestLongLogs(OutputLogTestCase):
         other = OutputLog(parent=self.win)
         try:
             self.assertFalse(other.wrap_action.isChecked())
-            self.assertEqual(QtWidgets.QTextEdit.NoWrap,
+            self.assertEqual(QtWidgets.QPlainTextEdit.NoWrap,
                              other.raw_output_textedit.lineWrapMode())
         finally:
             other.detach_from_logging()
@@ -163,6 +164,111 @@ class TestLongLogs(OutputLogTestCase):
         tall = bar.maximum()
         self.resize_log(500)
         self.assertEqual(tall, bar.maximum())
+
+
+class TestFastResize(OutputLogTestCase):
+    """Resizing beside a full log is as quick as beside an empty one: the
+    logs lay out only the lines on show, and a very long line is broken
+    up."""
+
+    def tearDown(self):
+        self.log.setFloating(False)
+        app.processEvents()
+
+    def test_logs_lay_out_only_what_is_on_show(self):
+        for text_edit in self.log.text_edits():
+            self.assertIsInstance(text_edit.document().documentLayout(),
+                                  QtWidgets.QPlainTextDocumentLayout)
+
+    def test_a_long_log_wraps_as_it_is_resized(self):
+        text_edit = self.log.raw_output_textedit
+        self.log.tabs_widget.setCurrentWidget(text_edit.parent())
+        self.resize_log(900)
+        self.fill(self.log._write_raw_output, lines=2000)
+        block = text_edit.document().lastBlock().previous()
+        wide = block.layout().lineCount()
+        self.resize_log(400)
+        self.assertGreater(block.layout().lineCount(), wide)
+        bar = text_edit.verticalScrollBar()
+        self.assertEqual(bar.maximum(), bar.value())
+
+    def test_rich_log_keeps_colors_and_links(self):
+        from Qt import QtGui
+        from Qt import QtTest
+        from nxt_editor import colors
+        rich = self.log.rich_output_textedit
+        self.log.tabs_widget.setCurrentWidget(rich.parent())
+        self.log.write_rich_output('bad\n', level=logging.ERROR)
+        fragment = rich.document().firstBlock().begin().fragment()
+        self.assertEqual(
+            QtGui.QColor(colors.LOGGING_COLORS[logging.ERROR]).name(),
+            fragment.charFormat().foreground().color().name())
+        self.log.write_rich_output('see <a href="/node1">/node1</a>\n')
+        app.processEvents()
+        clicked = []
+        rich.anchorClicked.connect(lambda url: clicked.append(url.toString()))
+        self.addCleanup(rich.anchorClicked.connect, self.log.link_clicked)
+        self.addCleanup(rich.anchorClicked.disconnect)
+        document = rich.document()
+        cursor = QtGui.QTextCursor(document)
+        cursor.setPosition(document.toPlainText().index('/node1') + 2)
+        point = rich.cursorRect(cursor).center()
+        self.assertEqual('/node1', rich.anchorAt(point))
+        QtTest.QTest.mouseClick(rich.viewport(), QtCore.Qt.LeftButton,
+                                QtCore.Qt.NoModifier, point)
+        self.assertEqual(['/node1'], clicked)
+
+    def test_a_very_long_line_is_broken_up(self):
+        from nxt_editor.dockwidgets.output_log import LONGEST_LINE
+        big = repr({i: list(range(20)) for i in range(500)})
+        self.log._write_raw_output(big)
+        document = self.log.raw_output_textedit.document()
+        self.assertGreater(document.blockCount(), 1)
+        lengths = [document.findBlockByNumber(i).length() - 1
+                   for i in range(document.blockCount())]
+        self.assertLessEqual(max(lengths), LONGEST_LINE)
+        self.assertEqual(big, document.toPlainText().replace('\n', ''))
+        # The rich log too.
+        self.log.write_rich_output(big + '\n')
+        document = self.log.rich_output_textedit.document()
+        self.assertGreater(document.blockCount(), 1)
+
+
+class TestBreakLongLines(unittest.TestCase):
+
+    def setUp(self):
+        from nxt_editor.dockwidgets import output_log
+        self.split = output_log.break_long_lines
+
+    def test_short_lines_are_left_alone(self):
+        self.assertEqual(('a b\ncd', 2), self.split('a b\ncd', longest=10))
+
+    def test_broken_after_a_space_or_comma_near_the_end(self):
+        text, run = self.split('aaaa bbbb,cccc dddd', longest=10)
+        self.assertEqual('aaaa bbbb,\ncccc dddd', text)
+        self.assertEqual(9, run)
+
+    def test_a_line_with_nowhere_to_break_is_cut(self):
+        text, _ = self.split('x' * 25, longest=10)
+        self.assertEqual(['x' * 10, 'x' * 10, 'x' * 5], text.split('\n'))
+
+    def test_counts_the_line_it_goes_on_the_end_of(self):
+        self.assertEqual(('xx\nxxxx', 4), self.split('xxxxxx', column=8,
+                                                     longest=10))
+        # Already longer than the longest: a new line first.
+        self.assertEqual(('\nxx', 2), self.split('xx', column=12,
+                                                 longest=10))
+
+    def test_html_tags_and_entities_are_never_broken(self):
+        html = '<font color="white">' + '&lt;' * 15 + '</font>'
+        text, run = self.split(html, html=True, longest=10)
+        self.assertEqual(html, text.replace('\n', ''))
+        self.assertIn('<font color="white">', text)
+        self.assertNotIn('&l\n', text)
+        self.assertEqual(['&lt;' * 10, '&lt;' * 5],
+                         text[len('<font color="white">'):
+                              -len('</font>')].split('\n'))
+        self.assertEqual(5, run)
 
 
 class TestPrintedOutput(OutputLogTestCase):
