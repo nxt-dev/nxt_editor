@@ -447,17 +447,30 @@ class StageView(QtWidgets.QGraphicsView):
             super(StageView, self).paintEvent(event)
             return
         frame = self._held_frame[1]
-        held_rect = QtCore.QRect(QtCore.QPoint(0, 0),
-                                 frame.size() / frame.devicePixelRatio())
+        # Whole pixels of the frame only: with a fractional scale its last
+        # column can be part blank.
+        ratio = frame.devicePixelRatio()
+        held_rect = QtCore.QRect(0, 0, int(frame.width() / ratio),
+                                 int(frame.height() / ratio))
         uncovered = event.region().subtracted(QtGui.QRegion(held_rect))
+        if not uncovered.isEmpty():
+            # The view's own painting, of the strip alone, so what comes
+            # into view is found and drawn just as it is without a held
+            # frame. render() draws the items another way, without the
+            # view, and could leave out what was off the edge before.
+            # First, as the view lays its whole kept grid down before the
+            # items, over everything already there.
+            self._drawing_held_frame = True
+            try:
+                super(StageView, self).paintEvent(
+                    QtGui.QPaintEvent(uncovered))
+            finally:
+                self._drawing_held_frame = False
         painter = QtGui.QPainter(self.viewport())
         painter.drawPixmap(0, 0, frame)
-        self._drawing_held_frame = True
-        try:
-            for rect in uncovered:
-                self.render(painter, QtCore.QRectF(rect), rect)
-        finally:
-            self._drawing_held_frame = False
+        painter.end()
+        painter = QtGui.QPainter(self.viewport())
+        painter.setRenderHints(self.renderHints())
         painter.setTransform(self.viewportTransform())
         self.drawForeground(painter, self.view_rect())
         painter.end()

@@ -111,6 +111,31 @@ class HeldFrame(unittest.TestCase):
         self.win.deleteLater()
         app.processEvents()
 
+    def assert_same_picture(self, expected, actual):
+        """Pictures the same, or a message saying where they differ. A
+        shade or two off along a smoothed line is not a difference: the
+        same line drawn in two passes can round its edge differently."""
+        self.assertEqual(expected.size(), actual.size())
+        if expected == actual:
+            return
+
+        def off(x, y):
+            a = QtGui.QColor(expected.pixel(x, y))
+            b = QtGui.QColor(actual.pixel(x, y))
+            return max(abs(a.red() - b.red()), abs(a.green() - b.green()),
+                       abs(a.blue() - b.blue())) > 2
+
+        diff = [(x, y) for y in range(expected.height())
+                for x in range(expected.width())
+                if off(x, y)]
+        if not diff:
+            return
+        xs = [x for x, _ in diff]
+        ys = [y for _, y in diff]
+        self.fail('%d pixels differ, x %d to %d, y %d to %d of %dx%d' % (
+            len(diff), min(xs), max(xs), min(ys), max(ys),
+            expected.width(), expected.height()))
+
     def splitter_point(self):
         """A point on the splitter on the left of the graph."""
         view = self.view
@@ -150,10 +175,25 @@ class HeldFrame(unittest.TestCase):
         viewport.repaint()
         self.assertIsNotNone(self.view._held_frame)
         held = viewport.grab().toImage()
-        self.assertEqual(drawn, held)
+        self.assert_same_picture(drawn, held)
 
     def test_a_wider_graph_draws_what_comes_into_view(self):
         viewport = self.view.viewport()
+        # /b just off the right edge, /a still in view: the strip has to
+        # bring /b in and the held part has to keep /a. Zoomed in, as
+        # the graph is in a rig being worked on.
+        self.view.resetTransform()
+        self.view.scale(2.5, 2.5)
+        node = self.view._node_graphics['/b'].sceneBoundingRect()
+        shown = self.view.view_rect()
+        view = self.view
+        step = view.mapToScene(10, 0).x() - view.mapToScene(0, 0).x()
+        self.view.centerOn(shown.center() + QtCore.QPointF(
+            node.left() - step - shown.right(), 0))
+        app.processEvents()
+        self.assertFalse(self.view.view_rect().intersects(node))
+        self.assertTrue(self.view.view_rect().intersects(
+            self.view._node_graphics['/a'].sceneBoundingRect()))
         self.view.hold_frame(True)
         viewport.repaint()
         self.view.resize(self.view.width() + 80, self.view.height())
@@ -163,7 +203,7 @@ class HeldFrame(unittest.TestCase):
         self.view.hold_frame(False)
         app.processEvents()
         viewport.repaint()
-        self.assertEqual(viewport.grab().toImage(), held)
+        self.assert_same_picture(viewport.grab().toImage(), held)
 
 
 if __name__ == '__main__':
