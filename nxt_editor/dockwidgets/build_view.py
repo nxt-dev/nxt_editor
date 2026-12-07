@@ -426,21 +426,24 @@ class BuildPathDelegate(QtWidgets.QStyledItemDelegate):
         self.table = table
 
     def paint(self, painter, option, index):
-        opt = QtWidgets.QStyleOptionViewItem(option)
-        self.initStyleOption(opt, index)
+        # Only the path and the fill, asked of the model alone: a whole
+        # style option asks it for every role there is, each time the
+        # table is resized.
+        model = index.model()
         painter.save()
         painter.setRenderHint(QtGui.QPainter.Antialiasing)
         rect = QtCore.QRectF(option.rect).adjusted(1, 1, -1, -1)
-        background = index.data(QtCore.Qt.BackgroundRole)
+        background = model.data(index, QtCore.Qt.BackgroundRole)
         if background is not None:
             path = QtGui.QPainterPath()
             path.addRoundedRect(rect, 3, 3)
             painter.fillPath(path, QtGui.QBrush(background))
-        painter.setFont(opt.font)
+        painter.setFont(option.font)
         painter.setPen(theme.color(theme.NODE_TEXT))
         text_rect = rect.adjusted(6, 0, -6, 0)
-        text = opt.fontMetrics.elidedText(opt.text, QtCore.Qt.ElideLeft,
-                                          int(text_rect.width()))
+        text = option.fontMetrics.elidedText(
+            model.data(index, QtCore.Qt.DisplayRole) or '',
+            QtCore.Qt.ElideLeft, int(text_rect.width()))
         painter.drawText(text_rect, QtCore.Qt.AlignVCenter, text)
         painter.setBrush(QtCore.Qt.NoBrush)
         if self.table.is_selected_row(index.row()):
@@ -589,6 +592,9 @@ class BuildModel(QtCore.QAbstractTableModel):
     START_COLUMN = 2
     PATH_COLUMN = 3
     NEXT_RUN_COLUMN = 4
+    # The roles data answers past display.
+    STATE_ROLES = (QtCore.Qt.CheckStateRole, QtCore.Qt.BackgroundRole,
+                   QtCore.Qt.ForegroundRole)
 
     def __init__(self, stage_model):
         super(BuildModel, self).__init__()
@@ -647,20 +653,34 @@ class BuildModel(QtCore.QAbstractTableModel):
         return len(self.headers)
 
     def data(self, index, role=None):
+        # Runs for every role of every cell on each paint, so it answers
+        # the roles it has nothing for before working anything out.
+        if role not in self.STATE_ROLES and role != QtCore.Qt.DisplayRole:
+            return None
         row = index.row()
         column = index.column()
         idx_path = self.nodes[row]
         if role == QtCore.Qt.DisplayRole:
             if column == self.PATH_COLUMN:
                 return idx_path
+            return None
+        if role == QtCore.Qt.ForegroundRole:
+            if column == self.PATH_COLUMN:
+                return QtGui.QBrush(QtCore.Qt.white)
+            return None
         next_run = False
-        if self.stage_model.is_build_setup():
-            next_run = row == self.stage_model.last_built_idx
-        elif row == 0:
-            next_run = True
-        is_start = self.stage_model.get_is_node_start(idx_path)
-        is_break = self.stage_model.get_is_node_breakpoint(idx_path)
-        is_skip = self.stage_model.is_node_skippoint(idx_path)
+        if column in (self.PATH_COLUMN, self.NEXT_RUN_COLUMN):
+            if self.stage_model.is_build_setup():
+                next_run = row == self.stage_model.last_built_idx
+            elif row == 0:
+                next_run = True
+        with user_dir.holding_prefs():
+            is_start = (column == self.START_COLUMN and
+                        self.stage_model.get_is_node_start(idx_path))
+            is_break = (column == self.BREAK_COLUMN and
+                        self.stage_model.get_is_node_breakpoint(idx_path))
+            is_skip = (column == self.SKIP_COLUMN and
+                       self.stage_model.is_node_skippoint(idx_path))
         if role == QtCore.Qt.CheckStateRole:
             if column == self.START_COLUMN:
                 return QtCore.Qt.Checked if is_start else QtCore.Qt.Unchecked
@@ -670,18 +690,16 @@ class BuildModel(QtCore.QAbstractTableModel):
                 return QtCore.Qt.Checked if is_skip else QtCore.Qt.Unchecked
             if column == self.NEXT_RUN_COLUMN:
                 return QtCore.Qt.Checked if next_run else QtCore.Qt.Unchecked
-        if role == QtCore.Qt.BackgroundRole:
-            if column == self.BREAK_COLUMN and is_break:
-                return colors.BREAK_COLOR
-            if column == self.SKIP_COLUMN and is_skip:
-                return colors.SKIP_COLOR
-            if column == self.START_COLUMN and is_start:
-                return colors.START_COLOR
-            if column == self.PATH_COLUMN and next_run:
-                return QtGui.QBrush(QtCore.Qt.red)
-        if role == QtCore.Qt.ForegroundRole:
-            if column == self.PATH_COLUMN:
-                return QtGui.QBrush(QtCore.Qt.white)
+            return None
+        # Background
+        if is_break:
+            return colors.BREAK_COLOR
+        if is_skip:
+            return colors.SKIP_COLOR
+        if is_start:
+            return colors.START_COLOR
+        if column == self.PATH_COLUMN and next_run:
+            return QtGui.QBrush(QtCore.Qt.red)
 
     def setData(self, index, value, role=QtCore.Qt.EditRole):
         column = index.column()

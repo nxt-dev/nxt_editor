@@ -11,6 +11,10 @@ Each item links to the part of the docs that explains it in full.
   up as it is written, so dragging a splitter or the window is as quick as
   with an empty log, and writing a lot to the log is quicker too. See
   [Output Log](reference.md#property-editor-history-view-output-log-and-workflow-tools).
+- **Dragging the splitters between panels is quicker.** The graph keeps
+  its picture while a splitter moves and draws only what comes into view,
+  and the Layer Manager, Build view and Property Editor draw their rows in
+  a third to a half of the time they took.
 - **Meta Data mode** underlines the layers a selected backdrop is on, as
   it does for nodes, and a layer's **Meta Data** menu can **Localize
   Selected**: put what the graph shows of the selected nodes and

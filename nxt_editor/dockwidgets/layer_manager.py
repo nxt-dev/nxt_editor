@@ -1,5 +1,6 @@
 # Builtin
 import logging
+import math
 
 # External
 from Qt import QtWidgets
@@ -411,6 +412,16 @@ class LayerModel(QtCore.QAbstractItemModel):
             ('Shown in the graph', 'Hidden in the graph'),
             'A hidden layer still comps and runs, unlike a muted one.'),
     }
+    TOGGLE_COLUMNS = (DISPLAY_COLUMN, TARGET_COLUMN, MUTE_COLUMN,
+                      SOLO_COLUMN, LOCK_COLUMN, VISIBLE_COLUMN)
+    TOGGLE_FLAGS = (QtCore.Qt.ItemIsEnabled |
+                    QtCore.Qt.ItemIsUserCheckable)
+    EDIT_FLAGS = (QtCore.Qt.ItemIsEnabled |
+                  QtCore.Qt.ItemIsEditable)
+    # The roles answered past background and display.
+    OTHER_ROLES = (QtCore.Qt.ToolTipRole, QtCore.Qt.AccessibleTextRole,
+                   QtCore.Qt.AccessibleDescriptionRole, QtCore.Qt.EditRole,
+                   QtCore.Qt.CheckStateRole)
 
     def __init__(self, stage_model):
         super(LayerModel, self).__init__()
@@ -695,6 +706,8 @@ class LayerModel(QtCore.QAbstractItemModel):
             if column == self.ALIAS_COLUMN:
                 return layer.get_alias()
             return
+        if role not in self.OTHER_ROLES:
+            return
         is_disp = layer == self.stage_model.display_layer
         is_target = layer == self.stage_model.target_layer
         is_locked = layer.get_locked()
@@ -800,14 +813,29 @@ class LayerModel(QtCore.QAbstractItemModel):
         return False
 
     def flags(self, index):
-        column = index.column()
-        if column in (self.TARGET_COLUMN, self.DISPLAY_COLUMN,
-                      self.MUTE_COLUMN, self.SOLO_COLUMN, self.LOCK_COLUMN,
-                      self.VISIBLE_COLUMN):
-            return (QtCore.Qt.ItemIsEnabled |
-                    QtCore.Qt.ItemIsUserCheckable)
-        return (QtCore.Qt.ItemIsEnabled |
-                QtCore.Qt.ItemIsEditable)
+        if index.column() in self.TOGGLE_COLUMNS:
+            return self.TOGGLE_FLAGS
+        return self.EDIT_FLAGS
+
+
+def cell_state(index):
+    """(checked, layer color) of a toggle cell, from the model itself.
+
+    A view paints every cell again each time it is resized, and filling
+    in a whole style option asks the model for every role there is, each
+    a trip through Qt, to use two of them.
+
+    :rtype: (bool, QtGui.QColor)
+    """
+    model = index.model()
+    state = model.data(index, QtCore.Qt.CheckStateRole)
+    # A state that came through Qt is a plain number.
+    checked = (state is not None and
+               QtCore.Qt.CheckState(state) == QtCore.Qt.Checked)
+    background = model.data(index, QtCore.Qt.BackgroundRole)
+    if background is None:
+        return checked, QtGui.QColor(QtCore.Qt.black)
+    return checked, QtGui.QBrush(background).color()
 
 
 class PixMapCheckboxDelegate(QtWidgets.QStyledItemDelegate):
@@ -861,18 +889,17 @@ class LetterCheckboxDelegeate(QtWidgets.QStyledItemDelegate):
         super(LetterCheckboxDelegeate, self).__init__()
 
     def paint(self, painter, option, index):
-        self.initStyleOption(option, index)
+        checked, color = cell_state(index)
         inner_rect = QtCore.QRect().united(option.rect)
         inner_rect = inner_rect.marginsRemoved(QtCore.QMargins(1, 1, 1, 1))
         # The view hands every cell the same painter, so what is set here
         # must not be left for the next cell to draw with.
         painter.save()
         painter.setPen(QtCore.Qt.NoPen)
-        painter.setBrush(option.backgroundBrush)
-        if option.checkState != QtCore.Qt.CheckState.Checked:
+        painter.setBrush(color)
+        if not checked:
             painter.setPen(QtCore.Qt.gray)
         elif self.hollow(index):
-            color = option.backgroundBrush.color()
             painter.setRenderHint(QtGui.QPainter.Antialiasing)
             painter.setBrush(QtCore.Qt.NoBrush)
             painter.setPen(QtGui.QPen(color, 1.5))
@@ -880,8 +907,7 @@ class LetterCheckboxDelegeate(QtWidgets.QStyledItemDelegate):
                 1, 1, -1, -1), 2, 2)
         else:
             painter.drawRoundedRect(inner_rect, 2, 2)
-            painter.setPen(theme.readable_text(
-                option.backgroundBrush.color()))
+            painter.setPen(theme.readable_text(color))
         painter.drawText(inner_rect, QtCore.Qt.AlignCenter, self.letter)
         painter.restore()
 
@@ -920,10 +946,12 @@ class IconCheckboxDelegate(QtWidgets.QStyledItemDelegate):
     def __init__(self):
         super(IconCheckboxDelegate, self).__init__()
         self.height = LayerTreeView.SIZE
+        # See glyph_pixmap.
+        self._glyphs = {}
 
-    def is_on(self, option):
+    def is_on(self, checked):
         """Whether the toggle is on, which is what the chip shows."""
-        return option.checkState == QtCore.Qt.CheckState.Checked
+        return checked
 
     def draw_glyph(self, painter, on, color):
         """Draws the icon in a GLYPH px box at the origin. The pen is set
@@ -936,15 +964,14 @@ class IconCheckboxDelegate(QtWidgets.QStyledItemDelegate):
         raise NotImplementedError
 
     def paint(self, painter, option, index):
-        self.initStyleOption(option, index)
-        on = self.is_on(option)
+        checked, fill = cell_state(index)
+        on = self.is_on(checked)
         hovered = is_hovered(option, index)
         chip = QtCore.QRectF(option.rect).adjusted(1, 1, -1, -1)
         painter.save()
         painter.setRenderHint(QtGui.QPainter.Antialiasing)
         painter.setPen(QtCore.Qt.NoPen)
         if on:
-            fill = option.backgroundBrush.color()
             color = theme.readable_text(fill)
             if hovered:
                 fill = fill.lighter(115)
@@ -956,15 +983,48 @@ class IconCheckboxDelegate(QtWidgets.QStyledItemDelegate):
                 painter.setBrush(theme.color(theme.HOVER))
                 painter.drawRoundedRect(chip, self.RADIUS, self.RADIUS)
         center = chip.center()
-        painter.translate(center.x() - self.GLYPH / 2.0,
-                          center.y() - self.GLYPH / 2.0)
+        corner = painter.transform().map(QtCore.QPointF(
+            center.x() - self.GLYPH / 2.0, center.y() - self.GLYPH / 2.0))
+        ratio = painter.device().devicePixelRatioF()
+        x, y = corner.x() * ratio, corner.y() * ratio
+        pad = 2 * math.ceil(ratio)
+        glyph = self.glyph_pixmap(on, color, ratio, x % 1, y % 1, pad)
+        painter.resetTransform()
+        painter.drawPixmap(QtCore.QPointF((math.floor(x) - pad) / ratio,
+                                          (math.floor(y) - pad) / ratio),
+                           glyph)
+        painter.restore()
+
+    def glyph_pixmap(self, on, color, ratio, x, y, pad):
+        """The icon, drawn once for each way it is shown and kept: a view
+        paints every cell again each time it is resized.
+
+        :param x: where the icon starts within its first device pixel
+        :param y: and down
+        :param pad: device pixels of room round the icon's box
+        """
+        key = (on, color.rgba(), ratio, round(x, 2), round(y, 2))
+        glyph = self._glyphs.get(key)
+        if glyph is not None:
+            return glyph
+        if len(self._glyphs) > 64:
+            self._glyphs.clear()
+        side = math.ceil(self.GLYPH * ratio) + pad * 2 + 1
+        glyph = QtGui.QPixmap(side, side)
+        glyph.setDevicePixelRatio(ratio)
+        glyph.fill(QtCore.Qt.transparent)
+        painter = QtGui.QPainter(glyph)
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        painter.translate((pad + x) / ratio, (pad + y) / ratio)
         pen = QtGui.QPen(color, self.STROKE)
         pen.setCapStyle(QtCore.Qt.RoundCap)
         pen.setJoinStyle(QtCore.Qt.RoundJoin)
         painter.setPen(pen)
         painter.setBrush(QtCore.Qt.NoBrush)
         self.draw_glyph(painter, on, color)
-        painter.restore()
+        painter.end()
+        self._glyphs[key] = glyph
+        return glyph
 
     def sizeHint(self, option, index):
         return QtCore.QSize(self.height, self.height)
@@ -1099,10 +1159,10 @@ class EyeCheckboxDelegate(IconCheckboxDelegate):
     and runs, which is what sets this apart from mute.
     """
 
-    def is_on(self, option):
+    def is_on(self, checked):
         # The column is checked while the nodes show. What is worth
         # pointing out is a layer that is hidden.
-        return option.checkState != QtCore.Qt.CheckState.Checked
+        return not checked
 
     def draw_glyph(self, painter, on, color):
         line = None
@@ -1216,25 +1276,25 @@ class AliasDelegate(QtWidgets.QStyledItemDelegate):
         self.has_selected = model.data(sel_idx, role=QtCore.Qt.EditRole)
         effected_idx = model.index(row, LayerModel.UNSAVED, parent)
         self.unsaved = model.data(effected_idx, role=QtCore.Qt.EditRole)
-        # Global drawing info
-        self.initStyleOption(option, index)
+        # The name and color, asked for alone, see cell_state.
+        text = model.data(index, QtCore.Qt.DisplayRole) or ''
+        brush = model.data(index, QtCore.Qt.BackgroundRole)
         inner_rect = QtCore.QRect().united(option.rect)
         inner_rect = inner_rect.marginsRemoved(QtCore.QMargins(1, 1, 1, 1))
         # Swatch
         painter.setPen(QtCore.Qt.NoPen)
         painter.setBrush(QtCore.Qt.NoBrush)
-        self.paint_swatch(painter, option.backgroundBrush, inner_rect)
+        self.paint_swatch(painter, brush, inner_rect)
         # BG
         painter.setPen(QtCore.Qt.NoPen)
         painter.setBrush(QtCore.Qt.NoBrush)
-        self.paint_bg(painter, option.backgroundBrush, inner_rect)
+        self.paint_bg(painter, brush, inner_rect)
         # Text
         painter.setPen(QtCore.Qt.NoPen)
         painter.setBrush(QtCore.Qt.NoBrush)
         text_rect = inner_rect.adjusted(inner_rect.height() + 4, 0, 0, 0)
         pre_text_font = painter.font()
-        self.paint_text(painter, option.text, text_rect,
-                        option.backgroundBrush.color())
+        self.paint_text(painter, text, text_rect, brush.color())
         painter.setFont(pre_text_font)
 
     def sizeHint(self, option, index):

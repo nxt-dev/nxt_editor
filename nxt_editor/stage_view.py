@@ -202,6 +202,10 @@ class StageView(QtWidgets.QGraphicsView):
         # again under every node that moves. Panning draws only the strip
         # that comes into view, and zooming starts the pixmap over.
         self.setCacheMode(QtWidgets.QGraphicsView.CacheBackground)
+        # See hold_frame.
+        self._holding_frame = False
+        self._held_frame = None
+        self._drawing_held_frame = False
         # scene
         self._scene = QtWidgets.QGraphicsScene()
         self.setScene(self._scene)
@@ -396,7 +400,71 @@ class StageView(QtWidgets.QGraphicsView):
         self.fps_label.setText(str(round(self.fps)))
         self.frames = 0
 
+    def hold_frame(self, hold):
+        """Keep the graph as last drawn while the panels round it are
+        resized, see paintEvent. Letting go draws it all again.
+
+        :param hold: bool
+        """
+        self._held_frame = None
+        self._holding_frame = False
+        if hold and self.isVisible():
+            # Taken now, between paints: drawing it from inside a paint
+            # would be a paint within a paint.
+            viewport = self.viewport()
+            ratio = viewport.devicePixelRatioF()
+            frame = QtGui.QPixmap(viewport.size() * ratio)
+            frame.setDevicePixelRatio(ratio)
+            self._drawing_held_frame = True
+            try:
+                viewport.render(frame, QtCore.QPoint(),
+                                QtGui.QRegion(viewport.rect()),
+                                QtWidgets.QWidget.DrawWindowBackground)
+            finally:
+                self._drawing_held_frame = False
+            self._held_frame = (self._frame_key(), frame)
+            self._holding_frame = True
+        elif not hold:
+            self.viewport().update()
+
+    def _frame_key(self):
+        """What has to stay the same for a held frame to still fit."""
+        return self.transform(), self.mapToScene(0, 0)
+
+    def paintEvent(self, event):
+        """While a panel splitter is dragged nothing in the graph changes,
+        it only gains or loses room at an edge, so the graph drawn at the
+        start of the drag is put back as it was and only the strip that
+        comes into view is drawn. The overlays, the mini map say, go on
+        top each time, as they keep to the view's edges.
+        """
+        if (self._holding_frame and not self._drawing_held_frame and
+                self._held_frame[0] != self._frame_key()):
+            # The graph moved in the view, the held frame no longer fits.
+            self._holding_frame = False
+            self._held_frame = None
+        if not self._holding_frame or self._drawing_held_frame:
+            super(StageView, self).paintEvent(event)
+            return
+        frame = self._held_frame[1]
+        held_rect = QtCore.QRect(QtCore.QPoint(0, 0),
+                                 frame.size() / frame.devicePixelRatio())
+        uncovered = event.region().subtracted(QtGui.QRegion(held_rect))
+        painter = QtGui.QPainter(self.viewport())
+        painter.drawPixmap(0, 0, frame)
+        self._drawing_held_frame = True
+        try:
+            for rect in uncovered:
+                self.render(painter, QtCore.QRectF(rect), rect)
+        finally:
+            self._drawing_held_frame = False
+        painter.setTransform(self.viewportTransform())
+        self.drawForeground(painter, self.view_rect())
+        painter.end()
+
     def drawForeground(self, painter, rect):
+        if self._drawing_held_frame:
+            return
         super(StageView, self).drawForeground(painter, rect)
         self.frames += 1
         self.draw_snap_plug(painter)

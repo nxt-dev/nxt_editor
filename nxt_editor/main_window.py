@@ -203,6 +203,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._offered_disk_stamps = {}
         self._asking_about_disk = False
         self._was_deactivated = False
+        # The graph keeping its picture through a splitter drag.
+        self._frame_held_by = None
         # The notice about references a graph could not load, kept so it
         # is not collected while it is up.
         self.missing_references_message = None
@@ -492,7 +494,26 @@ class MainWindow(QtWidgets.QMainWindow):
             # up first.
             self._was_deactivated = False
             QtCore.QTimer.singleShot(0, self.check_files_changed_on_disk)
+        elif (event.type() == QtCore.QEvent.MouseButtonPress and
+              event.button() == QtCore.Qt.LeftButton and
+              self.childAt(event.pos()) is None):
+            # Nothing but the splitters between the panels is the window's
+            # own to press. The graph keeps its picture while they move.
+            self.release_held_frame()
+            view = self.view
+            if view:
+                view.hold_frame(True)
+                self._frame_held_by = view
+        elif event.type() == QtCore.QEvent.MouseButtonRelease:
+            self.release_held_frame()
         return super(MainWindow, self).event(event)
+
+    def release_held_frame(self):
+        """Let the graph a splitter drag held draw itself again."""
+        view = self._frame_held_by
+        self._frame_held_by = None
+        if view is not None:
+            view.hold_frame(False)
 
     def check_files_changed_on_disk(self):
         """Offer to reload the current graph's layer files that something
