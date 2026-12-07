@@ -4,7 +4,7 @@ This page summarises what is new in recent releases of **nxt_editor**, and
 in **nxt_core 0.23**.
 Each item links to the part of the docs that explains it in full.
 
-## Unreleased
+## nxt_editor 4.15.0
 
 - **Resizing beside a full Output Log is quick.** The logs lay out and
   draw only the lines on show, and a line over 1,000 characters is broken
@@ -21,6 +21,9 @@ Each item links to the part of the docs that explains it in full.
   editor. While a reply comes in the chat stays where you scroll it, and
   follows the reply again once you are back at the bottom. See
   [AI Assistant](reference.md#ai-assistant).
+- The AI Assistant works on the graph open in the window when you send a
+  message. It could be left without one and say it could not edit the
+  graph.
 - **Meta Data mode** underlines the layers a selected backdrop is on, as
   it does for nodes, and a layer's **Meta Data** menu can **Localize
   Selected**: put what the graph shows of the selected nodes and
@@ -40,6 +43,9 @@ Each item links to the part of the docs that explains it in full.
   and handle like the Workflow Tools', with an arrow at each end in a space
   of its own. Under the mouse only its color changes, so the handle no
   longer shrinks and the arrows no longer cover it.
+- Opening nxt while another nxt has been open for days no longer puts an
+  error in the Output Log about an old log file it could not remove.
+  Needs nxt_core 0.23.1.
 
 ## nxt_editor 4.14.0
 
