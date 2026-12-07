@@ -847,6 +847,58 @@ class AssistantPanelTests(unittest.TestCase):
         self.model.set_node_code_lines.assert_called_once_with(
             '/node', ['print("hi")'])
 
+    def test_a_reply_coming_in_leaves_the_chat_where_it_is_scrolled(self):
+        panel = self.panel
+        panel.resize(400, 300)
+        panel.show()
+        self.fake.reply = ['\n'.join('line {}'.format(i)
+                                      for i in range(200))]
+        self.ask('Long')
+        bar = panel.transcript.verticalScrollBar()
+        self.assertEqual(bar.maximum(), bar.value())
+        # Scrolled up, a reply coming does not move it.
+        bar.setValue(bar.maximum() // 2)
+        middle = bar.value()
+        more = {'role': 'assistant', 'content': 'More\n' * 50}
+        panel.messages.append(more)
+        panel.render()
+        self.assertEqual(middle, bar.value())
+        # Back at the bottom, it follows the reply again.
+        bar.setValue(bar.maximum())
+        more['content'] += 'Even more\n' * 50
+        panel.render()
+        self.assertEqual(bar.maximum(), bar.value())
+
+    def test_a_node_link_selects_and_frames_it(self):
+        shown = []
+        self.panel.show_attr.connect(shown.append)
+        self.panel.on_link_clicked(QtCore.QUrl('nxt-node:/rig/arm'))
+        self.model.select_and_frame.assert_called_once_with('/rig/arm')
+        self.assertEqual([], shown)
+        self.panel.on_link_clicked(QtCore.QUrl('nxt-node:/rig/arm.side'))
+        self.model.select_and_frame.assert_called_with('/rig/arm')
+        self.assertEqual(['side'], shown)
+
+    def test_a_graph_link_opens_it_in_the_editor(self):
+        folder = tempfile.mkdtemp(prefix='nxt_links_')
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        path = os.path.join(folder, 'rig.nxt')
+        open(path, 'w').close()
+        opened = []
+        self.panel.open_graph.connect(opened.append)
+        self.panel.on_link_clicked(QtCore.QUrl.fromLocalFile(path))
+        self.assertEqual(1, len(opened))
+        self.assertTrue(os.path.samefile(path, opened[0]))
+
+    def test_nodes_in_a_reply_are_links(self):
+        self.model.node_exists.side_effect = lambda path: path == '/rig'
+        self.model.node_is_implied.return_value = False
+        self.fake.reply = ['Look at /rig and /nope']
+        self.ask('Where?')
+        html = self.panel.transcript.toHtml()
+        self.assertIn('href="nxt-node:/rig"', html)
+        self.assertNotIn('nxt-node:/nope', html)
+
     def test_a_failure_puts_the_question_back(self):
         def broken(*args, **kwargs):
             raise web.WebError('No credit left (402)')
@@ -1921,6 +1973,52 @@ class MainWindowTests(unittest.TestCase):
         self.assertFalse(self.win.ai_assistant.isHidden())
         self.win.on_ai_enabled_changed(False)
         self.assertTrue(self.win.ai_assistant.isHidden())
+
+
+class LinksInTheWindow(unittest.TestCase):
+    """A link in the chat goes to its node, attribute or graph."""
+
+    def setUp(self):
+        from nxt_editor import stage_model
+        from nxt_editor.main_window import MainWindow
+        self.tmp = tempfile.mkdtemp(prefix='nxt_ai_links_')
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        path = os.path.join(self.tmp, 'links.nxt')
+        with open(path, 'w') as fp:
+            json.dump({'version': '1.17', 'alias': 'links',
+                       'nodes': {'/a': {'attrs': {'side': {'value': 'L'}}},
+                                 '/b': {}}}, fp)
+        self.win = MainWindow(filepath=path)
+        self.win.show()
+        app.processEvents()
+        self.model = self.win.get_current_view().model
+
+        def close():
+            unsaved = mock.patch.object(stage_model.StageModel,
+                                        'get_unsaved_changes',
+                                        return_value=[])
+            with unsaved:
+                self.win.close()
+                app.processEvents()
+            self.win.deleteLater()
+            app.processEvents()
+        self.addCleanup(close)
+
+    def test_an_attribute_link_shows_its_row(self):
+        panel = self.win.ai_assistant
+        panel.on_link_clicked(QtCore.QUrl('nxt-node:/a.side'))
+        app.processEvents()
+        self.assertEqual(['/a'], self.model.selection)
+        self.assertEqual({'side'},
+                         self.win.property_editor.get_selected_attr_names())
+
+    def test_the_open_graph_decides_what_links(self):
+        links = self.win.ai_assistant.links()
+        self.assertEqual('nxt-node:/b', links.href('/b'))
+        self.assertEqual('nxt-node:/a.side', links.href('/a.side'))
+        self.assertIsNone(links.href('/c'))
+        self.assertIsNone(links.href('/nope'))
+        self.assertIsNone(links.href('/a.nope'))
 
 
 if __name__ == '__main__':

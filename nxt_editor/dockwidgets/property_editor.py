@@ -1048,6 +1048,26 @@ class PropertyEditor(DockWidgetBase):
             text = self.attr_filter_field.text()
         self.proxy_model.set_filter_text(text)
 
+    def show_attr(self, attr_name):
+        """Bring the editor forward with the attribute's row selected and
+        in view, clearing a filter that hides it."""
+        rows = [row for row, data in enumerate(self.model.get_data())
+                if data and data[0] == attr_name]
+        if not rows:
+            return
+        source = self.model.index(rows[0], 0)
+        index = self.proxy_model.mapFromSource(source)
+        if not index.isValid() and self.attr_filter_field.text():
+            self.attr_filter_field.clear()
+            self.filter_attrs('')
+            index = self.proxy_model.mapFromSource(source)
+        if not index.isValid():
+            return
+        self.show()
+        self.raise_()
+        self.table_view.selectRow(index.row())
+        self.table_view.scrollTo(index)
+
     def get_selected_attr_names(self):
         selection = self.table_view.selectedIndexes()
         attr_names = set()

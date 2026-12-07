@@ -5,15 +5,20 @@ with the day shown wherever it changes, as chat apps do. Replies
 are Markdown: headings, lists, quotes, links, bold, italics and inline code
 are shown as such, and fenced code is colored the way the code editor
 colors it. Plain Python only, so nothing is needed in any host.
+
+With a Links, whatever names a place can be clicked to go there: node and
+attribute paths of the open graph, and files and folders that are there.
 """
 # Builtin
 import datetime
 import html
 import io
 import keyword
+import os
 import re
 import token
 import tokenize
+from urllib.parse import quote
 
 # Internal
 from nxt_editor import theme
@@ -183,6 +188,103 @@ def code_block(code, language=''):
                 bg=COLORS['code_bg'], head=head, mono=MONO, body=body)
 
 
+# Links to places
+#: The scheme of a link to a node, or to an attribute as /node.attr.
+NODE_SCHEME = 'nxt-node'
+_NODE_PATH = re.compile(r'^(/\w+)+(\.\w+)?$')
+# Anything shaped like a path: /a/b, C:\a or C:/a. Not inside a word, so
+# "and/or" and "1/2" stay text.
+_PATH = re.compile(r'(?<![\w/\\:.~])((?:[A-Za-z]:)?[\\/]'
+                   r'[^\s<>"\'`|*?,;()\[\]{}]*)')
+_PATH_END = '.:!?'
+
+
+class Links(object):
+    """What in the chat links to somewhere: the nodes and attributes of
+    the graph that is open, and files and folders on disk. Only what is
+    there is linked, so a path that is not stays text.
+
+    :param is_node: says whether a node path is in the graph
+    :param has_attr: says whether a node has an attribute, by name
+    :param is_file: says whether a path is a file or folder on disk
+    """
+
+    def __init__(self, is_node=None, has_attr=None, is_file=os.path.exists):
+        self.is_node = is_node or (lambda path: False)
+        self.has_attr = has_attr or (lambda path, name: False)
+        self.is_file = is_file
+        self._known = {}
+
+    def href(self, text):
+        """Where text, all of it, links to, or None."""
+        if text not in self._known:
+            self._known[text] = self._href(text)
+        return self._known[text]
+
+    def _href(self, text):
+        if _NODE_PATH.match(text):
+            node, _, attr = text.partition('.')
+            if self.is_node(node) and (not attr or
+                                       self.has_attr(node, attr)):
+                return '{}:{}'.format(NODE_SCHEME, text)
+        if os.name == 'nt' and text[:1] in '/\\':
+            # Without a drive it is a folder of whichever drive is current,
+            # which is not what a node path that is not there means.
+            return None
+        if len(text) > 1 and self.is_file(text):
+            return file_url(text)
+        return None
+
+
+def file_url(path):
+    """A file:// link to path."""
+    path = os.path.abspath(path).replace('\\', '/')
+    if not path.startswith('/'):
+        path = '/' + path
+    return 'file://' + quote(path, safe='/:')
+
+
+def node_link(url_path):
+    """The node path and attribute name (or '') a node link goes to."""
+    node, _, attr = url_path.partition('.')
+    return node, attr
+
+
+def _anchor(href, inner):
+    return '<a href="{}" style="color:{}">{}</a>'.format(
+        html.escape(href), COLORS['link'], inner)
+
+
+def _link_paths(text, links, keep):
+    """text with the paths in it that go somewhere kept as links."""
+    def link(match):
+        found = match.group(1)
+        path = found.rstrip(_PATH_END)
+        tail = found[len(path):]
+        href = links.href(path)
+        if href is None and '.' in path and _NODE_PATH.match(path):
+            # An attribute the node does not have: the node, then text.
+            node, _, rest = path.partition('.')
+            href, path, tail = links.href(node), node, '.' + rest + tail
+        if href is None:
+            return found
+        return keep(_anchor(href, html.escape(path))) + tail
+    return _PATH.sub(link, text)
+
+
+def linked(text, links=None):
+    """Plain text as HTML, with its paths linked."""
+    if links is None:
+        return html.escape(text)
+    kept = []
+
+    def keep(snippet):
+        kept.append(snippet)
+        return '\x00{}\x00'.format(len(kept) - 1)
+    text = html.escape(_link_paths(text, links, keep), quote=False)
+    return re.sub('\x00(\\d+)\x00', lambda m: kept[int(m.group(1))], text)
+
+
 # Markdown
 _INLINE_CODE = re.compile(r'`([^`\n]+)`')
 _LINK = re.compile(r'\[([^\]\n]+)\]\((https?://[^)\s]+)\)')
@@ -193,19 +295,24 @@ _ITALIC = re.compile(r'(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])|'
 _STRIKE = re.compile(r'~~(.+?)~~')
 
 
-def inline(text):
-    """One line of Markdown as HTML."""
+def inline(text, links=None):
+    """One line of Markdown as HTML, with what goes somewhere linked when
+    there are links."""
     kept = []
 
     def keep(snippet):
         kept.append(snippet)
         return '\x00{}\x00'.format(len(kept) - 1)
 
-    text = _INLINE_CODE.sub(lambda m: keep(
-        '<span style="font-family:{}; background-color:{}; color:{}">'
-        '&nbsp;{}&nbsp;</span>'.format(MONO, COLORS['inline_code_bg'],
-                                       COLORS['inline_code'],
-                                       html.escape(m.group(1)))), text)
+    def code(match):
+        snippet = ('<span style="font-family:{}; background-color:{}; '
+                   'color:{}">&nbsp;{}&nbsp;</span>'.format(
+                       MONO, COLORS['inline_code_bg'], COLORS['inline_code'],
+                       html.escape(match.group(1))))
+        href = links and links.href(match.group(1).strip())
+        return keep(_anchor(href, snippet) if href else snippet)
+
+    text = _INLINE_CODE.sub(code, text)
     text = _LINK.sub(lambda m: keep('<a href="{}" style="color:{}">{}</a>'
                                     .format(html.escape(m.group(2)),
                                             COLORS['link'],
@@ -213,6 +320,8 @@ def inline(text):
     text = _URL.sub(lambda m: keep('<a href="{0}" style="color:{1}">{0}</a>'
                                    .format(html.escape(m.group(1)),
                                            COLORS['link'])), text)
+    if links is not None:
+        text = _link_paths(text, links, keep)
     text = html.escape(text, quote=False)
     text = _BOLD.sub(lambda m: '<b>{}</b>'.format(m.group(1) or m.group(2)),
                      text)
@@ -231,7 +340,7 @@ _SIZES = {1: 'x-large', 2: 'large', 3: 'medium', 4: 'medium', 5: 'small',
           6: 'small'}
 
 
-def markdown(text):
+def markdown(text, links=None):
     """Markdown as HTML, for the parts of it a chat reply uses."""
     out = []
     lines = (text or '').split('\n')
@@ -242,7 +351,8 @@ def markdown(text):
     def end_paragraph():
         if paragraph:
             out.append('<p style="margin-top:2px; margin-bottom:6px">{}</p>'
-                       .format('<br>'.join(inline(l) for l in paragraph)))
+                       .format('<br>'.join(inline(l, links)
+                                          for l in paragraph)))
             del paragraph[:]
 
     def end_list():
@@ -281,7 +391,7 @@ def markdown(text):
             out.append('<p style="font-size:{}; font-weight:bold; color:{}; '
                        'margin-top:6px; margin-bottom:4px">{}</p>'.format(
                            _SIZES[level], COLORS['heading'],
-                           inline(heading.group(2))))
+                           inline(heading.group(2), links)))
         elif _RULE.match(line):
             end_paragraph()
             list_kind = end_list()
@@ -295,14 +405,14 @@ def markdown(text):
                            .format(kind))
                 list_kind = kind
             out.append('<li>{}</li>'.format(
-                inline((bullet or numbered).group(2))))
+                inline((bullet or numbered).group(2), links)))
         elif line.lstrip().startswith('>'):
             end_paragraph()
             list_kind = end_list()
             out.append('<p style="color:{}; font-style:italic; '
                        'margin-left:12px">{}</p>'.format(
                            COLORS['quote'],
-                           inline(line.lstrip()[1:].strip())))
+                           inline(line.lstrip()[1:].strip(), links)))
         else:
             if list_kind:
                 list_kind = end_list()
@@ -371,21 +481,23 @@ def _block(name, name_color, background, body, when=None):
                                                  body)
 
 
-def changes_html(message):
+def changes_html(message, links=None):
     """What a reply changed in the graph, and what it could not."""
     parts = []
     if message.get('note'):
         parts.append('<p style="color:{}; font-style:italic">{}</p>'.format(
-            COLORS['note'], inline(message['note'])))
+            COLORS['note'], inline(message['note'], links)))
     done = message.get('done') or []
     failed = message.get('failed') or []
     if done:
-        items = ''.join('<li>{}</li>'.format(inline(d)) for d in done)
+        items = ''.join('<li>{}</li>'.format(inline(d, links))
+                        for d in done)
         parts.append(_block('Changed the graph (Ctrl+Z undoes it all)',
                             COLORS['done_name'], COLORS['done_bg'],
                             '<ul style="margin:0">{}</ul>'.format(items)))
     if failed:
-        items = ''.join('<li>{}</li>'.format(inline(f)) for f in failed)
+        items = ''.join('<li>{}</li>'.format(inline(f, links))
+                        for f in failed)
         parts.append(_block('Could not', COLORS['failed_name'],
                             COLORS['failed_bg'],
                             '<ul style="margin:0">{}</ul>'.format(items)))
@@ -415,13 +527,13 @@ def pictures_html(paths):
     return '<p>{}</p>'.format('&nbsp;'.join(shown))
 
 
-def user_html(text, when=None, pictures=None):
+def user_html(text, when=None, pictures=None, links=None):
     return _block('You', COLORS['user_name'], COLORS['user_bg'],
-                  pictures_html(pictures) + (markdown(text) if text else ''),
-                  when)
+                  pictures_html(pictures) +
+                  (markdown(text, links) if text else ''), when)
 
 
-def activity_html(steps):
+def activity_html(steps, links=None):
     """What the assistant did with its tools: a line for each step, with a
     dot colored by what kind of step it was."""
     if not steps:
@@ -449,10 +561,10 @@ def activity_html(steps):
     for mark, color, label, detail in rows:
         if detail:
             label = '{}: <span style="color:{}">{}</span>'.format(
-                html.escape(label), COLORS['failed_name'],
+                linked(label, links), COLORS['failed_name'],
                 html.escape(detail[:200]))
         else:
-            label = html.escape(label)
+            label = linked(label, links)
         html_rows.append(
             '<tr><td width="14" style="color:{}">{}</td>'
             '<td style="color:{}">{}</td></tr>'.format(
@@ -461,9 +573,11 @@ def activity_html(steps):
             'margin-bottom:6px">{}</table>').format(''.join(html_rows))
 
 
-def reply_html(name, text, changes='', when=None, activity=None):
+def reply_html(name, text, changes='', when=None, activity=None,
+               links=None):
     return _block(name, COLORS['reply_name'], COLORS['reply_bg'],
-                  activity_html(activity) + markdown(text) + changes, when)
+                  activity_html(activity, links) + markdown(text, links) +
+                  changes, when)
 
 
 def thinking_html(name):

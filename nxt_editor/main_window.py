@@ -325,6 +325,8 @@ class MainWindow(QtWidgets.QMainWindow):
         # place for it, but hidden while the assistant is off.
         self.ai_assistant = AiAssistant(parent=self)
         self.ai_assistant.open_settings.connect(self.open_ai_settings)
+        self.ai_assistant.open_graph.connect(self.load_file)
+        self.ai_assistant.show_attr.connect(self.property_editor.show_attr)
         self.addDockWidget(QtCore.Qt.RightDockWidgetArea, self.ai_assistant)
         self.ai_assistant.hide()
         # Pages of Preferences, made the first time they are shown.

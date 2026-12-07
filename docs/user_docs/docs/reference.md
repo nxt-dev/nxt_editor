@@ -966,6 +966,17 @@ you ask it something.
    nodes to show you, green for changing the graph, orange for running code,
    and a red cross for a step that could not be done. Changes it made are
    listed in a green box under the reply.
+
+    Anything in the chat that names a place is a link. A node path
+    selects the node and frames it in the graph, opening any collapsed node
+    it is under. An attribute, as `/node.attr`, does the same and selects
+    the attribute in the Property Editor. A `.nxt` file opens in the
+    editor; other files and folders open as your system opens them. Only
+    nodes and attributes in the open graph, and files that are there, are
+    links.
+
+    While a reply comes in, the chat stays where you scroll it. Scroll
+    back to the bottom and it follows the reply again.
 4. **Apply Code** and **Copy Code** show when a reply has a block of code.
    **Apply Code** puts it in the selected node, and undo puts the old code
    back. **Copy Code** copies it.

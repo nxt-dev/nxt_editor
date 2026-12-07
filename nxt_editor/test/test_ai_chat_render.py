@@ -1,10 +1,15 @@
-"""How the AI Assistant panel shows the chat: blocks, Markdown and code."""
+"""How the AI Assistant panel shows the chat: blocks, Markdown, code and
+links to the places it names."""
 # Builtin
+import os
+import re
+import shutil
 import sys
+import tempfile
 import unittest
 
 # External
-from Qt import QtGui, QtWidgets
+from Qt import QtCore, QtGui, QtWidgets
 
 # Internal
 from nxt_editor.ai import chat_render
@@ -122,6 +127,76 @@ class Messages(unittest.TestCase):
         self.assertIn('Made /a', text)
         self.assertIn('There is no node /b', text)
         self.assertEqual('', chat_render.changes_html({}))
+
+
+NODES = {'/rig', '/rig/arm', '/rig_workflow/file_io'}
+ATTRS = {('/rig/arm', 'side')}
+
+
+def links():
+    return chat_render.Links(
+        is_node=NODES.__contains__,
+        has_attr=lambda path, name: (path, name) in ATTRS)
+
+
+def hrefs(html):
+    return re.findall(r'href="([^"]*)"', html)
+
+
+class LinksToPlaces(unittest.TestCase):
+
+    def test_node_paths_go_to_their_node(self):
+        html = chat_render.markdown(
+            'Look at /rig/arm and /rig_workflow/file_io.', links())
+        self.assertEqual(['nxt-node:/rig/arm',
+                          'nxt-node:/rig_workflow/file_io'], hrefs(html))
+        self.assertEqual('Look at /rig/arm and /rig_workflow/file_io.',
+                         plain(html))
+
+    def test_a_node_path_in_code_goes_there_too(self):
+        html = chat_render.inline('`/rig/arm`', links())
+        self.assertEqual(['nxt-node:/rig/arm'], hrefs(html))
+
+    def test_an_attribute_goes_to_its_node_and_attribute(self):
+        html = chat_render.inline('Set /rig/arm.side.', links())
+        self.assertEqual(['nxt-node:/rig/arm.side'], hrefs(html))
+        self.assertEqual(('/rig/arm', 'side'),
+                         chat_render.node_link('/rig/arm.side'))
+
+    def test_an_attribute_it_lacks_links_only_the_node(self):
+        html = chat_render.inline('/rig/arm.nope', links())
+        self.assertEqual(['nxt-node:/rig/arm'], hrefs(html))
+        self.assertEqual('/rig/arm.nope', plain(html))
+
+    def test_what_is_not_there_stays_text(self):
+        for text in ('/rig/leg', 'and/or', '1/2', '/rig/armx'):
+            self.assertEqual([], hrefs(chat_render.inline(text, links())),
+                             text)
+
+    def test_files_and_folders_on_disk_open(self):
+        folder = tempfile.mkdtemp(prefix='nxt_links_')
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        path = os.path.join(folder, 'rig.nxt')
+        open(path, 'w').close()
+        html = chat_render.inline('Saved {}, in {}'.format(path, folder),
+                                  links())
+        self.assertEqual([chat_render.file_url(path),
+                          chat_render.file_url(folder)], hrefs(html))
+        url = QtCore.QUrl(hrefs(html)[0])
+        self.assertTrue(url.isLocalFile())
+        self.assertTrue(os.path.samefile(path, url.toLocalFile()))
+
+    def test_steps_and_changes_link_too(self):
+        steps = chat_render.activity_html(
+            [{'label': 'Read /rig/arm', 'kind': 'read', 'state': 'done'}],
+            links())
+        self.assertEqual(['nxt-node:/rig/arm'], hrefs(steps))
+        changes = chat_render.changes_html({'done': ['Deleted /rig']},
+                                           links())
+        self.assertEqual(['nxt-node:/rig'], hrefs(changes))
+
+    def test_without_links_nothing_is_linked(self):
+        self.assertEqual([], hrefs(chat_render.markdown('/rig/arm')))
 
 
 if __name__ == '__main__':

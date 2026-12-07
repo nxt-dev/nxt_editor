@@ -15,6 +15,12 @@ Each item links to the part of the docs that explains it in full.
   its picture while a splitter moves and draws only what comes into view,
   and the Layer Manager, Build view and Property Editor draw their rows in
   a third to a half of the time they took.
+- **The AI Assistant links to what it names.** Click a node path in the
+  chat to select and frame the node, an attribute to see it in the
+  Property Editor, or a file or folder to open it, a `.nxt` file in the
+  editor. While a reply comes in the chat stays where you scroll it, and
+  follows the reply again once you are back at the bottom. See
+  [AI Assistant](reference.md#ai-assistant).
 - **Meta Data mode** underlines the layers a selected backdrop is on, as
   it does for nodes, and a layer's **Meta Data** menu can **Localize
   Selected**: put what the graph shows of the selected nodes and
