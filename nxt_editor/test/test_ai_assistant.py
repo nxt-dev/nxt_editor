@@ -2012,6 +2012,14 @@ class LinksInTheWindow(unittest.TestCase):
         self.assertEqual({'side'},
                          self.win.property_editor.get_selected_attr_names())
 
+    def test_a_panel_left_without_the_graph_takes_it_on_sending(self):
+        panel = self.win.ai_assistant
+        panel.set_stage_model(None)
+        with mock.patch('nxt_editor.dockwidgets.ai_assistant.ChatThread'):
+            panel.send('Hello')
+        self.assertIs(self.model, panel.stage_model)
+        self.assertTrue(panel.can_edit)
+
     def test_the_open_graph_decides_what_links(self):
         links = self.win.ai_assistant.links()
         self.assertEqual('nxt-node:/b', links.href('/b'))

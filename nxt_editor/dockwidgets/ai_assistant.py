@@ -408,6 +408,24 @@ class AiAssistant(DockWidgetBase):
     def on_selection_changed(self, *_args):
         self.update_buttons()
 
+    def follow_window_graph(self):
+        """Work on the graph the window shows. The panel is handed it as
+        tabs change, but once it was left with none while a graph was
+        open, and every reply said it could not see or edit the graph.
+        Asked before each message, so that cannot last.
+        """
+        window = self.parent()
+        current = getattr(window, 'get_current_view', None)
+        view = current() if current else None
+        model = getattr(view, 'model', None)
+        if model is None or model is self.stage_model:
+            return
+        logger.warning('The AI Assistant had %s, not the open graph. '
+                       'It now has the open graph.',
+                       'no graph' if self.stage_model is None
+                       else 'another graph')
+        self.set_stage_model(model)
+
     # Providers
     def provider(self):
         provider_id = self.provider_combo.currentData()
@@ -605,6 +623,7 @@ class AiAssistant(DockWidgetBase):
         pictures = list(self.pending_pictures)
         if not (text or pictures) or self.busy:
             return
+        self.follow_window_graph()
         provider = self.provider()
         model = self.model_combo.currentText()
         if not model:
