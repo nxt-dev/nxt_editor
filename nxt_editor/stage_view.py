@@ -29,7 +29,7 @@ from nxt_editor.layer_color_dialog import LayerColorDialog
 from nxt_editor.mini_map import MiniMap, node_scene_rect
 from nxt_editor.mode_outline import ModeOutline, meta_mode_text
 from nxt_editor.commands import *
-from nxt_editor import colors
+from nxt_editor import colors, exec_icons
 from .user_dir import USER_PREF, user_prefs
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
@@ -202,6 +202,10 @@ class StageView(QtWidgets.QGraphicsView):
         # again under every node that moves. Panning draws only the strip
         # that comes into view, and zooming starts the pixmap over.
         self.setCacheMode(QtWidgets.QGraphicsView.CacheBackground)
+        # See hold_frame.
+        self._holding_frame = False
+        self._held_frame = None
+        self._drawing_held_frame = False
         # scene
         self._scene = QtWidgets.QGraphicsScene()
         self.setScene(self._scene)
@@ -396,7 +400,84 @@ class StageView(QtWidgets.QGraphicsView):
         self.fps_label.setText(str(round(self.fps)))
         self.frames = 0
 
+    def hold_frame(self, hold):
+        """Keep the graph as last drawn while the panels round it are
+        resized, see paintEvent. Letting go draws it all again.
+
+        :param hold: bool
+        """
+        self._held_frame = None
+        self._holding_frame = False
+        if hold and self.isVisible():
+            # Taken now, between paints: drawing it from inside a paint
+            # would be a paint within a paint.
+            viewport = self.viewport()
+            ratio = viewport.devicePixelRatioF()
+            frame = QtGui.QPixmap(viewport.size() * ratio)
+            frame.setDevicePixelRatio(ratio)
+            self._drawing_held_frame = True
+            try:
+                viewport.render(frame, QtCore.QPoint(),
+                                QtGui.QRegion(viewport.rect()),
+                                QtWidgets.QWidget.DrawWindowBackground)
+            finally:
+                self._drawing_held_frame = False
+            self._held_frame = (self._frame_key(), frame)
+            self._holding_frame = True
+        elif not hold:
+            self.viewport().update()
+
+    def _frame_key(self):
+        """What has to stay the same for a held frame to still fit."""
+        return self.transform(), self.mapToScene(0, 0)
+
+    def paintEvent(self, event):
+        """While a panel splitter is dragged nothing in the graph changes,
+        it only gains or loses room at an edge, so the graph drawn at the
+        start of the drag is put back as it was and only the strip that
+        comes into view is drawn. The overlays, the mini map say, go on
+        top each time, as they keep to the view's edges.
+        """
+        if (self._holding_frame and not self._drawing_held_frame and
+                self._held_frame[0] != self._frame_key()):
+            # The graph moved in the view, the held frame no longer fits.
+            self._holding_frame = False
+            self._held_frame = None
+        if not self._holding_frame or self._drawing_held_frame:
+            super(StageView, self).paintEvent(event)
+            return
+        frame = self._held_frame[1]
+        # Whole pixels of the frame only: with a fractional scale its last
+        # column can be part blank.
+        ratio = frame.devicePixelRatio()
+        held_rect = QtCore.QRect(0, 0, int(frame.width() / ratio),
+                                 int(frame.height() / ratio))
+        uncovered = event.region().subtracted(QtGui.QRegion(held_rect))
+        if not uncovered.isEmpty():
+            # The view's own painting, of the strip alone, so what comes
+            # into view is found and drawn just as it is without a held
+            # frame. render() draws the items another way, without the
+            # view, and could leave out what was off the edge before.
+            # First, as the view lays its whole kept grid down before the
+            # items, over everything already there.
+            self._drawing_held_frame = True
+            try:
+                super(StageView, self).paintEvent(
+                    QtGui.QPaintEvent(uncovered))
+            finally:
+                self._drawing_held_frame = False
+        painter = QtGui.QPainter(self.viewport())
+        painter.drawPixmap(0, 0, frame)
+        painter.end()
+        painter = QtGui.QPainter(self.viewport())
+        painter.setRenderHints(self.renderHints())
+        painter.setTransform(self.viewportTransform())
+        self.drawForeground(painter, self.view_rect())
+        painter.end()
+
     def drawForeground(self, painter, rect):
+        if self._drawing_held_frame:
+            return
         super(StageView, self).drawForeground(painter, rect)
         self.frames += 1
         self.draw_snap_plug(painter)
@@ -404,6 +485,27 @@ class StageView(QtWidgets.QGraphicsView):
 
     def focusInEvent(self, event):
         super(StageView, self).focusInEvent(event)
+
+    def take_focus_for_meta_data_mode(self):
+        """In Meta Data mode the graph takes the keyboard when the mouse
+        comes onto it or scrolls it, so Delete takes the selection's meta
+        data off a layer just picked in the Layer Manager without a node
+        being clicked again. Never from a field being typed in, and never
+        from another window."""
+        if not self.model.meta_data_mode or self.hasFocus():
+            return
+        if not self.isActiveWindow():
+            return
+        focused = QtWidgets.QApplication.focusWidget()
+        typing = (QtWidgets.QLineEdit, QtWidgets.QTextEdit,
+                  QtWidgets.QPlainTextEdit, QtWidgets.QAbstractSpinBox)
+        if isinstance(focused, typing):
+            return
+        self.setFocus(QtCore.Qt.MouseFocusReason)
+
+    def enterEvent(self, event):
+        self.take_focus_for_meta_data_mode()
+        super(StageView, self).enterEvent(event)
 
     def focusOutEvent(self, event):
         self.zooming = False
@@ -1881,6 +1983,8 @@ class StageView(QtWidgets.QGraphicsView):
             if graphic.selected != selected:
                 graphic.selected = selected
                 graphic.update()
+        # Known to the model too, see StageModel.set_backdrop_selection.
+        self.model.set_backdrop_selection(self.selected_backdrops)
 
     def backdrop_contents(self, graphic):
         """What moves with a backdrop: every top level node whose middle is
@@ -2750,6 +2854,7 @@ class StageView(QtWidgets.QGraphicsView):
                     item.collapse_node()
 
     def wheelEvent(self, event):
+        self.take_focus_for_meta_data_mode()
         self._view_pos = event.position().toPoint()
         self._scene_pos = self.mapToScene(self._view_pos)
 
@@ -3031,7 +3136,8 @@ class StageView(QtWidgets.QGraphicsView):
         menu = QtWidgets.QMenu(parent or self)
         if hov_path:
             exec_hovered_text = 'Execute {}'.format(hov_path)
-            exec_hovered_action = menu.addAction(exec_hovered_text)
+            exec_hovered_action = menu.addAction(
+                exec_icons.execute_selected(), exec_hovered_text)
 
             def exec_hovered():
                 self.model.execute_nodes([hov_path])

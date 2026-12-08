@@ -149,9 +149,10 @@ class Classic(LookCase):
         theme.use_look(theme.LOOK_CLASSIC)
 
     def test_the_original_sheet_is_used_as_it_was_written(self):
+        # With the scroll bars every look has after it.
         sheet = nxt_editor.stylesheet()
-        self.assertEqual(nxt_editor._read_resource(nxt_editor.STYLESHEET),
-                         sheet)
+        self.assertEqual(nxt_editor._read_resource(nxt_editor.STYLESHEET) +
+                         '\n' + theme.fill(theme.SCROLLBAR_SHEET), sheet)
         self.assertIn('#148CD2', sheet)
 
     def test_sheets_written_for_the_old_colors_keep_them(self):
@@ -182,13 +183,14 @@ class Host(LookCase):
         theme.use_look(theme.LOOK_HOST)
 
     def test_the_editor_styles_next_to_nothing_itself(self):
-        # Dock titles and tabs only; the host draws the rest.
+        # Dock titles, tabs and scroll bars only; the host draws the rest.
         sheet = nxt_editor.stylesheet()
-        self.assertEqual(theme.fill(theme.HOST_SHEET), sheet)
+        self.assertEqual(theme.fill(theme.HOST_SHEET) + '\n' +
+                         theme.fill(theme.SCROLLBAR_SHEET), sheet)
         self.assertNotIn('QPushButton', sheet)
-        styled = set(line.split('::')[0] for line in sheet.splitlines()
-                     if line.endswith('{'))
-        self.assertEqual({'QDockWidget', 'QTabBar'}, styled)
+        styled = set(line.split('::')[0].split(':')[0].split(',')[0].strip()
+                     for line in sheet.splitlines() if line.endswith('{'))
+        self.assertEqual({'QDockWidget', 'QTabBar', 'QScrollBar'}, styled)
 
     def test_text_is_the_size_the_host_uses(self):
         self.assertEqual(app.font().pointSizeF(), theme.font().pointSizeF())
@@ -428,6 +430,54 @@ class LookPreference(LookCase):
         self.assertEqual(theme.LOOK_CLASSIC, editor.currentData())
         self.assertFalse(editor.isEnabled())
         self.assertIn(theme.LOOK_ENV_VAR, editor.toolTip())
+
+
+class ScrollBars(LookCase):
+    """Every look has the same scroll bars, and nothing about one moves
+    under the mouse: the old ones shrank on hover and their arrows came
+    back over the handle."""
+
+    def bar_parts(self, look):
+        theme.use_look(look)
+        widget = QtWidgets.QListWidget()
+        self.addCleanup(widget.deleteLater)
+        widget.setStyleSheet(nxt_editor.stylesheet())
+        widget.addItems(['item {}'.format(i) for i in range(80)])
+        widget.resize(200, 200)
+        widget.show()
+        app.processEvents()
+        bar = widget.verticalScrollBar()
+
+        def parts(hovered):
+            option = QtWidgets.QStyleOptionSlider()
+            bar.initStyleOption(option)
+            if hovered:
+                option.state |= QtWidgets.QStyle.State_MouseOver
+                option.activeSubControls = QtWidgets.QStyle.SC_ScrollBarSlider
+            style = bar.style()
+            return [style.subControlRect(QtWidgets.QStyle.CC_ScrollBar,
+                                         option, part, bar)
+                    for part in (QtWidgets.QStyle.SC_ScrollBarSlider,
+                                 QtWidgets.QStyle.SC_ScrollBarSubLine,
+                                 QtWidgets.QStyle.SC_ScrollBarAddLine)]
+        return parts(False), parts(True)
+
+    def test_in_every_look(self):
+        for look in (theme.LOOK_MODERN, theme.LOOK_CLASSIC):
+            with self.subTest(look=look):
+                theme.use_look(look)
+                self.assertIn(theme.fill(theme.SCROLLBAR_SHEET),
+                              nxt_editor.stylesheet())
+
+    def test_hovering_moves_nothing_and_the_arrows_are_clear(self):
+        for look in (theme.LOOK_MODERN, theme.LOOK_CLASSIC):
+            with self.subTest(look=look):
+                rest, hovered = self.bar_parts(look)
+                self.assertEqual(rest, hovered)
+                handle, up, down = rest
+                self.assertFalse(handle.intersects(up))
+                self.assertFalse(handle.intersects(down))
+                self.assertGreater(up.height(), 0)
 
 
 if __name__ == '__main__':

@@ -505,6 +505,121 @@ _SHEET_IMAGES = {
     'STRIPES_IMAGE': ('<path d="M0 16L16 0M-1 1L1 -1M15 17L17 15"/>',
                       16, 16, lambda: mix(SUNKEN, TEXT, 0.09).name(), 1),
 }
+# A scroll bar's arrows, see SCROLLBAR_SHEET: dim, and in the text's color
+# under the mouse.
+_ARROWS = {'UP': 'M3 7.5L6 4.5L9 7.5', 'DOWN': 'M3 4.5L6 7.5L9 4.5',
+           'LEFT': 'M7.5 3L4.5 6L7.5 9', 'RIGHT': 'M4.5 3L7.5 6L4.5 9'}
+for _direction, _shape in _ARROWS.items():
+    _SHEET_IMAGES['ARROW_{}_IMAGE'.format(_direction)] = (
+        '<path d="{}"/>'.format(_shape), 12, 12, lambda: TEXT_FAINT, 1.6)
+    _SHEET_IMAGES['ARROW_{}_HOVER_IMAGE'.format(_direction)] = (
+        '<path d="{}"/>'.format(_shape), 12, 12, lambda: TEXT, 1.6)
+
+# Every scroll bar in the editor, in every look, the host's too: a rounded
+# track in the raised color with a rounded handle, and an arrow at each
+# end, in a space of its own so it never sits on the handle. Under the
+# mouse only colors change, so nothing moves or shrinks.
+SCROLLBAR_SHEET = '''
+QScrollBar:vertical {
+    background: {RAISED};
+    width: 14px;
+    margin: 14px 2px 14px 2px;
+    border: none;
+    border-radius: 5px;
+}
+QScrollBar:horizontal {
+    background: {RAISED};
+    height: 14px;
+    margin: 2px 14px 2px 14px;
+    border: none;
+    border-radius: 5px;
+}
+QScrollBar::handle:vertical {
+    background: {PRESSED};
+    min-height: 24px;
+    margin: 0px;
+    border: none;
+    border-radius: 5px;
+}
+QScrollBar::handle:horizontal {
+    background: {PRESSED};
+    min-width: 24px;
+    margin: 0px;
+    border: none;
+    border-radius: 5px;
+}
+QScrollBar::handle:vertical:hover,
+QScrollBar::handle:horizontal:hover,
+QScrollBar::handle:vertical:pressed,
+QScrollBar::handle:horizontal:pressed {
+    background: {ACCENT};
+    margin: 0px;
+    border: none;
+}
+QScrollBar::sub-line:vertical,
+QScrollBar::sub-line:vertical:hover,
+QScrollBar::sub-line:vertical:pressed {
+    subcontrol-origin: margin;
+    subcontrol-position: top;
+    width: 12px;
+    height: 12px;
+    margin: 0px;
+    border: none;
+    background: none;
+}
+QScrollBar::add-line:vertical,
+QScrollBar::add-line:vertical:hover,
+QScrollBar::add-line:vertical:pressed {
+    subcontrol-origin: margin;
+    subcontrol-position: bottom;
+    width: 12px;
+    height: 12px;
+    margin: 0px;
+    border: none;
+    background: none;
+}
+QScrollBar::sub-line:horizontal,
+QScrollBar::sub-line:horizontal:hover,
+QScrollBar::sub-line:horizontal:pressed {
+    subcontrol-origin: margin;
+    subcontrol-position: left;
+    width: 12px;
+    height: 12px;
+    margin: 0px;
+    border: none;
+    background: none;
+}
+QScrollBar::add-line:horizontal,
+QScrollBar::add-line:horizontal:hover,
+QScrollBar::add-line:horizontal:pressed {
+    subcontrol-origin: margin;
+    subcontrol-position: right;
+    width: 12px;
+    height: 12px;
+    margin: 0px;
+    border: none;
+    background: none;
+}
+QScrollBar::sub-line:vertical { image: url({ARROW_UP_IMAGE}); }
+QScrollBar::sub-line:vertical:hover { image: url({ARROW_UP_HOVER_IMAGE}); }
+QScrollBar::add-line:vertical { image: url({ARROW_DOWN_IMAGE}); }
+QScrollBar::add-line:vertical:hover { image: url({ARROW_DOWN_HOVER_IMAGE}); }
+QScrollBar::sub-line:horizontal { image: url({ARROW_LEFT_IMAGE}); }
+QScrollBar::sub-line:horizontal:hover { image: url({ARROW_LEFT_HOVER_IMAGE}); }
+QScrollBar::add-line:horizontal { image: url({ARROW_RIGHT_IMAGE}); }
+QScrollBar::add-line:horizontal:hover {
+    image: url({ARROW_RIGHT_HOVER_IMAGE});
+}
+QScrollBar::up-arrow, QScrollBar::down-arrow,
+QScrollBar::left-arrow, QScrollBar::right-arrow {
+    background: none;
+    border: none;
+    image: none;
+}
+QScrollBar::add-page, QScrollBar::sub-page {
+    background: none;
+}
+'''
 
 
 def sheet_image(name):

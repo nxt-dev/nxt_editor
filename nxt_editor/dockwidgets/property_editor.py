@@ -1048,6 +1048,26 @@ class PropertyEditor(DockWidgetBase):
             text = self.attr_filter_field.text()
         self.proxy_model.set_filter_text(text)
 
+    def show_attr(self, attr_name):
+        """Bring the editor forward with the attribute's row selected and
+        in view, clearing a filter that hides it."""
+        rows = [row for row, data in enumerate(self.model.get_data())
+                if data and data[0] == attr_name]
+        if not rows:
+            return
+        source = self.model.index(rows[0], 0)
+        index = self.proxy_model.mapFromSource(source)
+        if not index.isValid() and self.attr_filter_field.text():
+            self.attr_filter_field.clear()
+            self.filter_attrs('')
+            index = self.proxy_model.mapFromSource(source)
+        if not index.isValid():
+            return
+        self.show()
+        self.raise_()
+        self.table_view.selectRow(index.row())
+        self.table_view.scrollTo(index)
+
     def get_selected_attr_names(self):
         selection = self.table_view.selectedIndexes()
         attr_names = set()
@@ -1215,7 +1235,8 @@ class PropertyEditor(DockWidgetBase):
     def instance_context_menu(self):
         self.instance_field.clearFocus()
         l_inst = self.instance_field
-        menu = QtWidgets.QLineEdit.createStandardContextMenu(l_inst)
+        menu = vector_icons.dress_standard_menu(
+            QtWidgets.QLineEdit.createStandardContextMenu(l_inst))
         menu.addAction(self.localize_inst_path_action)
         menu.addAction(self._actions.revert_inst_path_action)
         if not l_inst.text():
@@ -1235,7 +1256,8 @@ class PropertyEditor(DockWidgetBase):
     def exec_context_menu(self):
         self.execute_field.clearFocus()
         l_exec = self.execute_field
-        menu = QtWidgets.QLineEdit.createStandardContextMenu(l_exec)
+        menu = vector_icons.dress_standard_menu(
+            QtWidgets.QLineEdit.createStandardContextMenu(l_exec))
         menu.addAction(self.localize_exec_path_action)
         menu.addAction(self.revert_exec_path_action)
         layer, src_path = self.stage_model.get_node_attr_source(self.node_path,
@@ -1265,10 +1287,21 @@ def refresh_neutral_text(editor):
     table.verticalHeader().viewport().update()
 
 
+# The color of the layer a row's value comes from.
+LAYER_COLOR_ROLE = QtCore.Qt.UserRole + 10
+
+
 class PropertyModel(QtCore.QAbstractTableModel):
     """Property Editor model"""
     # A sub-graph's parameter's source was clicked: the graph to open.
     open_graph = QtCore.Signal(str)
+    # The roles data answers.
+    ROLES = (QtCore.Qt.DisplayRole, QtCore.Qt.EditRole,
+             QtCore.Qt.ToolTipRole, QtCore.Qt.BackgroundRole,
+             QtCore.Qt.ForegroundRole, QtCore.Qt.FontRole, LAYER_COLOR_ROLE)
+    SELECT_FLAGS = QtCore.Qt.ItemIsEnabled | QtCore.Qt.ItemIsSelectable
+    EDIT_FLAGS = SELECT_FLAGS | QtCore.Qt.ItemIsEditable
+    NO_FLAGS = QtCore.Qt.NoItemFlags
 
     def __init__(self, parent=None, graph_model=None, node_path=None, view=None, headers=None):
         """Initialize the data structure and get header labels.
@@ -1571,9 +1604,10 @@ class PropertyModel(QtCore.QAbstractTableModel):
         return False
 
     def data(self, index, role=None):
-        if not index.isValid:
+        # Runs for every role of every cell on each paint, so the roles
+        # with nothing here go back first.
+        if role is not None and role not in self.ROLES:
             return None
-
         row = index.row()
         column = index.column()
         cached_state = DATA_STATE.CACHED
@@ -1709,16 +1743,12 @@ class PropertyModel(QtCore.QAbstractTableModel):
         column = index.column()
         if (column in (COLUMNS.name, COLUMNS.comment) and
                 self.is_sub_graph_row(index.row())):
-            return QtCore.Qt.ItemIsEnabled | QtCore.Qt.ItemIsSelectable
+            return self.SELECT_FLAGS
         if column in (COLUMNS.name, COLUMNS.value, COLUMNS.comment):
-            return QtCore.Qt.ItemIsEnabled | QtCore.Qt.ItemIsSelectable | \
-                   QtCore.Qt.ItemIsEditable
-        elif column == COLUMNS.nxt_type:
-            return QtCore.Qt.ItemIsEnabled | QtCore.Qt.ItemIsSelectable
-        elif column == COLUMNS.source:
-            return QtCore.Qt.ItemIsEnabled | QtCore.Qt.ItemIsSelectable
-        else:
-            return QtCore.Qt.NoItemFlags
+            return self.EDIT_FLAGS
+        if column in (COLUMNS.nxt_type, COLUMNS.source):
+            return self.SELECT_FLAGS
+        return self.NO_FLAGS
 
     def headerData(self, section, orientation, role):
         if orientation == QtCore.Qt.Horizontal:
@@ -2470,9 +2500,6 @@ class OverlayWidget(QtWidgets.QWidget):
         self.setGeometry(self.parent().rect())
         super(OverlayWidget, self).update()
 
-
-# The color of the layer a row's value comes from.
-LAYER_COLOR_ROLE = QtCore.Qt.UserRole + 10
 
 _neutral_text = []
 

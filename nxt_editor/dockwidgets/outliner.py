@@ -1033,7 +1033,8 @@ class Outliner(DockWidgetBase):
             self.stage_model.set_selection([path])
         menu = view.node_menu(path, parent=self.tree)
         menu.insertSeparator(menu.actions()[0] if menu.actions() else None)
-        frame = QtWidgets.QAction('Frame in Graph', menu)
+        frame = QtWidgets.QAction(vector_icons.svg('frame_selection'),
+                                  'Frame in Graph', menu)
         frame.triggered.connect(
             lambda: self.stage_model.select_and_frame(path))
         first = menu.actions()[0] if menu.actions() else None

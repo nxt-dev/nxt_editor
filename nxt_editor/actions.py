@@ -20,6 +20,59 @@ from nxt_editor.layer_color_dialog import LayerColorDialog
 
 logger = logging.getLogger('nxt')
 
+# The icon an action has in menus, by its text, for the actions not given
+# one of their own below: the drawing of whatever does the same to a node,
+# or of what the action makes or changes.
+MENU_ICONS = {
+    'Open Graph': 'folder',
+    'Find and Open Graph': 'folder',
+    'Open Source': 'folder',
+    file_browser.ACTION_TEXT: 'folder',
+    'Reload Source...': 'reset',
+    'Reset Font Size': 'reset',
+    'Revert Font Size': 'reset',
+    'Create Layer Above': 'plus',
+    'Create Layer Below': 'plus',
+    'Reference Layer Above': 'link',
+    'Reference Layer Below': 'link',
+    'Edit References...': 'link',
+    'Remove Layer': 'delete',
+    'Change Alias': 'pencil',
+    'Rename Node': 'pencil',
+    'Add Backdrop': 'plus',
+    'Add Bookmark...': 'plus',
+    'Recursive Delete Node': 'delete_node',
+    'Find Node': 'locate',
+    'Push Positions to Target Layer': 'meta_data',
+    'Remove Meta Data from Target Layer': 'meta_data',
+    'Revert child order': 'revert_node',
+    'Toggle Start Point': 'add_startpoint',
+    'Revert Start Point': 'remove_startpoint',
+    'Toggle Breakpoint': 'add_breakpoint',
+    'Pause Execution': 'pause',
+    'Run Build': 'play',
+    'Localize Instance Path': 'localize_node',
+    'Revert Instance Path': 'revert_node',
+    'Localize Exec Path': 'localize_node',
+    'Revert Exec Path': 'revert_node',
+    'Add Attribute': 'plus',
+    'Remove Attribute': 'minus',
+    'Localize Attribute': 'localize_node',
+    'Revert Attribute': 'revert_node',
+    'Copy Attributes': 'copy_node',
+    'Paste Attributes': 'paste_node',
+    'Copy Raw': 'raw_view',
+    'Copy Resolved': 'copy_resolved',
+    'Copy Cached': 'cached_view',
+    'Copy Resolved Code': 'copy_resolved',
+    'Localize Code': 'localize_node',
+    'Revert Code': 'revert_node',
+    'Execute Selection Locally': 'play',
+    'Execute Selection Globally': 'play',
+    'Delete Line': 'delete',
+    'Clear All Logs': 'delete',
+}
+
 
 class NxtAction(QtWidgets.QAction):
     def __init__(self, text, parent=None):
@@ -32,6 +85,8 @@ class NxtAction(QtWidgets.QAction):
         self.cached_user_shortcuts = self.cache_shortcuts()
         self.setShortcutContext(QtCore.Qt.WidgetShortcut)
         self.default_shortcut = None
+        if text in MENU_ICONS:
+            self.setIcon(vector_icons.svg(MENU_ICONS[text]))
         if parent:
             parent.addAction(self)
         if text in self.cached_user_shortcuts.keys():
@@ -922,20 +977,19 @@ class NodeActions(NxtActionContainer):
             view = self.main_window.view
             model = self.main_window.model
             if model is not None and model.meta_data_mode:
-                # Backdrops are meta data, so they go as they always do, but
-                # from the target layer.
-                if view and view.delete_selected_backdrops():
-                    return
-                # Only meta data is edited in Meta Data mode: the nodes stay,
-                # and what the target layer says of where they are and
-                # whether they are collapsed goes, below them too with the
-                # recursive delete.
+                # Only meta data is edited in Meta Data mode: the nodes and
+                # backdrops stay, and what the target layer itself says of
+                # them goes, so the graph shows the next layer's. Below the
+                # nodes too with the recursive delete.
                 paths = list(model.get_selected_nodes())
                 if recursive:
                     for path in list(paths):
                         paths += model.get_descendants(path, model.comp_layer,
                                                        include_implied=True)
-                model.remove_node_meta_data(paths)
+                backdrop_ids = view.selected_backdrops if view else ()
+                model.clear_layer_meta_data(model.target_layer,
+                                            node_paths=paths,
+                                            backdrop_ids=backdrop_ids)
                 return
             if view and view.selected_points:
                 if not model.selection:

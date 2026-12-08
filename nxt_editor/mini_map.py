@@ -295,6 +295,10 @@ class MiniMap(object):
         if self._pixmap is None:
             return
         painter.save()
+        # Its own smoothing, not whatever the last node drawn left on the
+        # painter, so the map's lines look the same however the view was
+        # painted.
+        painter.setRenderHint(QtGui.QPainter.Antialiasing, True)
         # The foreground painter is in scene space. Drop the view transform
         # so the map is drawn in viewport pixels and stays a fixed size no
         # matter how far the graph is zoomed.

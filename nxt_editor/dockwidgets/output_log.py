@@ -14,13 +14,71 @@ from Qt import QtWidgets, QtGui, QtCore
 
 # Internal
 import nxt_editor
-from nxt_editor import theme, user_dir
+from nxt_editor import theme, user_dir, vector_icons
 from nxt_editor.constants import FONTS, ZoomedFont
 from nxt_editor.dockwidgets.dock_widget_base import DockWidgetBase
 from nxt import nxt_log
 from nxt_editor import LoggingSignaler, colors
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
+
+#: The longest line the logs show. A longer one is broken into lines this
+#: long as it is written. The logs lay out only the lines on show, but a
+#: line is laid out whole, so one very long line, a big dictionary printed
+#: say, made each repaint and resize of the log take a fifth of a second
+#: or more.
+LONGEST_LINE = 1000
+# A tag or an entity in the rich log's html, never broken.
+_HTML_TOKEN = re.compile(r'(<[^>]*>|&#?\w+;)')
+
+
+def break_long_lines(text, column=0, html=False, longest=LONGEST_LINE):
+    """The text with a line break put in any line longer than longest, after
+    a space or comma near its end where there is one.
+
+    :param column: how long the line the text goes on the end of already is
+    :param html: never break inside a tag or entity, nor count a tag
+    :return: the text, and the length of its last line
+    :rtype: (str, int)
+    """
+    out = []
+    run = column
+    for token in (_HTML_TOKEN.split(text) if html else (text,)):
+        if html and _HTML_TOKEN.match(token):
+            if token.startswith('&'):
+                if run >= longest:
+                    out.append('\n')
+                    run = 0
+                run += 1
+            out.append(token)
+            continue
+        for index, line in enumerate(token.split('\n')):
+            if index:
+                out.append('\n')
+                run = 0
+            pos = 0
+            while len(line) - pos > longest - run:
+                if run >= longest:
+                    out.append('\n')
+                    run = 0
+                    continue
+                end = pos + longest - run
+                near = max(pos, end - longest // 4)
+                cut = max(line.rfind(' ', near, end),
+                          line.rfind(',', near, end))
+                cut = cut + 1 if cut >= 0 else end
+                out.append(line[pos:cut])
+                out.append('\n')
+                pos = cut
+                run = 0
+            out.append(line[pos:])
+            run += len(line) - pos
+    return ''.join(out), run
+
+
+def _line_length(text_edit):
+    """How long the last line of a log is."""
+    return text_edit.document().lastBlock().length() - 1
 
 
 def _alive(qobject):
@@ -283,16 +341,14 @@ class OutputLog(DockWidgetBase):
 
         self.main_layout.addWidget(self.tabs_widget)
 
-        # Long logs made every resize of the window slow, because each one
-        # re-wrapped every line in them. The logs keep only their last
-        # MAX_LINES lines, and wrapping can be turned off, after which a
-        # resize has nothing to lay out again.
+        # The logs keep only their last MAX_LINES lines, and wrapping can be
+        # turned off. See LogView for how a long wrapped log resizes fast.
         for text_edit in self.text_edits():
             text_edit.document().setMaximumBlockCount(self.MAX_LINES)
         self.wrap_action = QtWidgets.QAction('Wrap Lines', self)
         self.wrap_action.setCheckable(True)
         self.wrap_action.setToolTip('Wrap long lines to the width of the '
-                                    'log. Off is faster to resize.')
+                                    'log.')
         wrap = user_dir.user_prefs.get(user_dir.USER_PREF.OUTPUT_LOG_WRAP,
                                        True)
         self.wrap_action.setChecked(bool(wrap))
@@ -317,7 +373,8 @@ class OutputLog(DockWidgetBase):
                   errors='replace') as fp:
             catch_up = fp.read()
         catch_up = catch_up.rstrip()  # removing hanging newlines.
-        self.rich_output_textedit.append(catch_up)
+        self.rich_output_textedit.appendPlainText(
+            break_long_lines(catch_up)[0])
 
         # Install visual handler to output nxt logging to rich log
         self.visual_handler = VisualLogHandler(self)
@@ -337,16 +394,15 @@ class OutputLog(DockWidgetBase):
         :param save: remember it in the user preferences
         :type save: bool
         """
-        mode = (QtWidgets.QTextEdit.WidgetWidth if wrap
-                else QtWidgets.QTextEdit.NoWrap)
         for text_edit in self.text_edits():
-            text_edit.setLineWrapMode(mode)
+            text_edit.set_wrap(wrap)
         if save:
             user_dir.user_prefs[user_dir.USER_PREF.OUTPUT_LOG_WRAP] = bool(wrap)
 
     def add_menu_actions(self, menu, text_edit):
         """What both logs add to their right click menus."""
-        menu.addAction('Clear', text_edit.clear)
+        vector_icons.dress_standard_menu(menu)
+        menu.addAction(vector_icons.svg('delete'), 'Clear', text_edit.clear)
         menu.addAction(self.parent().app_actions.clear_logs_action)
         menu.addSeparator()
         menu.addAction(self.wrap_action)
@@ -489,6 +545,8 @@ class OutputLog(DockWidgetBase):
         """
         with self.raw_output_textedit.stick_to_bottom.writing():
             self.raw_output_textedit.moveCursor(QtGui.QTextCursor.End)
+            val = break_long_lines(
+                val, _line_length(self.raw_output_textedit))[0]
             self.raw_output_textedit.insertPlainText(val)
 
     def write_rich_output(self, val, level=None):
@@ -504,7 +562,7 @@ class OutputLog(DockWidgetBase):
         with rich.stick_to_bottom.writing():
             rich.moveCursor(QtGui.QTextCursor.End)
             if val == '\n':
-                rich.append('')
+                rich.appendPlainText('')
             else:
                 final_newline = False
                 if val.endswith('\n'):
@@ -512,6 +570,8 @@ class OutputLog(DockWidgetBase):
                     text = val[:-1]
                 else:
                     text = val
+                text = break_long_lines(text, _line_length(rich),
+                                        html=True)[0]
                 color = colors.LOGGING_COLORS.get(level, 'white')
                 html = '<font face="{}" color="{}">'.format(FONTS.MONOSPACE,
                                                             color)
@@ -520,9 +580,9 @@ class OutputLog(DockWidgetBase):
                          "</style>" % (FONTS.DEFAULT_FAMILY,))
                 text = style + ("<pre>{}</pre>".format(text))
                 html += text + '</font>'
-                rich.insertHtml(html)
+                rich.textCursor().insertHtml(html)
                 if final_newline:
-                    rich.append('')
+                    rich.appendPlainText('')
 
     def tail_file_for_raw_output(self, file_path):
         """Treats the given file as what should be displayed in "raw output"
@@ -640,35 +700,85 @@ class StickToBottom(QtCore.QObject):
             self.set_value(self.bar.maximum() if stuck else value)
 
 
-class OutputTextEdit(ZoomedFont, QtWidgets.QTextEdit):
-    def __init__(self, parent):
-        super(OutputTextEdit, self).__init__(parent=parent)
+class LogView(ZoomedFont):
+    """What the rich and the raw log have in common: following new text to
+    the bottom, their right click menu and wrapping.
+
+    Both are plain text views, which lay out and draw only the lines on
+    show. A rich text view lays out every line, so with a long log each
+    step of a resize re-wrapped all of it, a fifth of a second or more,
+    and dragging a splitter or the window beside it crawled. Here a resize
+    costs the same with a full log as with an empty one. Colors and links
+    are kept as the text's formats.
+    """
+
+    def setup_log_view(self, parent):
         self._parent = parent
         self.stick_to_bottom = StickToBottom(self)
         theme.style(self, '{EDITOR_SHEET}')
         self.setReadOnly(True)
         self.zoom_font()
 
+    @property
+    def wraps(self):
+        return self.lineWrapMode() == QtWidgets.QPlainTextEdit.WidgetWidth
+
+    def set_wrap(self, wrap):
+        """Wrap long lines to the log's width, or not at all."""
+        self.setLineWrapMode(QtWidgets.QPlainTextEdit.WidgetWidth if wrap
+                             else QtWidgets.QPlainTextEdit.NoWrap)
+
     def contextMenuEvent(self, event):
         menu = self.createStandardContextMenu()
         self._parent.add_menu_actions(menu, self)
         menu.exec_(event.globalPos())
 
 
-class OutputTextBrowser(ZoomedFont, QtWidgets.QTextBrowser):
+class OutputTextEdit(LogView, QtWidgets.QPlainTextEdit):
+    def __init__(self, parent):
+        super(OutputTextEdit, self).__init__(parent=parent)
+        self.setup_log_view(parent)
+
+
+class OutputTextBrowser(LogView, QtWidgets.QPlainTextEdit):
+    """The rich log: the text the nxt logger writes, in color, with node
+    paths that select and frame their node when clicked."""
+    anchorClicked = QtCore.Signal(QtCore.QUrl)
+
     def __init__(self, parent):
         super(OutputTextBrowser, self).__init__(parent=parent)
-        self._parent = parent
-        self.stick_to_bottom = StickToBottom(self)
+        self.setup_log_view(parent)
+        self.setMouseTracking(True)
         self.anchorClicked.connect(self.parent().link_clicked)
-        theme.style(self, '{EDITOR_SHEET}')
-        self.setOpenLinks(False)
-        self.zoom_font()
+        self._pressed_link = ''
 
-    def contextMenuEvent(self, event):
-        menu = self.createStandardContextMenu()
-        self._parent.add_menu_actions(menu, self)
-        menu.exec_(event.globalPos())
+    def anchorAt(self, pos):
+        """The link of the text under a point in the viewport, or ''."""
+        cursor = self.cursorForPosition(pos)
+        # A cursor's format is the character's before it, and the cursor
+        # goes to whichever side of a character is nearer the point.
+        if pos.x() >= self.cursorRect(cursor).left():
+            cursor.movePosition(QtGui.QTextCursor.NextCharacter)
+        return cursor.charFormat().anchorHref()
+
+    def mouseMoveEvent(self, event):
+        super(OutputTextBrowser, self).mouseMoveEvent(event)
+        over = bool(self.anchorAt(event.pos()))
+        self.viewport().setCursor(QtCore.Qt.PointingHandCursor if over
+                                  else QtCore.Qt.IBeamCursor)
+
+    def mousePressEvent(self, event):
+        self._pressed_link = (self.anchorAt(event.pos()) if
+                              event.button() == QtCore.Qt.LeftButton else '')
+        super(OutputTextBrowser, self).mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        super(OutputTextBrowser, self).mouseReleaseEvent(event)
+        link, self._pressed_link = self._pressed_link, ''
+        # A click, not the end of selecting some text.
+        if (link and link == self.anchorAt(event.pos()) and
+                not self.textCursor().hasSelection()):
+            self.anchorClicked.emit(QtCore.QUrl(link))
 
 
 class LevelFilter(logging.Filter):

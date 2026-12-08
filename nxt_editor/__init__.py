@@ -21,6 +21,10 @@ from Qt import QtCompat, QtCore, QtWidgets, QtGui
 from nxt_editor import pyside_refcount as _pyside_refcount
 _pyside_refcount.protect_if_needed(_Qt.__binding__)
 
+# Short enum names are quick to look up, see qt_enums.
+from nxt_editor import qt_enums as _qt_enums
+_qt_enums.hoist(QtCore, QtGui, QtWidgets)
+
 # Internal
 import nxt
 
@@ -88,6 +92,8 @@ def stylesheet():
     else:
         sheet = (theme.restyle(_read_resource(STYLESHEET)) + '\n' +
                  theme.fill(_read_resource(MODERN_STYLESHEET)))
+    # The same scroll bars in every look, see theme.SCROLLBAR_SHEET.
+    sheet += '\n' + theme.fill(theme.SCROLLBAR_SHEET)
     extra = theme.extra_stylesheet()
     return sheet + '\n' + extra if extra else sheet
 

@@ -4,6 +4,49 @@ This page summarises what is new in recent releases of **nxt_editor**, and
 in **nxt_core 0.23**.
 Each item links to the part of the docs that explains it in full.
 
+## nxt_editor 4.15.0
+
+- **Resizing beside a full Output Log is quick.** The logs lay out and
+  draw only the lines on show, and a line over 1,000 characters is broken
+  up as it is written, so dragging a splitter or the window is as quick as
+  with an empty log, and writing a lot to the log is quicker too. See
+  [Output Log](reference.md#property-editor-history-view-output-log-and-workflow-tools).
+- **Dragging the splitters between panels is quicker.** The graph keeps
+  its picture while a splitter moves and draws only what comes into view,
+  and the Layer Manager, Build view and Property Editor draw their rows in
+  a third to a half of the time they took.
+- **The AI Assistant links to what it names.** Click a node path in the
+  chat to select and frame the node, an attribute to see it in the
+  Property Editor, or a file or folder to open it, a `.nxt` file in the
+  editor. While a reply comes in the chat stays where you scroll it, and
+  follows the reply again once you are back at the bottom. See
+  [AI Assistant](reference.md#ai-assistant).
+- The AI Assistant works on the graph open in the window when you send a
+  message. It could be left without one and say it could not edit the
+  graph.
+- **Meta Data mode** underlines the layers a selected backdrop is on, as
+  it does for nodes, and a layer's **Meta Data** menu can **Localize
+  Selected**: put what the graph shows of the selected nodes and
+  backdrops onto that layer. With **Remove Selected** on another layer,
+  that moves a backdrop or a layout from one layer to another. The graph
+  takes the keyboard as the mouse comes onto it, so after picking a layer,
+  `Del` works on the selection without clicking a node again. `Del` on a
+  backdrop in the mode takes only the target layer's copy of it off; it
+  deleted the backdrop from the graph.
+- **Icons in every menu** that has one for what an item does: the layer,
+  node, attribute, code and log menus, the File and View menus, and the
+  cut, copy, paste and delete of text fields.
+- Double clicking a node opens or closes it the first time, also when a
+  lower layer has it collapsed, as Meta Data mode leaves it. It took two
+  double clicks.
+- **One scroll bar everywhere**, in every look and in Maya: a rounded track
+  and handle like the Workflow Tools', with an arrow at each end in a space
+  of its own. Under the mouse only its color changes, so the handle no
+  longer shrinks and the arrows no longer cover it.
+- Opening nxt while another nxt has been open for days no longer puts an
+  error in the Output Log about an old log file it could not remove.
+  Needs nxt_core 0.23.1.
+
 ## nxt_editor 4.14.0
 
 **New**

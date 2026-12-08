@@ -11,6 +11,7 @@ toggles under the message box it may also change the graph and run code.
 # Builtin
 import functools
 import logging
+import os
 import time
 
 # External
@@ -24,6 +25,7 @@ from nxt_editor.ai import (chat_render, chats, claude_code, codex, context,
 from nxt_editor.ai.memory import Memory
 from nxt_editor.ai.workers import ChatThread, SignInCheck, TaskThread
 from nxt_editor.dockwidgets.dock_widget_base import DockWidgetBase
+from nxt_editor.dockwidgets.output_log import StickToBottom
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
 
@@ -133,6 +135,11 @@ def _chip(text, tip):
 class AiAssistant(DockWidgetBase):
 
     open_settings = QtCore.Signal()
+    # A graph file linked in the chat was clicked.
+    open_graph = QtCore.Signal(str)
+    # An attribute linked in the chat was clicked, by name. Its node is
+    # selected first.
+    show_attr = QtCore.Signal(str)
 
     def __init__(self, title='AI Assistant', parent=None, minimum_width=300,
                  store=None, prefs=None, chat_store=None):
@@ -234,7 +241,12 @@ class AiAssistant(DockWidgetBase):
 
         self.transcript = QtWidgets.QTextBrowser()
         self.transcript.setObjectName('aiTranscript')
-        self.transcript.setOpenExternalLinks(True)
+        # Every link is followed here, see on_link_clicked.
+        self.transcript.setOpenLinks(False)
+        self.transcript.anchorClicked.connect(self.on_link_clicked)
+        # Stays where it is scrolled while a reply comes in, and follows
+        # the reply again once scrolled back to the bottom.
+        self.follow = StickToBottom(self.transcript)
         self.splitter = QtWidgets.QSplitter(QtCore.Qt.Vertical)
         self.splitter.setChildrenCollapsible(False)
         self.splitter.setHandleWidth(6)
@@ -274,8 +286,11 @@ class AiAssistant(DockWidgetBase):
         self.ask_path = QtWidgets.QLabel()
         self.ask_path.setObjectName('aiAskPath')
         self.ask_path.setWordWrap(True)
-        self.ask_path.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
-        self.ask_path.setTextFormat(QtCore.Qt.PlainText)
+        # A link, to look in the folder before answering.
+        self.ask_path.setTextInteractionFlags(
+            QtCore.Qt.TextBrowserInteraction)
+        self.ask_path.setTextFormat(QtCore.Qt.RichText)
+        self.ask_path.setOpenExternalLinks(True)
         ask_layout.addWidget(self.ask_path)
         self.ask_reason = QtWidgets.QLabel()
         self.ask_reason.setObjectName('aiMuted')
@@ -392,6 +407,24 @@ class AiAssistant(DockWidgetBase):
 
     def on_selection_changed(self, *_args):
         self.update_buttons()
+
+    def follow_window_graph(self):
+        """Work on the graph the window shows. The panel is handed it as
+        tabs change, but once it was left with none while a graph was
+        open, and every reply said it could not see or edit the graph.
+        Asked before each message, so that cannot last.
+        """
+        window = self.parent()
+        current = getattr(window, 'get_current_view', None)
+        view = current() if current else None
+        model = getattr(view, 'model', None)
+        if model is None or model is self.stage_model:
+            return
+        logger.warning('The AI Assistant had %s, not the open graph. '
+                       'It now has the open graph.',
+                       'no graph' if self.stage_model is None
+                       else 'another graph')
+        self.set_stage_model(model)
 
     # Providers
     def provider(self):
@@ -590,6 +623,7 @@ class AiAssistant(DockWidgetBase):
         pictures = list(self.pending_pictures)
         if not (text or pictures) or self.busy:
             return
+        self.follow_window_graph()
         provider = self.provider()
         model = self.model_combo.currentText()
         if not model:
@@ -609,6 +643,8 @@ class AiAssistant(DockWidgetBase):
         if pictures:
             message['images'] = pictures
         self.messages.append(message)
+        # Sending goes to the bottom, to the answer coming.
+        self.follow.stuck = True
         self.save_chat()
         self.input.clear()
         self.pending_pictures = []
@@ -692,7 +728,8 @@ class AiAssistant(DockWidgetBase):
         provider = self.provider()
         who = provider.label if provider else 'The assistant'
         self.ask_title.setText('{} wants to read files in'.format(who))
-        self.ask_path.setText(folder)
+        self.ask_path.setText(chat_render.linked(
+            folder, chat_render.Links()))
         self.ask_reason.setText(reason or '')
         self.ask_reason.setVisible(bool(reason))
         self.ask_frame.show()
@@ -771,9 +808,46 @@ class AiAssistant(DockWidgetBase):
         self.status_label.setProperty('error', False)
         theme.style(self.status_label, '')
 
+    def links(self):
+        """What the chat can link to: the open graph's nodes and
+        attributes, and files and folders."""
+        model = self.stage_model
+        if model is None:
+            return chat_render.Links()
+        return chat_render.Links(
+            is_node=lambda path: (model.node_exists(path) or
+                                  model.node_is_implied(path)),
+            has_attr=lambda path, name: model.node_attr_exists(
+                path, name, layer=model.comp_layer))
+
+    def on_link_clicked(self, url):
+        """Go where a link in the chat goes: a node or attribute is
+        selected and framed, a graph file opens in the editor, anything
+        else opens as the system opens it."""
+        if url.scheme() == chat_render.NODE_SCHEME:
+            self.go_to_node(url.path())
+            return
+        if url.isLocalFile():
+            path = url.toLocalFile()
+            if path.lower().endswith('.nxt') and os.path.isfile(path):
+                self.open_graph.emit(path)
+                return
+        QtGui.QDesktopServices.openUrl(url)
+
+    def go_to_node(self, path):
+        """Select and frame a node, given as /node or /node.attr, and show
+        the attribute if there is one."""
+        if self.stage_model is None:
+            return
+        node, attr = chat_render.node_link(path)
+        self.stage_model.select_and_frame(node)
+        if attr:
+            self.show_attr.emit(attr)
+
     def render(self):
         parts = []
         days = []
+        links = self.links()
 
         def day_line(when):
             # The day, wherever it changes, as chat apps show it.
@@ -790,13 +864,13 @@ class AiAssistant(DockWidgetBase):
             if message['role'] == 'user':
                 parts.append(chat_render.user_html(
                     message.get('shown', message['content']), when,
-                    pictures=message.get('images')))
+                    pictures=message.get('images'), links=links))
             else:
                 parts.append(chat_render.reply_html(
                     message.get('who', 'Assistant'),
                     graph_actions.without_actions(message['content']),
-                    chat_render.changes_html(message), when,
-                    activity=message.get('tools')))
+                    chat_render.changes_html(message, links), when,
+                    activity=message.get('tools'), links=links))
         if self.busy and (self.reply or self.reply_tools):
             # The changes are not shown as they arrive, only what they did.
             shown = self.reply.split('```' + graph_actions.FENCE)[0]
@@ -805,14 +879,11 @@ class AiAssistant(DockWidgetBase):
             day_line(self.reply_time)
             parts.append(chat_render.reply_html(
                 self.speaker, shown, when=self.reply_time,
-                activity=self.tools_record(self.reply_tools)))
+                activity=self.tools_record(self.reply_tools), links=links))
         elif self.busy:
             parts.append(chat_render.thinking_html(self.speaker))
-        bar = self.transcript.verticalScrollBar()
-        at_end = bar.value() >= bar.maximum() - 4
-        self.transcript.setHtml(''.join(parts))
-        if at_end:
-            bar.setValue(bar.maximum())
+        with self.follow.writing():
+            self.transcript.setHtml(''.join(parts))
 
     def apply_changes(self, message):
         """Make the changes a reply asks for, if it may."""
@@ -954,9 +1025,9 @@ class AiAssistant(DockWidgetBase):
         self.clear_error()
         self.status_label.setText('')
         self.refresh_chat_list()
+        # A chat opens at its end.
+        self.follow.stuck = True
         self.render()
-        bar = self.transcript.verticalScrollBar()
-        bar.setValue(bar.maximum())
         self.update_buttons()
 
     def new_chat(self):

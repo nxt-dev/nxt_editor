@@ -194,3 +194,25 @@ def rename():
     :rtype: QtGui.QIcon
     """
     return svg('pencil', hover=LIGHT)
+
+
+# The icons of the cut, copy, paste and delete Qt puts in a text field's own
+# right click menu, by the names Qt gives those actions. The same drawings
+# as the editor's own Cut, Copy and Paste.
+STANDARD_MENU_ICONS = {'edit-cut': 'cut_node',
+                       'edit-copy': 'copy_node',
+                       'edit-paste': 'paste_node',
+                       'edit-delete': 'delete'}
+
+
+def dress_standard_menu(menu):
+    """Give a text field's own right click menu, from
+    createStandardContextMenu, the icons the editor's menus have.
+
+    :return: the menu
+    """
+    for action in menu.actions():
+        name = STANDARD_MENU_ICONS.get(action.objectName())
+        if name and action.icon().isNull():
+            action.setIcon(svg(name))
+    return menu
