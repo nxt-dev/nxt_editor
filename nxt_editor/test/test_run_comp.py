@@ -138,6 +138,9 @@ class Runs(Models):
 
     def test_a_quick_graph_is_built_again_soon_after_an_edit(self):
         model = self.model_for(self.NODES)
+        # Quick by how long its last comp took, which on a busy test
+        # machine can be any time at all.
+        model._comp_seconds = stage_model.QUICK_COMP_SECONDS / 10
         model.set_node_code_lines('/src', ['self.ran = "new"'])
         self.assertTrue(model.stale_comp_timer.isActive())
         model.stale_comp_timer.timeout.emit()

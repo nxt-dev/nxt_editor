@@ -113,8 +113,9 @@ class HeldFrame(unittest.TestCase):
 
     def assert_same_picture(self, expected, actual):
         """Pictures the same, or a message saying where they differ. A
-        shade or two off along a smoothed line is not a difference: the
-        same line drawn in two passes can round its edge differently."""
+        few shades off along a smoothed line is not a difference: the same
+        line drawn in two passes can round its edge differently. Something
+        left out or wiped is off by far more."""
         self.assertEqual(expected.size(), actual.size())
         if expected == actual:
             return
@@ -123,7 +124,7 @@ class HeldFrame(unittest.TestCase):
             a = QtGui.QColor(expected.pixel(x, y))
             b = QtGui.QColor(actual.pixel(x, y))
             return max(abs(a.red() - b.red()), abs(a.green() - b.green()),
-                       abs(a.blue() - b.blue())) > 2
+                       abs(a.blue() - b.blue())) > 8
 
         diff = [(x, y) for y in range(expected.height())
                 for x in range(expected.width())
@@ -180,20 +181,21 @@ class HeldFrame(unittest.TestCase):
     def test_a_wider_graph_draws_what_comes_into_view(self):
         viewport = self.view.viewport()
         # /b just off the right edge, /a still in view: the strip has to
-        # bring /b in and the held part has to keep /a. Zoomed in, as
-        # the graph is in a rig being worked on.
-        self.view.resetTransform()
-        self.view.scale(2.5, 2.5)
-        node = self.view._node_graphics['/b'].sceneBoundingRect()
-        shown = self.view.view_rect()
+        # bring /b in and the held part has to keep /a. Zoomed so both fit
+        # however wide the view is.
         view = self.view
-        step = view.mapToScene(10, 0).x() - view.mapToScene(0, 0).x()
-        self.view.centerOn(shown.center() + QtCore.QPointF(
+        node = view._node_graphics['/b'].sceneBoundingRect()
+        other = view._node_graphics['/a'].sceneBoundingRect()
+        scale = viewport.width() / (node.left() - other.left() + 40)
+        view.resetTransform()
+        view.scale(scale, scale)
+        shown = view.view_rect()
+        step = 30 / scale
+        view.centerOn(shown.center() + QtCore.QPointF(
             node.left() - step - shown.right(), 0))
         app.processEvents()
-        self.assertFalse(self.view.view_rect().intersects(node))
-        self.assertTrue(self.view.view_rect().intersects(
-            self.view._node_graphics['/a'].sceneBoundingRect()))
+        self.assertFalse(view.view_rect().intersects(node))
+        self.assertTrue(view.view_rect().intersects(other))
         self.view.hold_frame(True)
         viewport.repaint()
         self.view.resize(self.view.width() + 80, self.view.height())
