@@ -31,6 +31,11 @@ in its nodes. Graphs that do can only be *run* in that host, but they can be
     escaped for your shell, for example `-p "{\"/.name\": \"test\"}"` in
     `cmd` or PowerShell.
 
+!!! note "Several graphs, inside the host"
+    To build a list of graphs in a host session that is already open, each
+    in a new scene that is then saved, use
+    [Batch Build](reference.md#batch-build) in the editor.
+
 ## Python
 
 The nxt core command line runs a graph in the Python it is installed in.
