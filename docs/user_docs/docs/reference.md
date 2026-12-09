@@ -1253,6 +1253,20 @@ the environment variables `NXT_EDITOR_LOOK` (`modern`, `classic` or
 over the preferences. When `NXT_EDITOR_LOOK` is set, Preferences shows
 the look it sets and can not change it.
 
+## The start-up picture
+
+While the editor opens it shows nxt's mark with the frame around the N
+filling like water, and under it what is being set up. The water rises
+toward nearly full over the time the last start-up took, and the rest of
+the way when the editor is ready, so it tells how long is left on your
+machine rather than how many steps are done.
+
+On Windows the picture is shown by a thread and a system window of its
+own, so it keeps moving while the editor is built, standalone and in a
+host such as Maya. Elsewhere it is a Qt splash screen that is drawn again
+at each step. Set the environment variable `NXT_PLAIN_SPLASH=1` to get
+that one on Windows too.
+
 # Terms and Definitions
 
 ## Stage

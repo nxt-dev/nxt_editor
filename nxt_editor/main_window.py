@@ -22,6 +22,7 @@ from nxt_editor import (connection_graphics_item, file_browser, theme,
 from nxt_editor.ai import providers as ai_providers
 from nxt.session import Session
 from nxt_editor.constants import EDITOR_VERSION, FONTS
+from nxt_editor.splash import StartupSplash
 from nxt_editor.stage_view import StageView
 from nxt_editor.stage_model import StageModel
 from nxt_editor.dockwidgets import (
@@ -65,6 +66,10 @@ import nxt.remote.contexts
 
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
+
+# How many times the start-up says where it has got to, which is what the
+# picture shown meanwhile measures full against.
+STARTUP_STAGES = 14
 
 
 class _NoNewerFileError(Exception):
@@ -136,18 +141,16 @@ class MainWindow(QtWidgets.QMainWindow):
         :type parent: QtWidgets.QtWidgets.QWidget
         """
         self.in_startup = True
+        # First of all, so there is something to look at from the start:
+        # dressing the application is a good part of the wait.
+        self.splash_screen = StartupSplash(stages=STARTUP_STAGES)
+        self.splash_screen.show()
+        self.splash_screen.advance("Starting nxt...")
         # A look a pipeline asks for since the last editor opened.
         theme.take_stored_look()
         make_room_for_node_pictures()
         app = QtWidgets.QApplication.instance()
         nxt_editor.dress_app()
-        pixmap = QtGui.QPixmap(":icons/icons/nxt.svg")
-        self.splash_screen = QtWidgets.QSplashScreen(pixmap)
-        self.splash_screen.show()
-        self.splash_screen.showMessage(
-            "Starting nxt...", QtCore.Qt.AlignCenter, QtCore.Qt.white
-        )
-        QtWidgets.QApplication.processEvents()
         super(MainWindow, self).__init__(parent=parent)
         self.new_log_signal.connect(self.handle_remote_log)
         old_cwd = os.getcwd()
@@ -212,7 +215,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # FIXME: Fix with MV signal
         self.last_focused_tab = -1  # Tab tracker for upating the comp layer
         # set app icon
-        self.app_icon = QtGui.QIcon(pixmap)
+        self.app_icon = QtGui.QIcon(":icons/icons/nxt.svg")
         self.setWindowIcon(self.app_icon)
 
         theme.style(self, '{EDITOR_SHEET}')
@@ -227,9 +230,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # APPLICATION WIDE ACTIONS
         # TODO: All the actions should be connected to functions in nxt not
         #  view
-        self.splash_screen.showMessage(
-            "Setting up hotkeys...", QtCore.Qt.AlignCenter, QtCore.Qt.white
-        )
+        self.splash_screen.advance("Setting up hotkeys...")
         self.app_actions = actions.AppActions(self)
         self.addActions(self.app_actions.actions())
         # NODE ACTIONS
@@ -272,15 +273,15 @@ class MainWindow(QtWidgets.QMainWindow):
         if not user_dir.user_prefs.get(user_dir.USER_PREF.SHOW_STAGE_VIEW,
                                        True):
             self.open_files_tab_widget.hide()
-        self.splash_screen.showMessage(
-            "Setting up dockwidgets...", QtCore.Qt.AlignCenter, QtCore.Qt.white
-        )
+        self.splash_screen.advance("Setting up dockwidgets...")
         # Dock Widgets
 
+        self.splash_screen.advance("Property Editor...")
         # property editor
         self.property_editor = PropertyEditor(parent=self)
         self.addDockWidget(QtCore.Qt.RightDockWidgetArea, self.property_editor)
 
+        self.splash_screen.advance("Code Editor...")
         # code editor
         self.code_editor = CodeEditor(parent=self)
         self.code_editor.editor.viewport().installEventFilter(self)
@@ -290,37 +291,45 @@ class MainWindow(QtWidgets.QMainWindow):
         self.find_rep = FindRepDockWidget(parent=self)
         self.addDockWidget(QtCore.Qt.BottomDockWidgetArea, self.find_rep)
         self.find_rep.hide()
+        self.splash_screen.advance("Layer Manager...")
         # layer manager
         self.layer_manager = LayerManager(parent=self)
         self.addDockWidget(QtCore.Qt.LeftDockWidgetArea, self.layer_manager)
 
+        self.splash_screen.advance("History View...")
         # history view
         self.history_view = HistoryView(parent=self)
         self.addDockWidget(QtCore.Qt.LeftDockWidgetArea, self.history_view)
 
+        self.splash_screen.advance("Build View...")
         # build View
         self.build_view = BuildView(parent=self)
         self.addDockWidget(QtCore.Qt.LeftDockWidgetArea, self.build_view)
 
+        self.splash_screen.advance("Output Log...")
         # output log
         self.output_log = OutputLog(parent=self)
         self.output_log.hide()
         self.addDockWidget(QtCore.Qt.BottomDockWidgetArea, self.output_log)
 
+        self.splash_screen.advance("Workflow Tools...")
         # workflow tools
         self.workflow_tools = WidgetBuilder(parent=self)
         self.addDockWidget(QtCore.Qt.LeftDockWidgetArea, self.workflow_tools)
 
+        self.splash_screen.advance("Outliner...")
         # Outliner, opt in from the Window menu.
         self.outliner = Outliner(parent=self)
         self.addDockWidget(QtCore.Qt.LeftDockWidgetArea, self.outliner)
         self.outliner.hide()
 
+        self.splash_screen.advance("Instance View...")
         # Instance View, opt in from the Window menu.
         self.instance_view = InstanceView(parent=self)
         self.addDockWidget(QtCore.Qt.RightDockWidgetArea, self.instance_view)
         self.instance_view.hide()
 
+        self.splash_screen.advance("AI Assistant...")
         # AI assistant, opt in. Made either way so the saved layout has a
         # place for it, but hidden while the assistant is off.
         self.ai_assistant = AiAssistant(parent=self)
@@ -394,9 +403,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.rpc_log_tail = None
         if start_rpc:
             self.startup_rpc_server(join=False)
-        self.splash_screen.showMessage(
-            "Restoring \nfont \nsize...", QtCore.Qt.AlignCenter, QtCore.Qt.white
-        )
+        self.splash_screen.advance("Restoring font size...")
         self.restore_font_size()
         # Should this be a signal? Like Startup done, now you can refresh?
         self.splash_screen.finish(self)
@@ -430,9 +437,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.count = 0
 
             def tick():
-                self.splash_screen.showMessage(
-                    txt[: self.count % -txt_len], QtCore.Qt.AlignCenter, QtCore.Qt.white
-                )
+                self.splash_screen.say(txt[: self.count % -txt_len])
                 self.count += 1
 
             timer = QtCore.QTimer()
