@@ -219,7 +219,13 @@ def show_new_editor(paths=None, start_rpc=False):
         paths = []
     # Deferred import since main window relies on us
     from nxt_editor.main_window import MainWindow
-    instance = MainWindow(filepath=path, start_rpc=start_rpc)
+    from nxt_editor import splash
+    try:
+        instance = MainWindow(filepath=path, start_rpc=start_rpc)
+    except BaseException:
+        # Nothing will tell the start-up picture the editor is ready.
+        splash.abandon()
+        raise
     for other_path in paths:
         instance.load_file(other_path)
     instance.show()
