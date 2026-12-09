@@ -1097,6 +1097,56 @@ and stays in view however far you scroll the table. The source looks like a
 button only under the mouse; click it to go to that node. It is off by
 default and remembered with your preferences.
 
+### Editing values by type
+
+Double click a value to edit it. What opens depends on the value's
+**Type**, which is what its text reads as:
+
+- **int** and **float** open in a field with arrows. The arrows, the
+  arrow keys and the mouse wheel step an int by 1 and a float by 0.1, and
+  `Page Up` and `Page Down` by ten times that. Anything can still be typed
+  in the field, and tokens complete in it: type a token or a word in place
+  of the number to change its type.
+- **bool** has a check box in the table. Click it to switch between
+  `True` and `False`.
+- **list** and **tuple** open in a dialog listing their items, each with
+  its place in the list, counted from 0, and a dot in the color of its
+  type. An item that is not text has its type written beside it, so the
+  number `5` and the text `'5'` are told apart. Names need no quotes; a
+  number is a number unless you quote it.
+
+    ![The list editor](images/list_editor.png)
+
+    - **Add** (`Ins`) adds an item after the selected ones and types in
+      it. `Return` goes on to the next item, and leaving one blank ends
+      that. Double clicking under the items adds one too. Tokens complete
+      as they do in a value.
+    - Double click an item, or press `F2`, to edit it.
+    - **Remove** (`Del`) removes the selected items. The arrows,
+      `Alt+Up` and `Alt+Down`, or dragging reorder them.
+    - `Ctrl+C` copies the selected items as lines of text and `Ctrl+V`
+      adds one for each line pasted, or each item of a pasted list.
+    - Right click for the rest: **Duplicate** (`Ctrl+D`), **Sort A to Z**,
+      which keeps `arm_2` before `arm_10`, **Reverse** and **Remove
+      Duplicates**.
+    - **Apply** sets the attribute and leaves the dialog open, **OK** sets
+      it and closes, each as one undo. The round arrow puts the list back
+      as the attribute has it. Closing the dialog with changes that were
+      not applied asks first.
+
+    Inside Maya or Blender the dialog also has **Add Selected**, which
+    adds the objects selected in the host that are not listed yet,
+    **Replace with Selected**, and **Select in Maya**, which selects the
+    listed objects in the host. The dialog stays open beside the editor
+    while you select. When some of the listed names are objects of the
+    scene, the ones that are not are dimmed and marked *not in the scene*.
+
+    To type a list as text instead, to make it something else, right
+    click the value and choose **Edit as Text**.
+
+Every other type is typed as before. Whatever the editor, the value is
+set on the target layer.
+
 ### Types changed by running
 
 A compute can leave an attribute a different type than the graph gives

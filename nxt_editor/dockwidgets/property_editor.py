@@ -19,7 +19,7 @@ except AttributeError:
 from nxt_editor import sub_graphs, user_dir
 from nxt_editor.constants import FONTS
 from nxt_editor.dockwidgets.dock_widget_base import DockWidgetBase
-from nxt_editor.dockwidgets import code_completion
+from nxt_editor.dockwidgets import attr_editors, code_completion
 from nxt_editor.pixmap_button import PixmapButton
 from nxt_editor import vector_icons
 from nxt_editor.label_edit import LabelEdit
@@ -1193,6 +1193,7 @@ class PropertyEditor(DockWidgetBase):
         index = self.table_view.indexAt(pos)
         if not index.isValid:
             return
+        proxy_index = QtCore.QPersistentModelIndex(index)
         index = self.proxy_model.mapToSource(index)
         name = index.sibling(index.row(), COLUMNS.name).data()
         if index.column() != COLUMNS.source:
@@ -1217,6 +1218,13 @@ class PropertyEditor(DockWidgetBase):
             if self.stage_model.get_clipboard_attrs():
                 menu.addAction(self.paste_attrs_action)
             if index.column() == COLUMNS.value:
+                delegate = self.table_view.value_delegate
+                if (index.row() != -1 and not self.locked and
+                        delegate.has_own_editor(proxy_index)):
+                    menu.addSeparator()
+                    menu.addAction('Edit as Text',
+                                   partial(self.edit_value_as_text,
+                                           proxy_index))
                 menu.addSeparator()
                 menu.addAction(self.copy_raw_action)
                 menu.addAction(self.copy_resolved_action)
@@ -1225,6 +1233,19 @@ class PropertyEditor(DockWidgetBase):
             menu = HistoricalContextMenu(self, self.node_path, name,
                                          self.stage_model)
         menu.popup(QtGui.QCursor.pos())
+
+    def edit_value_as_text(self, index):
+        """Edit the value at index, of the table's own model, in a field
+        to type in, whatever its type has for an editor. It is how a list
+        gets a token in it, or stops being a list."""
+        if self.locked or not index.isValid():
+            return
+        delegate = self.table_view.value_delegate
+        delegate.as_text = True
+        try:
+            self.table_view.edit(QtCore.QModelIndex(index))
+        finally:
+            delegate.as_text = False
 
     def reset_action_enabled(self, actions):
         if self.locked:
@@ -1298,7 +1319,8 @@ class PropertyModel(QtCore.QAbstractTableModel):
     # The roles data answers.
     ROLES = (QtCore.Qt.DisplayRole, QtCore.Qt.EditRole,
              QtCore.Qt.ToolTipRole, QtCore.Qt.BackgroundRole,
-             QtCore.Qt.ForegroundRole, QtCore.Qt.FontRole, LAYER_COLOR_ROLE)
+             QtCore.Qt.ForegroundRole, QtCore.Qt.FontRole, LAYER_COLOR_ROLE,
+             QtCore.Qt.CheckStateRole)
     SELECT_FLAGS = QtCore.Qt.ItemIsEnabled | QtCore.Qt.ItemIsSelectable
     EDIT_FLAGS = SELECT_FLAGS | QtCore.Qt.ItemIsEditable
     NO_FLAGS = QtCore.Qt.NoItemFlags
@@ -1567,6 +1589,17 @@ class PropertyModel(QtCore.QAbstractTableModel):
             # Only its value can be given, as the node's own attr.
             if column != COLUMNS.value:
                 return False
+        if role == QtCore.Qt.CheckStateRole and column == COLUMNS.value:
+            # The check box of a True or False was clicked.
+            state = self.bool_state(row)
+            if state is None or self.parent.locked:
+                return False
+            self.stage_model.set_node_attr_value(
+                node_path=self.node_path,
+                attr_name=str(self._data[row][COLUMNS.name]),
+                value=str(not state),
+                layer=self.stage_model.target_layer)
+            return True
         if value == self.attr_data[row][column] and column != COLUMNS.source:
             return False
 
@@ -1614,6 +1647,13 @@ class PropertyModel(QtCore.QAbstractTableModel):
         resolved_state = DATA_STATE.RESOLVED
         if role is None:
             return self._data[row][column]
+        if role == QtCore.Qt.CheckStateRole:
+            state = None
+            if column == COLUMNS.value:
+                state = self.bool_state(row)
+            if state is None:
+                return None
+            return QtCore.Qt.Checked if state else QtCore.Qt.Unchecked
         if role == QtCore.Qt.BackgroundRole and column == COLUMNS.value:
             try:
                 unresolved_data = self._data[row][column]
@@ -1739,13 +1779,32 @@ class PropertyModel(QtCore.QAbstractTableModel):
             return None
         return self.attr_type_changes.get(attr_name)
 
+    def bool_state(self, row):
+        """Whether the row's raw value is True or False, which gives it a
+        check box to click.
+
+        :return: the value, or None when it is not a bool
+        :rtype: bool or None
+        """
+        try:
+            value = self._data[row][COLUMNS.value]
+        except IndexError:
+            return None
+        if not isinstance(value, str):
+            return None
+        return {'True': True, 'False': False}.get(value.strip())
+
     def flags(self, index):
         column = index.column()
         if (column in (COLUMNS.name, COLUMNS.comment) and
                 self.is_sub_graph_row(index.row())):
             return self.SELECT_FLAGS
         if column in (COLUMNS.name, COLUMNS.value, COLUMNS.comment):
-            return self.EDIT_FLAGS
+            flags = self.EDIT_FLAGS
+            if (column == COLUMNS.value and not self.parent.locked and
+                    self.bool_state(index.row()) is not None):
+                flags |= QtCore.Qt.ItemIsUserCheckable
+            return flags
         if column in (COLUMNS.nxt_type, COLUMNS.source):
             return self.SELECT_FLAGS
         return self.NO_FLAGS
@@ -2240,16 +2299,116 @@ class TypeDelegate(SteadyHoverDelegate):
 
 
 class AttrValueDelegate(SteadyHoverDelegate):
-    """Edits attribute values in a TokenLineEdit, so tokens and node paths
-    complete as they are typed."""
+    """Edits attribute values by their type, see attr_editors: a number
+    in a field with arrows to step it and a list or a tuple in a dialog of
+    its items. Anything else is typed in a TokenLineEdit, which the number
+    field types in too, so tokens and node paths complete in both."""
 
     def __init__(self, property_editor, parent=None):
         super(AttrValueDelegate, self).__init__(parent)
         self.property_editor = property_editor
+        # Edit the next value as text whatever its type, see
+        # PropertyEditor.edit_value_as_text
+        self.as_text = False
+        self.list_editor = None
+        # Set while Tab or Shift+Tab takes the editing to the next cell.
+        self.tabbing = False
+        self.closeEditor.connect(self.editor_closing)
+
+    @staticmethod
+    def value_type(index):
+        """The type of the raw value at index, as the Type column names
+        them.
+
+        :rtype: str
+        """
+        return determine_nxt_type(index.data(QtCore.Qt.EditRole))
+
+    def editor_closing(self, editor, hint):
+        tabbed = (QtWidgets.QAbstractItemDelegate.EditNextItem,
+                  QtWidgets.QAbstractItemDelegate.EditPreviousItem)
+        if hint in tabbed:
+            # The table opens the next cell's editor as this returns.
+            self.tabbing = True
+            QtCore.QTimer.singleShot(0, self.tabbed)
+
+    def tabbed(self):
+        self.tabbing = False
+
+    def has_own_editor(self, index):
+        """Whether the value at index is edited in something other than a
+        field to type in.
+
+        :rtype: bool
+        """
+        return self.value_type(index) in attr_editors.LIST_TYPES
 
     def createEditor(self, parent, option, index):
         editor = self.property_editor
-        return TokenLineEdit(editor.stage_model, editor.node_path, parent)
+        as_text, self.as_text = self.as_text, False
+        # Reached with Tab from the cell before, a list is typed too: a
+        # dialog opening while tabbing through cells is nobody's wish.
+        as_text = as_text or self.tabbing
+        nxt_type = 'raw' if as_text else self.value_type(index)
+        value = index.data(QtCore.Qt.EditRole)
+        if (nxt_type in attr_editors.LIST_TYPES and
+                not attr_editors.editable_list(value)):
+            nxt_type = 'raw'
+        if nxt_type in attr_editors.LIST_TYPES:
+            attr_name = index.sibling(index.row(), COLUMNS.name).data(
+                QtCore.Qt.EditRole)
+            # Once the table is done with the double click.
+            QtCore.QTimer.singleShot(0, partial(self.edit_list, attr_name,
+                                                value))
+            return None
+        line_edit = TokenLineEdit(editor.stage_model, editor.node_path,
+                                  parent)
+        if nxt_type not in attr_editors.NUMBER_TYPES:
+            return line_edit
+        number_edit = attr_editors.NumberEdit(parent)
+        number_edit.setLineEdit(line_edit)
+        return number_edit
+
+    def setEditorData(self, editor, index):
+        if isinstance(editor, attr_editors.NumberEdit):
+            editor.set_text(index.data(QtCore.Qt.EditRole) or '')
+            editor.selectAll()
+            return
+        super(AttrValueDelegate, self).setEditorData(editor, index)
+
+    def setModelData(self, editor, model, index):
+        if isinstance(editor, attr_editors.NumberEdit):
+            model.setData(index, editor.text(), QtCore.Qt.EditRole)
+            return
+        super(AttrValueDelegate, self).setModelData(editor, model, index)
+
+    def edit_list(self, attr_name, value):
+        """Open the list editor on one of the node's attributes, in place
+        of the one that was open, unless that one has changes to keep.
+
+        :param attr_name: the attribute's name
+        :param value: its value, as raw text
+        :rtype: attr_editors.ListEditor
+        """
+        editor = self.property_editor
+        if self.list_editor is not None:
+            if self.list_editor.isVisible():
+                self.list_editor.reject()
+            if self.list_editor.isVisible():
+                # It has changes its user chose to keep editing.
+                self.list_editor.raise_()
+                self.list_editor.activateWindow()
+                return self.list_editor
+            self.list_editor.deleteLater()
+        self.list_editor = attr_editors.ListEditor(
+            editor.stage_model, editor.node_path, attr_name, value,
+            parent=editor,
+            line_edit=partial(TokenLineEdit, editor.stage_model,
+                              editor.node_path))
+        self.list_editor.show()
+        self.list_editor.raise_()
+        self.list_editor.activateWindow()
+        return self.list_editor
 
 
 class HistoricalContextMenu(QtWidgets.QMenu):

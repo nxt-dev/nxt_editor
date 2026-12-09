@@ -1,0 +1,719 @@
+"""Attribute values are edited by their type in the Property Editor.
+
+A number opens in a field with arrows that step it, which still takes
+anything typed, a token say. True and False have a check box to click. A
+list or a tuple opens in a dialog of its items, to add, remove, edit,
+reorder and sort them, or to fill with what is selected in the host, and Edit as
+Text in the right click menu types it instead.
+"""
+# Builtin
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+# External
+from Qt import QtCore, QtGui, QtWidgets
+from Qt.QtTest import QTest
+
+# Internal
+from nxt import DATA_STATE
+from nxt_editor import host_selection, stage_model
+from nxt_editor.dialogs import NxtConfirmDialog
+from nxt_editor.dockwidgets import attr_editors
+from nxt_editor.dockwidgets.property_editor import (COLUMNS, PropertyEditor,
+                                                    TokenLineEdit)
+
+app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
+
+from nxt_editor.main_window import MainWindow  # noqa: E402
+
+GRAPH = {'version': '1.17', 'alias': 'typed', 'color': '#0052aa',
+         'nodes': {
+             '/node': {'attrs': {'count': {'value': '5'},
+                                 'weight': {'value': '0.25'},
+                                 'mirror': {'value': 'True'},
+                                 'side': {'value': 'left'},
+                                 'joints': {'value': "['hip', 'knee']"},
+                                 'pair': {'value': '(1, 2)'},
+                                 'made': {'value': '[${count}, 2]'}}}}}
+
+
+class Texts(unittest.TestCase):
+    """The text each editor gives back."""
+
+    def test_an_int_steps_by_one(self):
+        self.assertEqual(attr_editors.stepped_text('5', 1), '6')
+        self.assertEqual(attr_editors.stepped_text(' -1 ', -2), '-3')
+
+    def test_a_float_steps_by_a_tenth_and_keeps_its_decimals(self):
+        self.assertEqual(attr_editors.stepped_text('0.25', 1), '0.35')
+        self.assertEqual(attr_editors.stepped_text('0.1', 2), '0.3')
+        self.assertEqual(attr_editors.stepped_text('1.50', -1), '1.40')
+
+    def test_a_float_stays_a_float(self):
+        self.assertEqual(attr_editors.stepped_text('1e2', 10), '101.0')
+        self.assertEqual(attr_editors.stepped_text('0.9', 1), '1.0')
+
+    def test_what_is_not_a_number_does_not_step(self):
+        for text in ('', 'left', '${count}', 'True', 'nan', '[1]'):
+            self.assertIsNone(attr_editors.stepped_text(text, 1), text)
+
+    def test_item_text_reads_back_as_the_same_value(self):
+        values = ['hip', 'arm 1', '5', 5, 0.5, None, 'None', True, '',
+                  "it's", '${side}_arm', [1, 'a'], ' padded', "'quoted'",
+                  'pCube1.vtx[0:3]']
+        for value in values:
+            text = attr_editors.item_text(value)
+            parsed = attr_editors.parse_item(text)
+            self.assertEqual(repr(parsed), repr(value), text)
+
+    def test_names_are_shown_without_quotes(self):
+        self.assertEqual(attr_editors.item_text('hip'), 'hip')
+        self.assertEqual(attr_editors.item_text('5'), "'5'")
+        self.assertEqual(attr_editors.item_text(5), '5')
+
+    def test_pasted_text_is_a_list_lines_or_commas(self):
+        self.assertEqual(attr_editors.pasted_items("['a', 2]"), ['a', 2])
+        self.assertEqual(attr_editors.pasted_items('a\nb\n\n3\n'),
+                         ['a', 'b', 3])
+        self.assertEqual(attr_editors.pasted_items('a, b'), ['a', 'b'])
+        self.assertEqual(attr_editors.pasted_items('one name'),
+                         ['one name'])
+
+
+class HostSelection(unittest.TestCase):
+
+    def test_standalone_there_is_no_selection(self):
+        with mock.patch.dict(sys.modules):
+            for module_name, _, _ in host_selection.HOSTS:
+                sys.modules.pop(module_name, None)
+            self.assertFalse(host_selection.available())
+            self.assertEqual(host_selection.selected_names(), [])
+            self.assertEqual(host_selection.select_names(['a']), [])
+
+    def test_maya_is_asked_for_its_selection(self):
+        cmds = mock.Mock()
+        cmds.ls.return_value = ['hip', 'knee']
+        cmds.objExists.side_effect = lambda name: name != 'gone'
+        with mock.patch.dict(sys.modules, {'maya.cmds': cmds}):
+            self.assertTrue(host_selection.available())
+            self.assertEqual(host_selection.selected_names(),
+                             ['hip', 'knee'])
+            self.assertEqual(host_selection.select_names(['hip', 'gone']),
+                             ['hip'])
+        cmds.select.assert_called_once_with(['hip'], replace=True)
+
+    def test_a_failing_host_gives_nothing(self):
+        cmds = mock.Mock()
+        cmds.ls.side_effect = RuntimeError('no scene')
+        with mock.patch.dict(sys.modules, {'maya.cmds': cmds}):
+            self.assertEqual(host_selection.selected_names(), [])
+
+
+class Base(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix='nxt_typed_editors_')
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        path = os.path.join(self.tmp, 'typed.nxt')
+        with open(path, 'w') as fp:
+            json.dump(GRAPH, fp)
+        # Discard is the answer wherever a changed list is closed.
+        confirm = mock.patch.object(NxtConfirmDialog, 'show_message',
+                                    return_value=True)
+        self.confirm = confirm.start()
+        self.addCleanup(confirm.stop)
+        self.win = MainWindow(filepath=path)
+        self.win.show()
+        self.model = self.win.model
+        self.model.set_selection(['/node'])
+        app.processEvents()
+        self.editor = self.win.findChild(PropertyEditor)
+        self.table = self.editor.table_view
+        self.delegate = self.table.value_delegate
+
+    def tearDown(self):
+        self.model.data_state = DATA_STATE.RAW
+        if self.delegate.list_editor is not None:
+            self.delegate.list_editor.reject()
+        unsaved = mock.patch.object(stage_model.StageModel,
+                                    'get_unsaved_changes', return_value=[])
+        with unsaved:
+            self.win.close()
+            app.processEvents()
+        self.win.deleteLater()
+        app.processEvents()
+
+    def index(self, attr_name, column=COLUMNS.value):
+        """The table's index for an attribute, as the view has it."""
+        proxy = self.editor.proxy_model
+        for row in range(proxy.rowCount()):
+            if proxy.index(row, COLUMNS.name).data() == attr_name:
+                return proxy.index(row, column)
+        self.fail('No row for ' + attr_name)
+
+    def value(self, attr_name):
+        return self.model.get_node_attr_value(
+            '/node', attr_name, self.model.comp_layer,
+            data_state=DATA_STATE.RAW, as_string=True)
+
+    def open_editor(self, attr_name):
+        index = self.index(attr_name)
+        self.table.edit(index)
+        app.processEvents()
+        return self.table.indexWidget(index)
+
+    def commit(self, widget):
+        self.delegate.commitData.emit(widget)
+        self.delegate.closeEditor.emit(
+            widget, QtWidgets.QAbstractItemDelegate.NoHint)
+        app.processEvents()
+
+
+class Numbers(Base):
+
+    def test_a_number_opens_in_a_field_with_arrows(self):
+        for attr_name in ('count', 'weight'):
+            widget = self.open_editor(attr_name)
+            self.assertIsInstance(widget, attr_editors.NumberEdit)
+            self.assertEqual(widget.text(), self.value(attr_name))
+            self.commit(widget)
+
+    def test_it_types_in_a_line_edit_that_completes_tokens(self):
+        widget = self.open_editor('count')
+        self.assertIsInstance(widget.lineEdit(), TokenLineEdit)
+
+    def test_stepping_sets_the_value_when_accepted(self):
+        widget = self.open_editor('count')
+        widget.stepBy(3)
+        self.assertEqual(self.value('count'), '5')
+        self.commit(widget)
+        self.assertEqual(self.value('count'), '8')
+
+    def test_keys_step_and_return_accepts(self):
+        widget = self.open_editor('count')
+        QTest.keyClick(widget, QtCore.Qt.Key_Up)
+        QTest.keyClick(widget, QtCore.Qt.Key_PageUp)
+        self.assertEqual(widget.text(), '16')
+        QTest.keyClick(widget, QtCore.Qt.Key_Return)
+        app.processEvents()
+        self.assertEqual(self.value('count'), '16')
+        self.assertIsNone(self.table.indexWidget(self.index('count')))
+
+    def test_a_float_steps_by_tenths(self):
+        widget = self.open_editor('weight')
+        widget.stepBy(-1)
+        self.commit(widget)
+        self.assertEqual(self.value('weight'), '0.15')
+
+    def test_a_token_can_be_typed_in_place_of_a_number(self):
+        widget = self.open_editor('count')
+        widget.set_text('${weight}')
+        self.assertEqual(widget.stepEnabled(),
+                         QtWidgets.QAbstractSpinBox.StepNone)
+        self.commit(widget)
+        self.assertEqual(self.value('count'), '${weight}')
+
+    def test_other_values_are_still_typed(self):
+        for attr_name in ('side', 'mirror', 'made'):
+            widget = self.open_editor(attr_name)
+            self.assertIsInstance(widget, TokenLineEdit, attr_name)
+            self.commit(widget)
+
+
+class Bools(Base):
+
+    def test_a_bool_has_a_check_box(self):
+        index = self.index('mirror')
+        self.assertEqual(index.data(QtCore.Qt.CheckStateRole),
+                         QtCore.Qt.Checked)
+        self.assertTrue(index.flags() & QtCore.Qt.ItemIsUserCheckable)
+
+    def test_other_values_have_none(self):
+        for attr_name in ('count', 'side', 'joints'):
+            index = self.index(attr_name)
+            self.assertIsNone(index.data(QtCore.Qt.CheckStateRole))
+            self.assertFalse(index.flags() &
+                             QtCore.Qt.ItemIsUserCheckable)
+
+    def test_clicking_it_sets_the_other_value_as_one_undo(self):
+        proxy = self.editor.proxy_model
+        proxy.setData(self.index('mirror'), QtCore.Qt.Unchecked,
+                      QtCore.Qt.CheckStateRole)
+        app.processEvents()
+        self.assertEqual(self.value('mirror'), 'False')
+        self.assertEqual(self.index('mirror').data(
+            QtCore.Qt.CheckStateRole), QtCore.Qt.Unchecked)
+        self.model.undo()
+        app.processEvents()
+        self.assertEqual(self.value('mirror'), 'True')
+
+    def test_a_locked_editor_has_no_check_box_to_click(self):
+        self.editor.locked = True
+        self.addCleanup(setattr, self.editor, 'locked', False)
+        index = self.index('mirror')
+        self.assertFalse(index.flags() & QtCore.Qt.ItemIsUserCheckable)
+        self.assertFalse(self.editor.proxy_model.setData(
+            index, QtCore.Qt.Unchecked, QtCore.Qt.CheckStateRole))
+        self.assertEqual(self.value('mirror'), 'True')
+
+
+class Lists(Base):
+
+    def open_list(self, attr_name):
+        self.assertIsNone(self.open_editor(attr_name))
+        app.processEvents()
+        dialog = self.delegate.list_editor
+        self.assertIsInstance(dialog, attr_editors.ListEditor)
+        self.assertEqual(dialog.attr_name, attr_name)
+        return dialog
+
+    def test_a_list_opens_in_a_dialog_of_its_items(self):
+        dialog = self.open_list('joints')
+        self.assertTrue(dialog.isVisible())
+        self.assertEqual(dialog.item_list.texts(), ['hip', 'knee'])
+
+    def test_ok_sets_the_list_as_one_undo(self):
+        dialog = self.open_list('joints')
+        dialog.item_list.add_values(['ankle', 3])
+        self.assertEqual(self.value('joints'), "['hip', 'knee']")
+        dialog.accept()
+        app.processEvents()
+        self.assertEqual(self.value('joints'),
+                         "['hip', 'knee', 'ankle', 3]")
+        self.model.undo()
+        self.assertEqual(self.value('joints'), "['hip', 'knee']")
+
+    def test_cancel_and_an_unchanged_list_set_nothing(self):
+        undos = self.model.undo_stack.count()
+        dialog = self.open_list('joints')
+        dialog.item_list.add_values(['ankle'])
+        dialog.reject()
+        dialog = self.open_list('joints')
+        dialog.accept()
+        app.processEvents()
+        self.assertEqual(self.value('joints'), "['hip', 'knee']")
+        self.assertEqual(self.model.undo_stack.count(), undos)
+
+    def test_a_tuple_stays_a_tuple(self):
+        dialog = self.open_list('pair')
+        dialog.item_list.add_values([3])
+        dialog.accept()
+        self.assertEqual(self.value('pair'), '(1, 2, 3)')
+
+    def test_items_are_removed_and_moved(self):
+        dialog = self.open_list('joints')
+        items = dialog.item_list
+        items.add_values(['ankle', 'toe'])
+        items.clearSelection()
+        items.item(3).setSelected(True)
+        items.move_selected(-1)
+        self.assertEqual(items.texts(), ['hip', 'knee', 'toe', 'ankle'])
+        items.move_selected(1)
+        items.move_selected(1)
+        self.assertEqual(items.texts(), ['hip', 'knee', 'ankle', 'toe'])
+        items.clearSelection()
+        items.item(0).setSelected(True)
+        items.item(2).setSelected(True)
+        items.remove_selected()
+        self.assertEqual(items.texts(), ['knee', 'toe'])
+
+    def test_several_items_move_together(self):
+        dialog = self.open_list('joints')
+        items = dialog.item_list
+        items.add_values(['ankle'])
+        items.clearSelection()
+        items.item(0).setSelected(True)
+        items.item(1).setSelected(True)
+        items.move_selected(1)
+        self.assertEqual(items.texts(), ['ankle', 'hip', 'knee'])
+        self.assertEqual(items.selected_rows(), [1, 2])
+
+    def test_an_edited_item_is_read_as_typed(self):
+        dialog = self.open_list('joints')
+        items = dialog.item_list
+        items.item(0).setText('2')
+        items.item(1).setText("'2'")
+        items.add_value('').setText('  ')
+        self.assertEqual(dialog.value_text(), "[2, '2']")
+
+    def test_the_host_selection_is_added_once(self):
+        with mock.patch.object(host_selection, 'available',
+                               return_value=True):
+            dialog = self.open_list('joints')
+        for button in dialog.host_buttons:
+            self.assertFalse(button.isHidden())
+        with mock.patch.object(host_selection, 'selected_names',
+                               return_value=['knee', 'ankle', 'ankle']):
+            dialog.add_selected()
+            self.assertEqual(dialog.item_list.texts(),
+                             ['hip', 'knee', 'ankle'])
+            dialog.replace_with_selected()
+        self.assertEqual(dialog.item_list.texts(),
+                         ['knee', 'ankle', 'ankle'])
+
+    def test_items_are_selected_in_the_host(self):
+        dialog = self.open_list('joints')
+        with mock.patch.object(host_selection, 'select_names') as select:
+            dialog.select_items()
+            select.assert_called_once_with(['hip', 'knee'])
+            select.reset_mock()
+            dialog.item_list.item(1).setSelected(True)
+            dialog.select_items()
+            select.assert_called_once_with(['knee'])
+
+    def test_standalone_has_no_host_buttons(self):
+        with mock.patch.object(host_selection, 'available',
+                               return_value=False):
+            dialog = self.open_list('joints')
+        for button in dialog.host_buttons:
+            self.assertTrue(button.isHidden())
+
+    def test_a_node_that_is_gone_is_not_set(self):
+        dialog = self.open_list('joints')
+        dialog.item_list.add_values(['ankle'])
+        dialog.node_path = '/gone'
+        self.assertFalse(dialog.apply())
+
+    def test_ok_on_a_node_that_is_gone_asks_before_closing(self):
+        dialog = self.open_list('joints')
+        dialog.item_list.add_values(['ankle'])
+        dialog.node_path = '/gone'
+        with mock.patch.object(NxtConfirmDialog, 'show_message',
+                               return_value=False) as confirm:
+            dialog.accept()
+            confirm.assert_called_once()
+        self.assertTrue(dialog.isVisible())
+        with mock.patch.object(NxtConfirmDialog, 'show_message',
+                               return_value=True):
+            dialog.accept()
+        self.assertFalse(dialog.isVisible())
+
+    def test_an_item_of_only_spaces_is_kept(self):
+        self.assertEqual(attr_editors.item_text(' '), "' '")
+        self.assertEqual(attr_editors.parse_item("' '"), ' ')
+        dialog = attr_editors.ListEditor(self.model, '/node', 'x',
+                                         "['a', ' ', '']")
+        self.addCleanup(dialog.deleteLater)
+        self.assertFalse(dialog.changed())
+        self.assertEqual(dialog.value_text(), "['a', ' ', '']")
+
+    def test_a_long_list_is_looked_at_once_per_change(self):
+        dialog = self.open_list('joints')
+        names = ['joint_{}'.format(number) for number in range(400)]
+        with mock.patch.object(dialog, 'refresh',
+                               wraps=dialog.refresh) as refresh:
+            dialog.item_list.add_values(names)
+            self.assertLessEqual(refresh.call_count, 2)
+            refresh.reset_mock()
+            dialog.item_list.sort_items()
+            self.assertLessEqual(refresh.call_count, 2)
+            refresh.reset_mock()
+            dialog.item_list.selectAll()
+            dialog.item_list.remove_selected()
+            self.assertLessEqual(refresh.call_count, 3)
+        self.assertEqual(dialog.item_list.count(), 0)
+        self.assertTrue(dialog.apply_button.isEnabled())
+        self.assertFalse(dialog.remove_button.isEnabled())
+
+    def test_return_on_the_list_types_in_the_item_and_does_not_close(self):
+        dialog = self.open_list('joints')
+        item_list = dialog.item_list
+        item_list.setCurrentRow(0)
+        QtWidgets.QApplication.sendEvent(item_list, QtGui.QKeyEvent(
+            QtCore.QEvent.KeyPress, QtCore.Qt.Key_Return,
+            QtCore.Qt.NoModifier))
+        self.assertTrue(dialog.isVisible())
+        self.assertEqual(item_list.state(),
+                         QtWidgets.QAbstractItemView.EditingState)
+
+    def test_sorting_takes_any_text(self):
+        dialog = self.open_list('joints')
+        dialog.item_list.set_texts(['arm_10', 'x²', 'arm_2', '²'])
+        dialog.item_list.sort_items()
+        texts = dialog.item_list.texts()
+        self.assertLess(texts.index('arm_2'), texts.index('arm_10'))
+
+    def test_a_quoted_name_is_asked_about_without_its_quotes(self):
+        dialog = self.open_list('joints')
+        asked = []
+
+        def existing(names):
+            asked.extend(names)
+            return ['5']
+        dialog.item_list.set_values(['5', 'elbow'])
+        with mock.patch.object(attr_editors.host_selection,
+                               'existing_names', existing):
+            dialog.check_host()
+        self.assertEqual(sorted(asked), ['5', 'elbow'])
+        self.assertEqual(dialog.item_list.missing, frozenset(['elbow']))
+
+    def test_a_list_that_cannot_be_written_back_is_typed(self):
+        self.assertTrue(attr_editors.editable_list("['a', (1, 2)]"))
+        self.assertFalse(attr_editors.editable_list('[1e999]'))
+        self.assertFalse(attr_editors.editable_list('[${count}, 2]'))
+        self.assertFalse(attr_editors.editable_list("'a'"))
+
+    def test_a_float_keeps_all_its_digits_when_stepped(self):
+        self.assertEqual(
+            attr_editors.stepped_text('12345678901234567890123456789012.5',
+                                      10),
+            '12345678901234567890123456789013.5')
+
+    def test_tabbing_into_a_list_does_not_open_the_dialog(self):
+        self.delegate.tabbing = True
+        self.addCleanup(setattr, self.delegate, 'tabbing', False)
+        self.table.edit(self.index('joints'))
+        app.processEvents()
+        self.assertIsNone(self.delegate.list_editor)
+        self.assertIsInstance(self.table.indexWidget(self.index('joints')),
+                              TokenLineEdit)
+
+    def test_edit_as_text_types_the_list(self):
+        index = self.index('joints')
+        self.assertTrue(self.delegate.has_own_editor(index))
+        self.assertFalse(self.delegate.has_own_editor(self.index('count')))
+        self.editor.edit_value_as_text(
+            QtCore.QPersistentModelIndex(index))
+        app.processEvents()
+        widget = self.table.indexWidget(self.index('joints'))
+        self.assertIsInstance(widget, TokenLineEdit)
+        self.assertFalse(self.delegate.as_text)
+        widget.setText("['${side}_hip']")
+        self.commit(widget)
+        self.assertEqual(self.value('joints'), "['${side}_hip']")
+
+    def test_opening_another_list_closes_the_first(self):
+        first = self.open_list('joints')
+        closed = []
+        first.finished.connect(closed.append)
+        second = self.open_list('pair')
+        self.assertIsNot(first, second)
+        self.assertEqual(closed, [QtWidgets.QDialog.Rejected])
+        self.assertTrue(second.isVisible())
+
+
+    def test_apply_sets_the_list_and_stays_open(self):
+        dialog = self.open_list('joints')
+        self.assertFalse(dialog.apply_button.isEnabled())
+        dialog.item_list.add_values(['ankle'])
+        self.assertTrue(dialog.apply_button.isEnabled())
+        undos = self.model.undo_stack.count()
+        dialog.apply_button.click()
+        app.processEvents()
+        self.assertEqual(self.value('joints'), "['hip', 'knee', 'ankle']")
+        self.assertEqual(self.model.undo_stack.count(), undos + 1)
+        self.assertTrue(dialog.isVisible())
+        self.assertFalse(dialog.apply_button.isEnabled())
+        # Nothing more to set, so OK only closes.
+        dialog.accept()
+        self.assertEqual(self.model.undo_stack.count(), undos + 1)
+
+    def test_reset_puts_the_list_back(self):
+        dialog = self.open_list('joints')
+        self.assertFalse(dialog.reset_button.isEnabled())
+        dialog.item_list.reverse_items()
+        self.assertTrue(dialog.reset_button.isEnabled())
+        dialog.reset_button.click()
+        self.assertEqual(dialog.item_list.texts(), ['hip', 'knee'])
+        self.assertFalse(dialog.changed())
+
+    def test_the_buttons_need_something_to_act_on(self):
+        dialog = self.open_list('joints')
+        for button in (dialog.remove_button, dialog.up_button,
+                       dialog.down_button):
+            self.assertFalse(button.isEnabled())
+        dialog.item_list.item(0).setSelected(True)
+        self.assertTrue(dialog.remove_button.isEnabled())
+        self.assertFalse(dialog.up_button.isEnabled())
+        self.assertTrue(dialog.down_button.isEnabled())
+        dialog.down_button.click()
+        self.assertEqual(dialog.item_list.texts(), ['knee', 'hip'])
+        self.assertTrue(dialog.up_button.isEnabled())
+        self.assertFalse(dialog.down_button.isEnabled())
+
+    def test_it_says_how_many_items_there_are(self):
+        dialog = self.open_list('joints')
+        self.assertEqual(dialog.status.text(), '2 items')
+        dialog.item_list.item(0).setSelected(True)
+        self.assertEqual(dialog.status.text(), '2 items, 1 selected')
+        dialog.item_list.remove_selected()
+        dialog.item_list.clearSelection()
+        self.assertEqual(dialog.status.text(), '1 item')
+
+    def test_an_item_shows_its_type(self):
+        for text, kind in (('hip', 'str'), ("'5'", 'str'), ('5', 'int'),
+                           ('0.5', 'float'), ('True', 'bool'),
+                           ('None', 'None'), ('[1]', 'list'),
+                           ('${side}_arm', 'str')):
+            self.assertEqual(attr_editors.item_type(text), kind, text)
+
+    def test_a_new_item_goes_after_the_selected_ones(self):
+        dialog = self.open_list('joints')
+        items = dialog.item_list
+        items.item(0).setSelected(True)
+        items.edit_new()
+        app.processEvents()
+        self.assertEqual(items.texts(), ['hip', '', 'knee'])
+        self.assertEqual(items.currentRow(), 1)
+        self.assertEqual(items.state(),
+                         QtWidgets.QAbstractItemView.EditingState)
+
+    def test_items_are_typed_in_a_line_edit_that_completes_tokens(self):
+        dialog = self.open_list('joints')
+        items = dialog.item_list
+        items.edit_new()
+        app.processEvents()
+        widget = items.indexWidget(items.currentIndex())
+        self.assertIsInstance(widget, TokenLineEdit)
+        self.assertEqual(widget.node_path, '/node')
+
+    def test_return_goes_on_to_the_next_item_and_a_blank_one_ends(self):
+        dialog = self.open_list('joints')
+        items = dialog.item_list
+        items.edit_new()
+        app.processEvents()
+        widget = items.indexWidget(items.currentIndex())
+        QTest.keyClicks(widget, 'ankle')
+        QTest.keyClick(widget, QtCore.Qt.Key_Return)
+        # The next item is started once the first has closed.
+        app.processEvents()
+        app.processEvents()
+        self.assertEqual(items.texts(), ['hip', 'knee', 'ankle', ''])
+        self.assertTrue(dialog.isVisible())
+        widget = items.indexWidget(items.currentIndex())
+        self.assertIsNotNone(widget)
+        QTest.keyClick(widget, QtCore.Qt.Key_Return)
+        app.processEvents()
+        self.assertEqual(items.texts(), ['hip', 'knee', 'ankle'])
+        self.assertEqual(items.state(),
+                         QtWidgets.QAbstractItemView.NoState)
+        self.assertTrue(dialog.isVisible())
+
+    def test_items_are_duplicated_after_themselves(self):
+        dialog = self.open_list('joints')
+        items = dialog.item_list
+        items.add_values([5])
+        items.clearSelection()
+        items.item(0).setSelected(True)
+        items.item(2).setSelected(True)
+        items.duplicate_selected()
+        self.assertEqual(items.texts(), ['hip', 'knee', '5', 'hip', '5'])
+        self.assertEqual(items.selected_rows(), [3, 4])
+        self.assertEqual(dialog.value_text(),
+                         "['hip', 'knee', 5, 'hip', 5]")
+
+    def test_items_are_sorted_with_their_numbers_in_order(self):
+        dialog = self.open_list('joints')
+        items = dialog.item_list
+        items.set_values(['arm_10', 'Arm_2', 'leg', 'arm_1', 3, '10'])
+        items.sort_items()
+        self.assertEqual(items.texts(),
+                         ['3', "'10'", 'arm_1', 'Arm_2', 'arm_10', 'leg'])
+        # What they are is kept: the 3 a number, the 10 a string.
+        self.assertEqual(items.values()[:2], [3, '10'])
+        items.reverse_items()
+        self.assertEqual(items.texts()[0], 'leg')
+
+    def test_duplicates_are_removed_keeping_the_first(self):
+        dialog = self.open_list('joints')
+        items = dialog.item_list
+        items.set_values(['hip', 'knee', 'hip', 5, '5', 5])
+        self.assertEqual(items.remove_duplicates(), 2)
+        self.assertEqual(dialog.value_text(), "['hip', 'knee', 5, '5']")
+        self.assertEqual(items.remove_duplicates(), 0)
+
+    def test_the_right_click_menu_acts_on_the_list(self):
+        dialog = self.open_list('joints')
+        items = dialog.item_list
+        actions = {action.text(): action
+                   for action in items.menu().actions() if action.text()}
+        self.assertFalse(actions['Remove'].isEnabled())
+        self.assertTrue(actions['Sort A to Z'].isEnabled())
+        actions['Reverse'].trigger()
+        self.assertEqual(items.texts(), ['knee', 'hip'])
+        items.item(0).setSelected(True)
+        actions = {action.text(): action
+                   for action in items.menu().actions() if action.text()}
+        actions['Remove'].trigger()
+        self.assertEqual(items.texts(), ['hip'])
+
+    def test_keys_move_and_duplicate_the_selected_items(self):
+        dialog = self.open_list('joints')
+        items = dialog.item_list
+        items.setCurrentRow(0)
+        QTest.keyClick(items, QtCore.Qt.Key_Down, QtCore.Qt.AltModifier)
+        self.assertEqual(items.texts(), ['knee', 'hip'])
+        QTest.keyClick(items, QtCore.Qt.Key_D, QtCore.Qt.ControlModifier)
+        self.assertEqual(items.texts(), ['knee', 'hip', 'hip'])
+
+    def test_what_the_host_does_not_have_is_marked(self):
+        dialog = self.open_list('joints')
+        items = dialog.item_list
+        self.assertEqual(items.missing, frozenset())
+        with mock.patch.object(host_selection, 'existing_names',
+                               return_value=['hip']) as existing:
+            items.add_values(['${side}_arm', 5])
+            app.processEvents()
+            # Only names are asked about, not numbers or tokens.
+            existing.assert_called_with(['hip', 'knee'])
+            self.assertEqual(items.missing, frozenset(['knee']))
+            self.assertEqual(dialog.status.text(),
+                             '4 items, 2 selected, 1 not in the scene')
+            self.assertEqual(dialog.select_button.text(), 'Select in Host')
+        # A list the host has none of is not a list of its objects.
+        with mock.patch.object(host_selection, 'existing_names',
+                               return_value=[]):
+            dialog.check_host()
+        self.assertEqual(items.missing, frozenset())
+
+    def test_the_host_is_asked_what_it_has(self):
+        cmds = mock.Mock()
+        cmds.objExists.side_effect = lambda name: name != 'gone'
+        with mock.patch.dict(sys.modules, {'maya.cmds': cmds}):
+            self.assertEqual(host_selection.host_name(), 'Maya')
+            self.assertEqual(
+                host_selection.existing_names(['hip', 'gone']), ['hip'])
+        with mock.patch.dict(sys.modules):
+            for module_name in host_selection.ABOUT:
+                sys.modules.pop(module_name, None)
+            self.assertIsNone(host_selection.host_name())
+            self.assertEqual(host_selection.existing_names(['hip']), [])
+
+
+    def test_closing_a_changed_list_asks_first(self):
+        dialog = self.open_list('joints')
+        dialog.reject()
+        self.confirm.assert_not_called()
+        dialog = self.open_list('joints')
+        dialog.item_list.add_values(['ankle'])
+        self.confirm.return_value = False
+        dialog.reject()
+        self.confirm.assert_called_once()
+        self.assertTrue(dialog.isVisible())
+        # Another list does not take its place either.
+        self.assertIs(self.delegate.edit_list('pair', '(1, 2)'), dialog)
+        self.assertEqual(dialog.attr_name, 'joints')
+        self.confirm.return_value = True
+        dialog.reject()
+        self.assertFalse(dialog.isVisible())
+        self.assertEqual(self.value('joints'), "['hip', 'knee']")
+
+    def test_double_clicking_under_the_items_adds_one(self):
+        dialog = self.open_list('joints')
+        items = dialog.item_list
+        items.item(0).setSelected(True)
+        QTest.mouseDClick(items.viewport(), QtCore.Qt.LeftButton,
+                          pos=QtCore.QPoint(40, items.viewport().height() - 5))
+        app.processEvents()
+        self.assertEqual(items.texts(), ['hip', 'knee', ''])
+        self.assertEqual(items.state(),
+                         QtWidgets.QAbstractItemView.EditingState)
+
+
+if __name__ == '__main__':
+    unittest.main()
