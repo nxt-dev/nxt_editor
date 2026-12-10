@@ -487,6 +487,9 @@ class _OwnWindow(threading.Thread):
     WS_EX_TRANSPARENT = 0x00000020
     WS_EX_TOOLWINDOW = 0x00000080
     WS_EX_NOACTIVATE = 0x08000000
+    # Above the window in front, as a splash screen is, since it never
+    # takes the focus to come to the front.
+    WS_EX_TOPMOST = 0x00000008
     SW_SHOWNOACTIVATE = 4
     ULW_ALPHA = 2
     PM_REMOVE = 1
@@ -651,7 +654,8 @@ class _OwnWindow(threading.Thread):
             left = area[0] + (area[2] - area[0] - width) // 2
             top = area[1] + (area[3] - area[1] - height) // 2
         style = (self.WS_EX_LAYERED | self.WS_EX_TRANSPARENT |
-                 self.WS_EX_TOOLWINDOW | self.WS_EX_NOACTIVATE)
+                 self.WS_EX_TOOLWINDOW | self.WS_EX_NOACTIVATE |
+                 self.WS_EX_TOPMOST)
         window = screen_dc = memory = bitmap = previous = None
         try:
             # One of the system's own kinds of window, so none of this
