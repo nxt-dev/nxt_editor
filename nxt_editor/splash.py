@@ -318,7 +318,7 @@ class StartupSplash(QtWidgets.QSplashScreen):
         # The sharpest screen's, so the mark is sharp on whichever one
         # the picture is shown.
         self.scale = 1.0
-        for screen in QtGui.QGuiApplication.screens():
+        for screen in QtWidgets.QApplication.screens():
             self.scale = max(self.scale, float(screen.devicePixelRatio()))
         side = int(round(MARK_PX * self.scale))
         self.mark = QtGui.QIcon(MARK).pixmap(
