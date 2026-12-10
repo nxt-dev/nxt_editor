@@ -266,6 +266,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # TABS WIDGET
         self.open_files_tab_widget = OpenFilesTabWidget(parent=self)
         self.open_files = {}  # TODO: Doesn't this duplicate what Nxt does?
+        self.batch_builder = None
         self.previous_view = None
         # graph tabs
         self.open_files_tab_widget.currentChanged.connect(self.on_tab_change)
@@ -1482,6 +1483,22 @@ QCheckBox::indicator {
         self.open_preferences('Environment Variables')
         return self.env_files_page
 
+    def open_batch_builder(self):
+        """Execute > Batch Build. One dialog, brought forward if it is
+        already open.
+
+        :rtype: nxt_editor.batch_builder.BatchBuilder
+        """
+        from nxt_editor import batch_builder
+        dialog = self.batch_builder
+        if dialog is None:
+            dialog = self.batch_builder = batch_builder.BatchBuilder(
+                parent=self)
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+        return dialog
+
     def open_ai_settings(self):
         """Edit > Preferences > AI Assistant."""
         self.open_preferences('AI Assistant')
@@ -2059,6 +2076,8 @@ class MenuBar(QtWidgets.QMenuBar):
         self.execute_menu.addSeparator()
         self.execute_menu.addAction(self.exec_actions.clear_cache_action)
         self.execute_menu.addAction(self.exec_actions.wt_recomp_action)
+        self.execute_menu.addSeparator()
+        self.execute_menu.addAction(self.exec_actions.batch_build_action)
         # Populate action data for window actions
         self.app_actions.layer_manager_action.setData(parent.layer_manager)
         self.app_actions.property_editor_action.setData(parent.property_editor)

@@ -862,6 +862,59 @@ restart it.
   cleared and rebuilt when the build is set up, before anything runs, and
   the Output Log says so.
 
+## Batch Build
+
+**Execute > Batch Build...** builds a list of graphs one after another
+and saves what each one built.
+
+![Batch Build](images/batch_build.png)
+
+Inside Maya each ticked graph is built in a **new scene**, in the Maya
+session the editor is open in, and the scene is saved as Maya ASCII under
+the graph's name in the folder you choose: `biped.nxt` becomes
+`biped.ma`. Nothing is launched and nothing is sent anywhere, so the
+graphs run with the plug-ins, paths and environment variables the session
+already has. Blender works the same way with `.blend` files.
+
+- **Add Graphs...**, **Add Folder...** and **Add Open Graphs** put graphs
+  on the list. Drag them to change the order they are built in, and
+  untick the ones to leave out this time.
+- **Save scenes to** is the folder for every scene, made if it is not
+  there. `~` and environment variables in it are expanded, and it has to
+  be a whole path. Left empty it is `nxt_builds` in your home folder. A scene already there under the
+  same name is replaced. Two graphs of the batch with the same file name
+  get the name of their folder in front: `hero_rig.ma`, `horse_rig.ma`.
+- **Build** starts with the first ticked graph. Each row then says how its
+  build went: how long it took and the scene it saved, or what failed,
+  with the whole error in the row's tooltip and in the Output Log. A
+  graph that fails does not stop the ones after it. **Stop** ends the
+  batch once the graph being built is done.
+
+The scene that is open is closed for the first build. If it has unsaved
+changes the editor asks before going on.
+
+The host is busy while a batch runs, as it is while one graph executes,
+and only **Stop** takes a click until it is over.
+To build without a host's interface at all, see
+[Running Graphs Headless](headless.md).
+
+In nxt on its own, and in a host nxt knows no scene for, such as Unreal,
+the ticked graphs are executed in turn and nothing is saved.
+
+From a script the same is, wherever `nxt_editor` can be imported:
+
+```python
+from nxt_editor import batch_build
+results = batch_build.build_graphs(['biped.nxt', 'wing.nxt'], 'D:/builds')
+for result in results:
+    print(result.graph, result.built, result.scene, result.error)
+```
+
+A host's scenes are a small class in
+`nxt_editor/integration/host_scenes.py`: whether the open scene has
+unsaved changes, a new scene, and saving it to a path. Add one there for a
+host of your own.
+
 ## Outliner
 
 The Outliner lists the graph's nodes as a tree. It is off until you turn it

@@ -2357,6 +2357,19 @@ class ExecuteActions(NxtActionContainer):
             recomp_checked = self.wt_recomp_action.isChecked()
             user_dir.user_prefs[pref_key] = recomp_checked
         self.wt_recomp_action.toggled.connect(toggle_wt_recomp)
+        # Build a list of graphs, each in a new scene of the host
+        self.batch_build_action = NxtAction(text='Batch Build...',
+                                            parent=self)
+        self.batch_build_action.setWhatsThis(
+            'Build a list of graphs one after another in this session, '
+            'each in a new scene of the host, and save every scene to one '
+            'folder.')
+        self.batch_build_action.setToolTip(
+            'Batch Build: build several graphs, each in a new scene')
+        self.batch_build_action.triggered.connect(
+            lambda _=False: self.main_window.open_batch_builder())
+        self.batch_build_action.setShortcutContext(QtCore.Qt.WindowShortcut)
+        self.available_without_model.append(self.batch_build_action)
         # RPC
         self.startup_rpc_action = NxtAction('Startup RPC server', parent=self)
         self.startup_rpc_action.setWhatsThis('Starts RPC (if none is running)')
