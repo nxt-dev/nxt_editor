@@ -58,6 +58,29 @@ nxt reads, in this order, later files winning:
 2. `env.json` in the local config dir
 3. the files listed in the environment variable `NXT_ENV_FILES`
 
+For one run, `nxt ui` and `nxt exec` take more:
+
+```
+nxt exec rig.nxt --env-file shot_env.json -e ASSET=hero
+```
+
+- `--env-file PATH` is read after all of the above, so it has the last word
+  among files. Unlike a file in `NXT_ENV_FILES`, one that is missing or
+  broken stops the run.
+- `-e NAME=value` sets a variable as if the shell had, so no file changes
+  it.
+- Both can be given more than once. They are applied after plugins load, so
+  a plugin that reads a variable as it loads does not see them.
+
+A graph can also bring its own file. With **Read the nxt_env.json beside a
+graph I open** ticked on the Environment Variables page, or
+`NXT_GRAPH_ENV_FILE=1` set, opening a graph reads the first `nxt_env.json`
+in its folder or a folder above it, before its references load. It only
+sets variables nothing else has set, so the first graph opened has the say.
+It is off unless turned on, as a file beside a graph from anywhere could
+set `PYTHONPATH`. Only the graph you open brings one, not the layers it
+references or the sub-graphs it runs.
+
 A variable that is already set when nxt starts is left alone, so whatever
 launched nxt keeps the last word. `NXT_USER_DIR`, `NXT_SITE_DIR` and
 `NXT_ENV_FILES` decide which files are read, so they cannot be set from one:
