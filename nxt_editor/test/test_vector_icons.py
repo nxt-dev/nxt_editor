@@ -19,9 +19,22 @@ from nxt_editor import stage_model, vector_icons  # noqa: E402
 from nxt_editor.main_window import MainWindow, ToolBar  # noqa: E402
 
 
+#: Qt 5, as in Maya 2024 and before, has no QIcon.pixmap for a scale.
+QT5 = QtCore.qVersion().startswith('5')
+
+
+def scaled(icon, scale, mode=QtGui.QIcon.Normal, state=QtGui.QIcon.Off):
+    """icon's pixmap for a 17 by 16 button on a screen of scale. Qt 5
+    asks the icon for the screen's pixels itself."""
+    if QT5:
+        return icon.pixmap(QtCore.QSize(round(17 * scale),
+                                        round(16 * scale)), mode, state)
+    return icon.pixmap(QtCore.QSize(17, 16), scale, mode, state)
+
+
 def colors_in(icon, mode=QtGui.QIcon.Normal, state=QtGui.QIcon.Off,
               scale=3.0):
-    image = icon.pixmap(QtCore.QSize(17, 16), scale, mode, state).toImage()
+    image = scaled(icon, scale, mode, state).toImage()
     found = set()
     for y in range(image.height()):
         for x in range(image.width()):
@@ -33,6 +46,7 @@ def colors_in(icon, mode=QtGui.QIcon.Normal, state=QtGui.QIcon.Off,
 
 class Drawn(unittest.TestCase):
 
+    @unittest.skipIf(QT5, 'Qt 5 asks for the pixels, not for a scale')
     def test_an_icon_is_drawn_for_the_scale_it_is_shown_at(self):
         icon = vector_icons.svg('add_node', hover=vector_icons.GREEN)
         for scale in (1.0, 1.5, 2.0, 3.0):
@@ -64,8 +78,7 @@ class Drawn(unittest.TestCase):
 
     def test_disabled_it_is_fainter(self):
         icon = vector_icons.svg('add_node')
-        image = icon.pixmap(QtCore.QSize(17, 16), 2.0,
-                            QtGui.QIcon.Disabled).toImage()
+        image = scaled(icon, 2.0, QtGui.QIcon.Disabled).toImage()
         alphas = set(image.pixelColor(x, y).alpha()
                      for y in range(image.height())
                      for x in range(image.width()))

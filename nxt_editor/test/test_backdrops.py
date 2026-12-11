@@ -27,6 +27,7 @@ app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 from nxt_editor.main_window import MainWindow  # noqa: E402
 from nxt_editor.backdrop_graphics_item import (  # noqa: E402
     BackdropGraphicsItem)
+from nxt_editor.test import to_screen
 
 BASE = {
     'version': '1.17', 'alias': 'base',
@@ -195,7 +196,7 @@ class ViewCase(unittest.TestCase):
         if kind == QtCore.QEvent.MouseMove:
             button = QtCore.Qt.NoButton
             held = QtCore.Qt.LeftButton
-        event = QtGui.QMouseEvent(kind, local, self.view.mapToGlobal(local),
+        event = QtGui.QMouseEvent(kind, local, to_screen(self.view, local),
                                   button, held, modifiers)
         handler = {QtCore.QEvent.MouseButtonPress: self.view.mousePressEvent,
                    QtCore.QEvent.MouseMove: self.view.mouseMoveEvent,

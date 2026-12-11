@@ -19,6 +19,7 @@ from nxt_editor import stage_model
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 
 from nxt_editor.main_window import MainWindow  # noqa: E402
+from nxt_editor.test import to_screen  # noqa: E402
 
 GRAPH = {
     'version': '1.17', 'alias': 'snap',
@@ -95,7 +96,7 @@ class DroppingNearAPlug(unittest.TestCase):
             button, held = QtCore.Qt.NoButton, QtCore.Qt.LeftButton
         else:
             button, held = QtCore.Qt.LeftButton, QtCore.Qt.NoButton
-        event = QtGui.QMouseEvent(kind, local, self.view.mapToGlobal(local),
+        event = QtGui.QMouseEvent(kind, local, to_screen(self.view, local),
                                   button, held, QtCore.Qt.NoModifier)
         handler = {QtCore.QEvent.MouseButtonPress: self.view.mousePressEvent,
                    QtCore.QEvent.MouseMove: self.view.mouseMoveEvent,

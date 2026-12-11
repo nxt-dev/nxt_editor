@@ -19,6 +19,7 @@ from Qt import QtCore, QtWidgets
 
 # Internal
 from nxt_editor.ai import chat_render, chats, context, providers
+from nxt_editor.test import menus_shown
 from nxt_editor.test.test_ai_assistant import (PREF, FakeProvider, app,
                                                memory_store, wait_for)
 
@@ -172,19 +173,19 @@ class ChatsAreKept(unittest.TestCase):
         pos = self.panel.chat_list.visualItemRect(item).center()
         menus = []
 
-        def opened(menu, *args):
-            menus.append({a.text(): a for a in menu.actions()})
+        def opened():
+            with menus_shown() as shown:
+                self.panel.chat_menu(pos)
+            menus.append({a.text(): a for a in shown[0].actions()})
 
-        with mock.patch.object(QtWidgets.QMenu, 'exec_', opened):
-            self.panel.chat_menu(pos)
+        opened()
         self.assertEqual(['Pin', 'Delete'], list(menus[0]))
         menus[0]['Pin'].trigger()
         self.assertEqual(['Pinned', 'Right click me'], self.listed())
 
         item = self.panel.chat_list.item(1)
         pos = self.panel.chat_list.visualItemRect(item).center()
-        with mock.patch.object(QtWidgets.QMenu, 'exec_', opened):
-            self.panel.chat_menu(pos)
+        opened()
         self.assertEqual(['Unpin', 'Delete'], list(menus[1]))
         no = QtWidgets.QMessageBox.No
         with mock.patch.object(QtWidgets.QMessageBox, 'question',

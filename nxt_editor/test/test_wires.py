@@ -23,6 +23,7 @@ from nxt_editor import connection_graphics_item, stage_model, user_dir, wires
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 
 from nxt_editor.main_window import MainWindow  # noqa: E402
+from nxt_editor.test import to_screen  # noqa: E402
 
 EXEC_KEY = '/first>/second._execute_in'
 LOWER_KEY = '/old>/gone._execute_in'
@@ -305,7 +306,7 @@ class ViewCase(unittest.TestCase):
         if kind == QtCore.QEvent.MouseMove:
             button = QtCore.Qt.NoButton
             held = QtCore.Qt.LeftButton
-        return QtGui.QMouseEvent(kind, local, self.view.mapToGlobal(local),
+        return QtGui.QMouseEvent(kind, local, to_screen(self.view, local),
                                  button, held, modifiers)
 
     def mouse(self, kind, scene_pos, modifiers=QtCore.Qt.NoModifier):

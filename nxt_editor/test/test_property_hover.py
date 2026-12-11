@@ -80,12 +80,14 @@ class SteadyUnderTheMouse(unittest.TestCase):
     @staticmethod
     def ink(image):
         """Where the layer colored text is: the box around the pixels far
-        redder than the ground under them, hovered or not."""
+        redder than the ground under them, hovered or not. Only the
+        letters' cores count: their soft edges are part ground, so are
+        redder on one ground than on another."""
         xs, ys = [], []
         for x in range(image.width()):
             for y in range(image.height()):
                 color = QtGui.QColor(image.pixel(x, y))
-                if color.red() - max(color.green(), color.blue()) > 60:
+                if color.red() - max(color.green(), color.blue()) > 100:
                     xs.append(x)
                     ys.append(y)
         return min(xs), min(ys), max(xs), max(ys)

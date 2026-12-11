@@ -203,6 +203,33 @@ STANDARD_MENU_ICONS = {'edit-cut': 'cut_node',
                        'edit-copy': 'copy_node',
                        'edit-paste': 'paste_node',
                        'edit-delete': 'delete'}
+_STANDARD_KEYS = {'edit-cut': QtGui.QKeySequence.Cut,
+                  'edit-copy': QtGui.QKeySequence.Copy,
+                  'edit-paste': QtGui.QKeySequence.Paste}
+
+
+def standard_action_name(action):
+    """The name Qt gives one of a text field's own right click actions.
+
+    Qt 5, as in Maya 2024 and before, leaves a line edit's unnamed, so
+    those are known by the shortcut Qt writes after their text, or, for
+    Delete, which has none, by the word.
+
+    :rtype: str
+    """
+    name = action.objectName()
+    if name:
+        return name
+    text = action.text()
+    shortcut = text.partition('\t')[2]
+    for name, key in _STANDARD_KEYS.items():
+        native = QtGui.QKeySequence(key).toString(
+            QtGui.QKeySequence.NativeText)
+        if shortcut and shortcut == native:
+            return name
+    if text == QtCore.QCoreApplication.translate('QLineEdit', 'Delete'):
+        return 'edit-delete'
+    return ''
 
 
 def dress_standard_menu(menu):
@@ -212,7 +239,7 @@ def dress_standard_menu(menu):
     :return: the menu
     """
     for action in menu.actions():
-        name = STANDARD_MENU_ICONS.get(action.objectName())
+        name = STANDARD_MENU_ICONS.get(standard_action_name(action))
         if name and action.icon().isNull():
             action.setIcon(svg(name))
     return menu

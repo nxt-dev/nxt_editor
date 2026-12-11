@@ -16,6 +16,7 @@ from Qt import QtCore, QtGui, QtWidgets
 from nxt.session import Session
 from nxt_editor import stage_model
 from nxt_editor.dockwidgets.layer_manager import LayerModel, LayerTreeView
+from nxt_editor.test import to_screen
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 
@@ -74,7 +75,7 @@ class ShiftClickArrow(unittest.TestCase):
         kind = (QtCore.QEvent.MouseButtonDblClick if double else
                 QtCore.QEvent.MouseButtonPress)
         event = QtGui.QMouseEvent(kind, pos,
-                                  self.tree.viewport().mapToGlobal(pos),
+                                  to_screen(self.tree.viewport(), pos),
                                   QtCore.Qt.LeftButton, QtCore.Qt.LeftButton,
                                   modifiers)
         if double:
@@ -82,7 +83,7 @@ class ShiftClickArrow(unittest.TestCase):
         else:
             self.tree.mousePressEvent(event)
         release = QtGui.QMouseEvent(QtCore.QEvent.MouseButtonRelease, pos,
-                                    self.tree.viewport().mapToGlobal(pos),
+                                    to_screen(self.tree.viewport(), pos),
                                     QtCore.Qt.LeftButton,
                                     QtCore.Qt.NoButton, modifiers)
         self.tree.mouseReleaseEvent(release)

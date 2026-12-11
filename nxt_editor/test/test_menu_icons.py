@@ -35,7 +35,8 @@ class MenuIcons(unittest.TestCase):
         menu = vector_icons.dress_standard_menu(
             field.createStandardContextMenu())
         self.addCleanup(menu.deleteLater)
-        named = {a.objectName(): a for a in menu.actions()}
+        named = {vector_icons.standard_action_name(a): a
+                 for a in menu.actions()}
         for name in vector_icons.STANDARD_MENU_ICONS:
             self.assertFalse(named[name].icon().isNull(), name)
 

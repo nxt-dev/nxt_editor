@@ -45,6 +45,30 @@ def owns_qapp():
     return bool(app and app.property(OWN_APP_PROPERTY))
 
 
+def drop_point(event):
+    """Where a drag or drop event is, in the widget, as a QPoint. Qt 6
+    calls it position(), Qt 5, as in Maya 2024 and before, pos().
+
+    :param event: QDragMoveEvent or QDropEvent
+    :rtype: QtCore.QPoint
+    """
+    if hasattr(event, 'position'):
+        return event.position().toPoint()
+    return event.pos()
+
+
+def drop_modifiers(event):
+    """The keys held during a drag or drop event. Qt 6 calls it
+    modifiers(), Qt 5 keyboardModifiers().
+
+    :param event: QDragMoveEvent or QDropEvent
+    :rtype: QtCore.Qt.KeyboardModifiers
+    """
+    if hasattr(event, 'modifiers'):
+        return event.modifiers()
+    return event.keyboardModifiers()
+
+
 class DIRECTIONS:
     UP = 'up'
     DOWN = 'down'

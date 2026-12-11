@@ -240,7 +240,7 @@ class NodeTree(QtWidgets.QTreeWidget):
         # Qt scrolls the tree near its edges.
         super(NodeTree, self).dragMoveEvent(event)
         paths = self.mime_paths(event.mimeData())
-        target = self.drop_parent(paths, event.position().toPoint())
+        target = self.drop_parent(paths, nxt_editor.drop_point(event))
         self.set_drop_target(target)
         if target is None:
             event.ignore()
@@ -254,7 +254,7 @@ class NodeTree(QtWidgets.QTreeWidget):
 
     def dropEvent(self, event):
         paths = self.mime_paths(event.mimeData())
-        target = self.drop_parent(paths, event.position().toPoint())
+        target = self.drop_parent(paths, nxt_editor.drop_point(event))
         self.set_drop_target(None)
         if target is None:
             event.ignore()

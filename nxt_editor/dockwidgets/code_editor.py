@@ -1043,18 +1043,10 @@ class NxtCodeEditor(ZoomedFont, QtWidgets.QPlainTextEdit):
         if not paths or self.isReadOnly():
             super(NxtCodeEditor, self).dropEvent(event)
             return
-        # Qt 6 renamed both of these.
-        if hasattr(event, 'position'):
-            pos = event.position().toPoint()
-        else:
-            pos = event.pos()
-        if hasattr(event, 'modifiers'):
-            modifiers = event.modifiers()
-        else:
-            modifiers = event.keyboardModifiers()
+        modifiers = nxt_editor.drop_modifiers(event)
         contents = bool(modifiers & QtCore.Qt.ControlModifier)
         text = self.file_drop_text(paths, contents=contents)
-        cursor = self.cursorForPosition(pos)
+        cursor = self.cursorForPosition(nxt_editor.drop_point(event))
         cursor.insertText(text)
         self.setTextCursor(cursor)
         event.acceptProposedAction()

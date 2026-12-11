@@ -31,6 +31,7 @@ from nxt_editor import stage_model, user_dir
 from nxt_editor import connection_graphics_item as lines
 from nxt_editor.dockwidgets.layer_manager import (EyeCheckboxDelegate,
                                                    LayerModel)
+from nxt_editor.test import to_screen
 from nxt_editor.test.test_paste_is_one_undo import Pasteboard
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
@@ -370,7 +371,11 @@ class HiddenSelection(_SameGraph):
         corner = viewport.rect().bottomRight() - QtCore.QPoint(2, 2)
         QtTest.QTest.mousePress(viewport, QtCore.Qt.LeftButton,
                                 pos=QtCore.QPoint(2, 2))
-        QtTest.QTest.mouseMove(viewport, corner)
+        # Qt 5's QTest.mouseMove sends nothing with the button held.
+        QtWidgets.QApplication.sendEvent(viewport, QtGui.QMouseEvent(
+            QtCore.QEvent.MouseMove, QtCore.QPointF(corner),
+            to_screen(viewport, corner), QtCore.Qt.NoButton,
+            QtCore.Qt.LeftButton, QtCore.Qt.NoModifier))
         QtTest.QTest.mouseRelease(viewport, QtCore.Qt.LeftButton,
                                   pos=corner)
         self.assertIn('/made', self.model.selection)
