@@ -44,13 +44,19 @@ class BuildViewFindButton(unittest.TestCase):
     def build_paths(self):
         return list(self.view.build_table.model()._nodes)
 
-    def test_the_button_sits_left_of_play(self):
-        layout = self.view.controls_layout
+    def test_the_main_three_come_first_then_the_small_ones(self):
+        view = self.view
+        layout = view.controls_layout
         order = [layout.itemAt(i).widget() for i in range(layout.count())]
-        self.assertIn(self.view.find_selected_button, order)
-        self.assertLess(order.index(self.view.find_selected_button),
-                        order.index(self.view.pause_resume_button),
-                        'find should come before play')
+        self.assertEqual([view.starts_combo, view.pause_resume_button,
+                          view.step_button, view.stop_button, None], order)
+        more = layout.itemAt(layout.count() - 1).layout()
+        self.assertEqual([view.find_selected_button, view.step_into_button,
+                          view.step_out_button, view.restart_button],
+                         [more.itemAt(i).widget()
+                          for i in range(more.count())])
+        self.assertLess(view.find_selected_button.width(),
+                        view.pause_resume_button.sizeHint().width())
 
     def test_it_has_an_icon_and_a_tooltip(self):
         self.assertFalse(self.view.find_selected_button.icon().isNull())

@@ -1,4 +1,5 @@
 # Builtin
+import bisect
 import builtins
 import importlib
 import io
@@ -23,7 +24,7 @@ from nxt_editor import vector_icons
 from nxt_editor.label_edit import LabelEdit
 from nxt_editor import colors, theme, typed_keys, user_dir
 from nxt_editor.decorator_widgets import OpinionDots
-from nxt import DATA_STATE, nxt_path, tokens
+from nxt import DATA_STATE, line_skips, nxt_path, tokens
 from nxt.tokens import TOKENTYPE
 from nxt.nxt_node import INTERNAL_ATTRS
 from nxt_editor.dockwidgets import syntax
@@ -31,6 +32,7 @@ from nxt_editor.dockwidgets import code_completion
 from nxt_editor.dockwidgets.code_overlays import (FindOverlay,
                                                   GotoLineOverlay)
 from nxt_editor.constants import FONTS, ZoomedFont
+from nxt_editor.stage_model import LINE_BREAKS, LINE_POINT_KINDS, LINE_SKIPS
 import nxt_editor
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
@@ -55,6 +57,11 @@ class CodeEditor(DockWidgetBase):
         self.cached_code_lines = []
         self.cached_code = ''
         self.code_layer_colors = []
+        # Line skip points while editing, by the line in the code being
+        # edited, and that code as it was at the last change. They are
+        # set on the node when the edit is accepted. See edit_changed.
+        self.edit_line_points = {kind: [] for kind in LINE_POINT_KINDS}
+        self.edit_lines = []
         # main layout
         self.main = QtWidgets.QWidget(parent=self)
         self.setWidget(self.main)
@@ -133,6 +140,8 @@ class CodeEditor(DockWidgetBase):
         self.editor.setFocusPolicy(QtCore.Qt.StrongFocus)
         self.editor.cancel.connect(self.exit_editing)
         self.editor.accept.connect(self.accept_edit)
+        self.editor.line_points_toggled.connect(self.toggle_line_points)
+        self.editor.textChanged.connect(self.edit_changed)
         self.code_layout.addWidget(self.editor)
 
         # Panels that float over the code rather than taking a strip of the
@@ -285,7 +294,9 @@ class CodeEditor(DockWidgetBase):
             (model.target_layer_changed, self.set_represented_node),
             (model.attrs_changed, self.set_represented_node),
             (model.about_to_execute, self.accept_edit),
-            (model.about_to_rename, self.accept_edit)
+            (model.about_to_rename, self.accept_edit),
+            (model.code_points_changed, self.refresh_line_points),
+            (model.line_paused, self.on_line_paused)
         ]
         super(CodeEditor, self).set_stage_model_connections(model, connect)
 
@@ -416,6 +427,138 @@ class CodeEditor(DockWidgetBase):
             prev_h_scroll = self.editor.prev_h_scroll_value
             self.editor.verticalScrollBar().setValue(prev_v_scroll)
             self.editor.horizontalScrollBar().setValue(prev_h_scroll)
+            self.refresh_line_points()
+
+    # -- line skip points ----------------------------------------------
+
+    def row_starts(self):
+        """How the node's own lines, which line skip points are counted
+        on, are laid out in the code on show.
+
+        :return: None when each line is a row, the row each line starts on
+            when a value resolved to more lines, or False when the rows
+            can not be told apart
+        """
+        if self.editing_active:
+            return None
+        raw = self.stage_model.shown_code_lines(self.node_path)
+        shown = self.editor.document().blockCount()
+        if len(raw) == shown:
+            return None
+        starts = []
+        row = 0
+        for line in raw:
+            starts.append(row)
+            row += self.stage_model.resolve(self.node_path,
+                                            line).count('\n') + 1
+        return starts if row == shown else False
+
+    def own_rows(self, lines, starts):
+        """The rows on show of the node's own lines, see row_starts."""
+        if starts is False:
+            return []
+        if starts is None:
+            return [line - 1 for line in lines]
+        return [starts[line - 1] for line in lines if line <= len(starts)]
+
+    def refresh_line_points(self, node_path=None):
+        """Show the node's line points, both kinds, and the line its code
+        is stopped at."""
+        if node_path and node_path != self.node_path:
+            return
+        if not (self.stage_model and self.node_path):
+            for kind in LINE_POINT_KINDS:
+                self.editor.set_line_point_rows(kind, ())
+            self.editor.set_paused_row(None)
+            return
+        if self.editing_active:
+            for kind in LINE_POINT_KINDS:
+                self.editor.set_line_point_rows(
+                    kind, [line - 1 for line in self.edit_line_points[kind]])
+            self.editor.set_paused_row(None)
+            return
+        starts = self.row_starts()
+        for kind in LINE_POINT_KINDS:
+            lines = self.stage_model.get_code_points(kind, self.node_path)
+            self.editor.set_line_point_rows(kind, self.own_rows(lines,
+                                                                starts))
+        paused = self.stage_model.paused_at
+        row = None
+        if paused is not None and paused.node_path == self.node_path:
+            rows = self.own_rows([paused.line], starts)
+            row = rows[0] if rows else None
+        self.editor.set_paused_row(row)
+
+    def toggle_line_points(self, kind, rows):
+        """Put line points of the kind on the rows, or take them off when
+        they all have one already."""
+        if not (self.stage_model and self.node_path) or not rows:
+            return
+        if self.editing_active:
+            lines = {row + 1 for row in rows}
+            current = set(self.edit_line_points[kind])
+            current = current - lines if lines <= current else current | lines
+            self.edit_line_points[kind] = sorted(current)
+            self.refresh_line_points()
+            # Live, not only once the edit is accepted: a run, or code
+            # stopped at a line, goes by them now. Each is put on the line
+            # of the code as it is that it came from, a line typed since
+            # having none. Accepting the edit sets them where they ended up.
+            saved = self.stage_model.shown_code_lines(self.node_path)
+            self.stage_model.set_code_points(
+                kind, self.node_path,
+                line_skips.carry(self.edit_lines, saved, current))
+            return
+        starts = self.row_starts()
+        if starts is False:
+            logger.warning('Line points can not be set here, as a value in '
+                           'this code resolved to more lines. Show the Raw '
+                           'code to set them.')
+            return
+        if starts is None:
+            lines = {row + 1 for row in rows}
+        else:
+            lines = {bisect.bisect_right(starts, row) for row in rows}
+        current = set(self.stage_model.get_code_points(kind, self.node_path))
+        current = current - lines if lines <= current else current | lines
+        self.stage_model.set_code_points(kind, self.node_path, current)
+
+    def clear_code_points(self):
+        """Take every line point off the node shown, or, while it is being
+        edited, off the code being edited."""
+        if not (self.stage_model and self.node_path):
+            return
+        if self.editing_active:
+            self.edit_line_points = {kind: [] for kind in LINE_POINT_KINDS}
+            self.refresh_line_points()
+            return
+        self.stage_model.clear_code_points([self.node_path])
+
+    def on_line_paused(self, node_path, line):
+        """Show the line the code is stopped at, or that it went on."""
+        self.refresh_line_points()
+        row = self.editor.paused_row
+        if node_path and node_path == self.node_path and row is not None:
+            block = self.editor.document().findBlockByNumber(row)
+            cursor = QtGui.QTextCursor(block)
+            self.editor.setTextCursor(cursor)
+            self.editor.centerCursor()
+
+    def edit_changed(self):
+        """Keep the line points on their lines as the code is edited, see
+        nxt.line_skips.carry."""
+        if not self.editing_active:
+            return
+        lines = self.editor.toPlainText().split('\n')
+        moved = False
+        for kind, points in self.edit_line_points.items():
+            if points:
+                self.edit_line_points[kind] = line_skips.carry(
+                    self.edit_lines, lines, points)
+                moved = True
+        if moved:
+            self.refresh_line_points()
+        self.edit_lines = lines
 
     def update_border_color(self):
         color = None
@@ -511,10 +654,15 @@ class CodeEditor(DockWidgetBase):
         self.editor.verticalScrollBar().blockSignals(True)
         self.cached_code_lines = code.split('\n')
         self.cached_code = code
+        self.edit_lines = code.split('\n')
+        self.edit_line_points = {
+            kind: self.stage_model.get_code_points(kind, self.node_path)
+            for kind in LINE_POINT_KINDS}
         self.editor.setPlainText(code)
         self.editor.verticalScrollBar().blockSignals(False)
         self.editor.verticalScrollBar().setValue(self.editor.prev_v_scroll_value)
         self.editing_active = True
+        self.refresh_line_points()
         self.find_widget.update_replace_enabled()
 
     def exit_editing(self):
@@ -539,14 +687,27 @@ class CodeEditor(DockWidgetBase):
         raw = self.stage_model.get_node_code_string(self.node_path,
                                                        DATA_STATE.RAW,
                                                        comp_layer)
+        points = {kind: [line for line in lines
+                         if line <= len(self.edit_lines)]
+                  for kind, lines in self.edit_line_points.items()}
         if self.editor.toPlainText() == raw:
+            for kind, lines in points.items():
+                self.stage_model.set_code_points(kind, self.node_path, lines)
             self.exit_editing()
             return
 
-        # set compute lines on the model
+        # set compute lines on the model, with the line points where
+        # they were moved to while editing, as one undo
         code_lines = self.editor.get_lines()
-        self.stage_model.set_node_code_lines(self.node_path, code_lines,
-                                                self.stage_model.target_layer)
+        undo_stack = self.stage_model.undo_stack
+        undo_stack.beginMacro('Changed compute on {}'.format(self.node_path))
+        try:
+            self.stage_model.set_node_code_lines(
+                self.node_path, code_lines, self.stage_model.target_layer)
+            for kind, lines in points.items():
+                self.stage_model.set_code_points(kind, self.node_path, lines)
+        finally:
+            undo_stack.endMacro()
 
         self.exit_editing()
 
@@ -575,6 +736,10 @@ class NxtCodeEditor(ZoomedFont, QtWidgets.QPlainTextEdit):
 
     cancel = QtCore.Signal()
     accept = QtCore.Signal()
+    # The kind of line point, LINE_SKIPS or LINE_BREAKS, and the rows
+    # (block numbers) to put it on or take it off, see
+    # CodeEditor.toggle_line_points.
+    line_points_toggled = QtCore.Signal(str, list)
 
     # Opening char -> closing char inserted automatically while editing
     AUTO_PAIRS = {'(': ')', '[': ']', '{': '}', '"': '"', "'": "'"}
@@ -610,7 +775,8 @@ class NxtCodeEditor(ZoomedFont, QtWidgets.QPlainTextEdit):
         # Highlights are kept as named layers and recombined, because
         # setExtraSelections replaces the lot. Painted in this order, so
         # later layers sit on top of earlier ones.
-        self.extra_selection_order = ('current_line', 'occurrences',
+        self.extra_selection_order = ('line_skips', 'current_line',
+                                      'paused_line', 'occurrences',
                                       'find_matches', 'find_current',
                                       'brackets')
         self.extra_selection_layers = OrderedDict()
@@ -626,6 +792,10 @@ class NxtCodeEditor(ZoomedFont, QtWidgets.QPlainTextEdit):
         self.prev_v_scroll_value = 0
         self.prev_h_scroll_value = 0
         self.changed_lines = []
+        # Rows with a line point, by kind, see set_line_point_rows, and
+        # the row the code is stopped at, see set_paused_row.
+        self.line_point_rows = {kind: set() for kind in LINE_POINT_KINDS}
+        self.paused_row = None
         self.textChanged.connect(self.get_changed_lines)
 
         # editor attributes
@@ -733,6 +903,12 @@ class NxtCodeEditor(ZoomedFont, QtWidgets.QPlainTextEdit):
         self.unmatched_bracket_color = QtGui.QColor('#7A3030')
         self.cursorPositionChanged.connect(self.cursor_moved)
         theme.signals.changed.connect(self.highlight_current_line)
+        theme.signals.changed.connect(self.highlight_line_skips)
+        theme.signals.changed.connect(self.highlight_paused_row)
+        self.ce_actions.toggle_line_skip_action.triggered.connect(
+            partial(self.toggle_line_points_at_cursor, LINE_SKIPS))
+        self.ce_actions.toggle_line_break_action.triggered.connect(
+            partial(self.toggle_line_points_at_cursor, LINE_BREAKS))
 
         # completion
         self.completer = QtWidgets.QCompleter([], self)
@@ -1256,6 +1432,100 @@ class NxtCodeEditor(ZoomedFont, QtWidgets.QPlainTextEdit):
         for key in self.extra_selection_order:
             combined += self.extra_selection_layers.get(key, [])
         self.setExtraSelections(combined)
+
+    # -- line skip points ----------------------------------------------
+
+    @property
+    def line_skip_rows(self):
+        return self.line_point_rows[LINE_SKIPS]
+
+    @property
+    def line_break_rows(self):
+        return self.line_point_rows[LINE_BREAKS]
+
+    def set_line_point_rows(self, kind, rows):
+        """Show line points of the kind on these rows (block numbers): a
+        mark in the number bar, and a skipped line dimmed.
+
+        :param kind: LINE_SKIPS or LINE_BREAKS
+        :param rows: block numbers, counted from 0
+        """
+        rows = set(rows)
+        if rows == self.line_point_rows[kind]:
+            return
+        self.line_point_rows[kind] = rows
+        if kind == LINE_SKIPS:
+            self.highlight_line_skips()
+        if self.display_line_numbers:
+            self.number_bar.update()
+
+    def set_paused_row(self, row):
+        """Show the row the code is stopped at, or None."""
+        if row == self.paused_row:
+            return
+        self.paused_row = row
+        self.highlight_paused_row()
+        if self.display_line_numbers:
+            self.number_bar.update()
+
+    def highlight_paused_row(self):
+        selections = []
+        block = None
+        if self.paused_row is not None:
+            block = self.document().findBlockByNumber(self.paused_row)
+        if block is not None and block.isValid():
+            selection = QtWidgets.QTextEdit.ExtraSelection()
+            selection.format.setBackground(
+                theme.mix(theme.SUNKEN, colors.PAUSED_LINE_COLOR, 0.3))
+            selection.format.setProperty(
+                QtGui.QTextFormat.FullWidthSelection, True)
+            selection.cursor = QtGui.QTextCursor(block)
+            selections.append(selection)
+        self.set_extra_selection_layer('paused_line', selections)
+
+    def highlight_line_skips(self):
+        selections = []
+        document = self.document()
+        ground = theme.mix(theme.SUNKEN, colors.SKIP_COLOR, 0.12)
+        for row in sorted(self.line_skip_rows):
+            block = document.findBlockByNumber(row)
+            if not block.isValid():
+                continue
+            selection = QtWidgets.QTextEdit.ExtraSelection()
+            selection.format.setBackground(ground)
+            selection.format.setForeground(QtGui.QColor(theme.TEXT_DIM))
+            selection.format.setProperty(
+                QtGui.QTextFormat.FullWidthSelection, True)
+            selection.cursor = QtGui.QTextCursor(block)
+            selections.append(selection)
+        self.set_extra_selection_layer('line_skips', selections)
+
+    def selected_rows(self):
+        """The rows the cursor or selection is on."""
+        cursor = self.textCursor()
+        document = self.document()
+        first = document.findBlock(cursor.selectionStart()).blockNumber()
+        last = document.findBlock(cursor.selectionEnd()).blockNumber()
+        return list(range(first, last + 1))
+
+    def stop_row(self, row):
+        """The row a breakpoint on row stops at: row, unless it has nothing
+        to run, being blank or a comment, when it is the next row that has,
+        as Python only stops where there is code. None when no row after
+        it has any.
+
+        :rtype: int or None
+        """
+        block = self.document().findBlockByNumber(row)
+        while block.isValid():
+            text = block.text().strip()
+            if text and not text.startswith('#'):
+                return block.blockNumber()
+            block = block.next()
+        return None
+
+    def toggle_line_points_at_cursor(self, kind):
+        self.line_points_toggled.emit(kind, self.selected_rows())
 
     def cursor_moved(self):
         self.highlight_current_line()
@@ -2253,6 +2523,9 @@ class NxtCodeEditor(ZoomedFont, QtWidgets.QPlainTextEdit):
         edit_menu.addAction(self.ce_actions.delete_line)
         edit_menu.addAction(self.ce_actions.expand_selection)
         edit_menu.setEnabled(not self.isReadOnly())
+        # Skip points do not change the code, so they work read only too.
+        self.standard_menu.addAction(self.ce_actions.toggle_line_break_action)
+        self.standard_menu.addAction(self.ce_actions.toggle_line_skip_action)
         # Folding only changes what is on show, so it works read only too.
         fold_menu = self.standard_menu.addMenu('Folding')
         fold_menu.addAction(self.ce_actions.fold_block_action)
@@ -2803,6 +3076,38 @@ class NxtCodeEditor(ZoomedFont, QtWidgets.QPlainTextEdit):
         super(NxtCodeEditor, self).mouseMoveEvent(event)
 
 
+_LINE_POINT_CURSORS = {}
+
+
+def line_point_cursor(skip):
+    """An arrow with a red dot, or with Shift held an orange bar: what a
+    click on a line number puts on the line."""
+    if skip in _LINE_POINT_CURSORS:
+        return _LINE_POINT_CURSORS[skip]
+    size = 32
+    pixmap = QtGui.QPixmap(size, size)
+    pixmap.fill(QtCore.Qt.transparent)
+    painter = QtGui.QPainter(pixmap)
+    painter.setRenderHint(QtGui.QPainter.Antialiasing)
+    arrow = QtGui.QPolygonF([QtCore.QPointF(*xy) for xy in (
+        (1, 1), (1, 17), (5, 13), (8, 20), (11, 19), (8, 12), (13, 12))])
+    painter.setPen(QtGui.QPen(QtCore.Qt.black, 1))
+    painter.setBrush(QtCore.Qt.white)
+    painter.drawPolygon(arrow)
+    badge = QtCore.QRectF(15, 15, 12, 12)
+    painter.setPen(QtGui.QPen(QtCore.Qt.black, 1))
+    if skip:
+        painter.setBrush(colors.SKIP_COLOR)
+        painter.drawRoundedRect(QtCore.QRectF(13, 18, 16, 7), 3.5, 3.5)
+    else:
+        painter.setBrush(colors.BREAK_COLOR)
+        painter.drawEllipse(badge)
+    painter.end()
+    cursor = QtGui.QCursor(pixmap, 1, 1)
+    _LINE_POINT_CURSORS[skip] = cursor
+    return cursor
+
+
 class NumberBar(QtWidgets.QWidget):
     """class that defines textEditor numberBar
 
@@ -2810,6 +3115,11 @@ class NumberBar(QtWidgets.QWidget):
     one on each line that opens an indented block, pointing down while the
     block shows and right while it is folded. Clicking a line with a
     marker folds or unfolds it.
+
+    And the line points, in a column on the left: click a line for a
+    breakpoint, where its node's code stops when it runs, or Shift+click
+    to skip the line. Right-click for both. See CodeEditor.
+    toggle_line_points.
     """
 
     width_changed = QtCore.Signal()
@@ -2823,10 +3133,21 @@ class NumberBar(QtWidgets.QWidget):
         self.color = QtGui.QColor(color)
         # Tracked so the pointer can show which lines can be clicked.
         self.setMouseTracking(True)
+        # The line under the pointer, and whether Shift is held, for the
+        # faint mark of what a click would put there. See track_hover.
+        self.hover_row = None
+        self.hover_skip = False
+        self.shift_timer = QtCore.QTimer(self)
+        self.shift_timer.setInterval(100)
+        self.shift_timer.timeout.connect(self.check_shift)
         self.update_width()
 
     def fold_width(self):
         """Width of the fold marker column."""
+        return self.fontMetrics().height()
+
+    def mark_width(self):
+        """Width of the line skip point column."""
         return self.fontMetrics().height()
 
     def paintEvent(self, event):
@@ -2870,6 +3191,28 @@ class NumberBar(QtWidgets.QWidget):
                 QtCore.QMargins(0, 0, -fold_width, 0))
             painter.drawText(text_rect, QtCore.Qt.AlignRight,
                              str(block_number + 1))
+            mark_rect = QtCore.QRectF(0, paint_rect.top(),
+                                      self.mark_width(), paint_rect.height())
+            if block_number in self.editor.line_break_rows:
+                # Hollow where there is nothing to stop at: it stops at
+                # the next line with code.
+                self.paint_break_mark(
+                    painter, mark_rect,
+                    self.editor.stop_row(block_number) == block_number)
+            if block_number in self.editor.line_skip_rows:
+                self.paint_skip_mark(painter, mark_rect)
+            elif (block_number == self.hover_row and
+                    block_number not in self.editor.line_break_rows):
+                # What a click would put here, faintly.
+                painter.save()
+                painter.setOpacity(0.35)
+                if self.hover_skip:
+                    self.paint_skip_mark(painter, mark_rect)
+                else:
+                    self.paint_break_mark(painter, mark_rect)
+                painter.restore()
+            if block_number == self.editor.paused_row:
+                self.paint_paused_mark(painter, mark_rect)
             if self.editor.opens_fold(block):
                 folded = self.editor.is_folded(block)
                 marker_rect = QtCore.QRectF(
@@ -2888,6 +3231,59 @@ class NumberBar(QtWidgets.QWidget):
         painter.end()
 
         QtWidgets.QWidget.paintEvent(self, event)
+
+    @staticmethod
+    def paint_break_mark(painter, rect, filled=True):
+        """A red dot, or a red ring when not filled."""
+        size = min(rect.width(), rect.height()) * 0.6
+        dot = QtCore.QRectF(rect.center().x() - size / 2,
+                            rect.center().y() - size / 2, size, size)
+        painter.save()
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        if filled:
+            painter.setPen(QtCore.Qt.NoPen)
+            painter.setBrush(colors.BREAK_COLOR)
+        else:
+            pen_width = max(1.5, size / 6.0)
+            painter.setPen(QtGui.QPen(colors.BREAK_COLOR, pen_width))
+            painter.setBrush(QtCore.Qt.NoBrush)
+            dot.adjust(pen_width / 2, pen_width / 2,
+                       -pen_width / 2, -pen_width / 2)
+        painter.drawEllipse(dot)
+        painter.restore()
+
+    @staticmethod
+    def paint_paused_mark(painter, rect):
+        """An arrow at the line the code is stopped at."""
+        size = min(rect.width(), rect.height()) * 0.7
+        center = rect.center()
+        points = [QtCore.QPointF(center.x() - size / 2, center.y() - size / 3),
+                  QtCore.QPointF(center.x(), center.y() - size / 3),
+                  QtCore.QPointF(center.x(), center.y() - size / 2),
+                  QtCore.QPointF(center.x() + size / 2, center.y()),
+                  QtCore.QPointF(center.x(), center.y() + size / 2),
+                  QtCore.QPointF(center.x(), center.y() + size / 3),
+                  QtCore.QPointF(center.x() - size / 2, center.y() + size / 3)]
+        painter.save()
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        painter.setPen(QtGui.QPen(QtGui.QColor(theme.SUNKEN), 1))
+        painter.setBrush(colors.PAUSED_LINE_COLOR)
+        painter.drawPolygon(QtGui.QPolygonF(points))
+        painter.restore()
+
+    @staticmethod
+    def paint_skip_mark(painter, rect):
+        """A short wide bar, as a node's skip point is drawn."""
+        width = rect.width() * 0.7
+        height = max(3.0, rect.height() * 0.3)
+        bar = QtCore.QRectF(rect.center().x() - width / 2,
+                            rect.center().y() - height / 2, width, height)
+        painter.save()
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        painter.setPen(QtCore.Qt.NoPen)
+        painter.setBrush(colors.SKIP_COLOR)
+        painter.drawRoundedRect(bar, height / 2, height / 2)
+        painter.restore()
 
     @staticmethod
     def paint_fold_marker(painter, rect, folded):
@@ -2936,26 +3332,128 @@ class NumberBar(QtWidgets.QWidget):
             return block
         return None
 
+    def in_fold_column(self, x):
+        return x >= self.width() - self.fold_width()
+
+    def point_block_at(self, pos):
+        """The line a click at pos puts a line point on, or None: anywhere
+        on a line but its fold marker."""
+        if self.foldable_block_at(pos.y()) is not None and \
+                self.in_fold_column(pos.x()):
+            return None
+        return self.block_at(pos.y())
+
     def mousePressEvent(self, event):
         if event.button() == QtCore.Qt.LeftButton:
             block = self.foldable_block_at(event.pos().y())
-            if block is not None:
+            if block is not None and self.in_fold_column(event.pos().x()):
                 self.editor.toggle_fold(block)
+                event.accept()
+                return
+            block = self.point_block_at(event.pos())
+            if block is not None:
+                shift = event.modifiers() & QtCore.Qt.ShiftModifier
+                kind = LINE_SKIPS if shift else LINE_BREAKS
+                self.editor.line_points_toggled.emit(kind,
+                                                     [block.blockNumber()])
                 event.accept()
                 return
         super(NumberBar, self).mousePressEvent(event)
 
     def mouseMoveEvent(self, event):
-        if self.foldable_block_at(event.pos().y()) is not None:
+        self.track_hover(event.pos(), event.modifiers())
+        super(NumberBar, self).mouseMoveEvent(event)
+
+    def track_hover(self, pos, modifiers):
+        """The cursor says what a click does here: fold, or put a
+        breakpoint, or with Shift held a skip point, on the line. The line
+        shows the mark faintly."""
+        skip = bool(modifiers & QtCore.Qt.ShiftModifier)
+        block = self.point_block_at(pos)
+        row = block.blockNumber() if block is not None else None
+        if block is None and self.foldable_block_at(pos.y()) is not None:
             self.setCursor(QtCore.Qt.PointingHandCursor)
+        elif block is not None:
+            self.setCursor(line_point_cursor(skip))
         else:
             self.unsetCursor()
-        super(NumberBar, self).mouseMoveEvent(event)
+        if (row, skip) != (self.hover_row, self.hover_skip):
+            self.hover_row = row
+            self.hover_skip = skip
+            self.update()
+
+    def enterEvent(self, event):
+        # Shift pressed or let go without the mouse moving changes what a
+        # click does, so it is looked at while the pointer is over the bar.
+        self.shift_timer.start()
+        super(NumberBar, self).enterEvent(event)
+
+    def leaveEvent(self, event):
+        self.shift_timer.stop()
+        self.hover_row = None
+        self.update()
+        super(NumberBar, self).leaveEvent(event)
+
+    def check_shift(self):
+        pos = self.mapFromGlobal(QtGui.QCursor.pos())
+        if not self.rect().contains(pos):
+            self.shift_timer.stop()
+            return
+        self.track_hover(pos, QtWidgets.QApplication.queryKeyboardModifiers())
+
+    def event(self, event):
+        if event.type() == QtCore.QEvent.ToolTip:
+            block = self.point_block_at(event.pos())
+            if block is None:
+                QtWidgets.QToolTip.hideText()
+                return True
+            row = block.blockNumber()
+            lines = []
+            if row in self.editor.line_skip_rows:
+                lines.append('Skipped when the node runs.')
+            elif row in self.editor.line_break_rows:
+                stop = self.editor.stop_row(row)
+                if stop == row:
+                    lines.append('The node stops here when it runs.')
+                elif stop is None:
+                    lines.append('Nothing runs from here on, so the node '
+                                 'never stops here.')
+                else:
+                    lines.append('Nothing runs on this line, so the node '
+                                 'stops at line {}, the next with code.'
+                                 .format(stop + 1))
+            lines.append('Click: breakpoint. Shift+click: skip the line. '
+                         'Right-click for both.')
+            QtWidgets.QToolTip.showText(event.globalPos(), '\n'.join(lines),
+                                        self)
+            return True
+        return super(NumberBar, self).event(event)
+
+    def contextMenuEvent(self, event):
+        block = self.block_at(event.pos().y())
+        if block is None:
+            return
+        row = block.blockNumber()
+        menu = vector_icons.dress_standard_menu(QtWidgets.QMenu(self))
+        for kind, label, rows in (
+                (LINE_BREAKS, 'Breakpoint on Line {}',
+                 self.editor.line_break_rows),
+                (LINE_SKIPS, 'Skip Line {}', self.editor.line_skip_rows)):
+            action = menu.addAction(label.format(row + 1))
+            action.setCheckable(True)
+            action.setChecked(row in rows)
+            action.triggered.connect(
+                partial(self.editor.line_points_toggled.emit, kind, [row]))
+        if any(self.editor.line_point_rows.values()):
+            menu.addSeparator()
+            clear = menu.addAction('Clear Line Points on This Node')
+            clear.triggered.connect(self.editor.ce_widget.clear_code_points)
+        menu.exec_(event.globalPos())
 
     def get_width(self):
         count = self.editor.blockCount()
         width = self.fontMetrics().horizontalAdvance(str(count)) + 6
-        return width + self.fold_width()
+        return width + self.fold_width() + self.mark_width()
 
     def update_width(self):
         width = self.get_width()

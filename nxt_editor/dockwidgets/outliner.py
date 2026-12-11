@@ -12,6 +12,7 @@ from nxt.nxt_layer import LayerReturnTypes
 from nxt_editor import colors, node_search, theme, user_dir, vector_icons
 from nxt_editor.dockwidgets.dock_widget_base import DockWidgetBase
 from nxt_editor.label_edit import NameEditDialog
+from nxt_editor.stage_model import LINE_BREAKS, LINE_SKIPS
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
 
@@ -30,11 +31,15 @@ POINTS_ROLE = QtCore.Qt.UserRole + 5
 START = 'start'
 SKIP = 'skip'
 BREAK = 'break'
+# Points on lines of the node's code, see the Code Editor.
+LINE_SKIP = 'line skip'
+LINE_BREAK = 'line break'
 # True on a proxy node's row: one made by an instance, with nothing of its
 # own.
 INSTANCED_ROLE = QtCore.Qt.UserRole + 6
 POINT_NAMES = {START: 'Start point', SKIP: 'Skip point',
-               BREAK: 'Breakpoint'}
+               BREAK: 'Breakpoint', LINE_SKIP: 'Line skip points',
+               LINE_BREAK: 'Line breakpoints'}
 
 NOT_IN_A_BUILD = 'Not in a build'
 # What a row dragged in the tree carries: the paths of the nodes dragged.
@@ -487,6 +492,15 @@ class NodeRowDelegate(QtWidgets.QStyledItemDelegate):
             painter.setBrush(colors.BREAK_COLOR)
             painter.drawRoundedRect(QtCore.QRectF(x - 4.5, y - 4.5, 9, 9),
                                     1.5, 1.5)
+        elif point == LINE_SKIP:
+            # Smaller than the node's own, as in the Code Editor's line
+            # numbers.
+            painter.setBrush(colors.SKIP_COLOR)
+            painter.drawRoundedRect(QtCore.QRectF(x - 4, y - 1.5, 8, 3),
+                                    1.5, 1.5)
+        elif point == LINE_BREAK:
+            painter.setBrush(colors.BREAK_COLOR)
+            painter.drawEllipse(QtCore.QPointF(x, y), 3.5, 3.5)
         painter.restore()
 
 
@@ -559,7 +573,7 @@ class Outliner(DockWidgetBase):
         self.items = {}
         self.sections = {}
         self.matches = []
-        self.point_sets = (set(), set(), set())
+        self.point_sets = (set(), set(), set(), {}, {})
         # What the rows were built from, to tell an edit that changes the
         # tree's shape from one that only changes rows. {root: exec in}
         self.exec_inputs = {}
@@ -582,6 +596,7 @@ class Outliner(DockWidgetBase):
             (model.starts_changed, self.request_rebuild),
             (model.breaks_changed, self.refresh_points),
             (model.skips_changed, self.refresh_points),
+            (model.code_points_changed, self.refresh_points),
             (model.layer_color_changed, self.request_rebuild),
             (model.selection_changed, self.on_model_selection),
             (model.collapse_changed, self.on_collapse_changed),
@@ -713,21 +728,31 @@ class Outliner(DockWidgetBase):
         item.setFont(0, font)
 
     def read_points(self):
-        """The paths of the graph's start, skip and break points.
+        """The paths of the graph's start, skip and break points, and the
+        nodes with line skip points and line breakpoints, by their lines.
 
-        :rtype: (set, set, set)
+        :rtype: (set, set, set, dict, dict)
         """
         model = self.stage_model
         return (set(model.get_start_nodes()), set(model.get_skippoints()),
-                set(model.get_breakpoints()))
+                set(model.get_breakpoints()),
+                model.get_all_code_points(LINE_SKIPS),
+                model.get_all_code_points(LINE_BREAKS))
 
     def set_points(self, item, path):
-        points = [point for point, paths
-                  in zip((START, SKIP, BREAK), self.point_sets)
-                  if path in paths]
+        kinds = (START, SKIP, BREAK, LINE_SKIP, LINE_BREAK)
+        found = [(point, paths) for point, paths
+                 in zip(kinds, self.point_sets) if path in paths]
+        points = [point for point, _ in found]
         item.setData(0, POINTS_ROLE, points or None)
-        names = ', '.join(POINT_NAMES[point] for point in points)
-        item.setToolTip(0, path + ('\n' + names if names else ''))
+        names = []
+        for point, paths in found:
+            name = POINT_NAMES[point]
+            if isinstance(paths, dict):
+                name += ' on line(s) ' + ', '.join(
+                    str(line) for line in paths[path])
+            names.append(name)
+        item.setToolTip(0, path + ('\n' + ', '.join(names) if names else ''))
 
     def refresh_points(self, *args):
         """A break or skip point changed: mark the rows, rather than build

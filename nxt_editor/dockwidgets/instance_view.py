@@ -24,8 +24,8 @@ from Qt import QtCore, QtGui, QtWidgets
 # Internal
 import nxt_editor
 from nxt import nxt_node, nxt_path
-from nxt_editor import (colors, connection_graphics_item, theme, user_dir,
-                        vector_icons)
+from nxt_editor import (colors, connection_graphics_item, theme,
+                        typed_keys, user_dir, vector_icons)
 from nxt_editor.dockwidgets.dock_widget_base import DockWidgetBase
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
@@ -291,8 +291,9 @@ class InstanceLinkItem(QtWidgets.QGraphicsPathItem):
 
 class InstanceGraphicsView(QtWidgets.QGraphicsView):
     """The Instance View's graph: zoom with the wheel, pan with the middle
-    mouse button, box select, F frames, double click a node to show its
-    instances."""
+    mouse button, box select, double click a node to show its instances.
+    The graph's Frame Selection and Frame All keys, F and A unless changed,
+    frame the selected nodes and all of them here."""
     focus_requested = QtCore.Signal(str)
     # A right click on a line: the line, and where to show its menu.
     line_menu_requested = QtCore.Signal(object, QtCore.QPoint)
@@ -312,15 +313,40 @@ class InstanceGraphicsView(QtWidgets.QGraphicsView):
         # again. Drawn while hidden, or before the dock has settled to its
         # size, the frame is for a size the view no longer has.
         self._framed = False
+        # The window's Frame All and Frame Selection actions, whose keys
+        # frame this view while it has focus, see set_frame_actions.
+        self.frame_all_action = None
+        self.frame_selection_action = None
+
+    def set_frame_actions(self, frame_all_action, frame_selection_action):
+        self.frame_all_action = frame_all_action
+        self.frame_selection_action = frame_selection_action
 
     def frame_all(self):
         """Fit the nodes in the view, centered, and never larger than
         life."""
         rect = self.scene().itemsBoundingRect()
+        self.frame_rect(rect)
+        self._framed = not rect.isEmpty()
+
+    def frame_selection(self):
+        """Fit the selected nodes in the view, or all of them when none
+        is selected."""
+        rect = QtCore.QRectF()
+        for item in self.scene().selectedItems():
+            if isinstance(item, InstanceNodeItem):
+                rect = rect.united(item.sceneBoundingRect())
+        if rect.isEmpty():
+            self.frame_all()
+            return
+        self.frame_rect(rect)
+        # A new size frames everything, not this selection.
+        self._framed = False
+
+    def frame_rect(self, rect):
         if rect.isEmpty():
             self._framed = False
             return
-        self._framed = True
         # The scene only ever grows to fit what has been drawn in it, and
         # a scene smaller than the view, or one the nodes sit at one end
         # of, is pinned to a side rather than centered. Room all round
@@ -400,9 +426,31 @@ class InstanceGraphicsView(QtWidgets.QGraphicsView):
             return
         self.line_menu_requested.emit(link, event.globalPos())
 
+    def frame_for_key(self, event):
+        """What the key frames here, frame_all or frame_selection, or
+        None. The keys are the window's own Frame All and Frame Selection
+        ones, so a key changed in Hotkeys changes here too."""
+        sequence = typed_keys.key_sequence(event)
+        for action, frame in ((self.frame_all_action, self.frame_all),
+                              (self.frame_selection_action,
+                               self.frame_selection)):
+            if action is not None and sequence in action.shortcuts():
+                return frame
+        return None
+
+    def event(self, event):
+        # The window's shortcuts frame the main graph. While this view has
+        # focus, its frame keys are its own.
+        if (event.type() == QtCore.QEvent.ShortcutOverride and
+                self.frame_for_key(event) is not None):
+            event.accept()
+            return True
+        return super(InstanceGraphicsView, self).event(event)
+
     def keyPressEvent(self, event):
-        if event.key() == QtCore.Qt.Key_F:
-            self.frame_all()
+        frame = self.frame_for_key(event)
+        if frame is not None:
+            frame()
             return
         super(InstanceGraphicsView, self).keyPressEvent(event)
 
@@ -445,6 +493,10 @@ class InstanceView(DockWidgetBase):
         bar.addStretch()
         layout.addLayout(bar)
         self.view = InstanceGraphicsView(main)
+        view_actions = getattr(parent, 'view_actions', None)
+        if view_actions is not None:
+            self.view.set_frame_actions(view_actions.frame_all_action,
+                                        view_actions.frame_selection_action)
         self.view.focus_requested.connect(self.set_focus_path)
         self.view.line_menu_requested.connect(self.show_line_menu)
         self.view.scene().selectionChanged.connect(self.on_view_selection)

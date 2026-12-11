@@ -78,13 +78,27 @@ class BuildView(DockWidgetBase):
         self.run_build_action = self.execute_actions.run_build_action
         self.run_build_action.triggered.connect(self.exec_build_pressed)
         self.restart_icon = vector_icons.svg('reset', hover=vector_icons.BLUE)
-        self.restart_button = QtWidgets.QPushButton(self.restart_icon, '')
+        self.restart_button = self._small_button(self.restart_icon,
+                                                 'Restart the build')
         self.restart_button.pressed.connect(self.run_build_action.trigger)
         self.restart_button.setEnabled(False)
         # Step button
         step_icon = self.execute_actions.step_build_action.icon()
         self.step_button = QtWidgets.QPushButton(step_icon, '')
         self.step_button.pressed.connect(self.step_build_pressed)
+        self.step_button.setToolTip('Step: the next node, or stopped at a '
+                                    'line of code, the next line')
+        # Into and out of code stopped at a line, see nxt.debugger.
+        self.step_into_button = self._small_button(
+            self.execute_actions.step_into_action.icon(),
+            "Step Into: the function the line calls, or the next node's "
+            "first line")
+        self.step_into_button.pressed.connect(self.step_into_pressed)
+        self.step_out_button = self._small_button(
+            self.execute_actions.step_out_action.icon(),
+            'Step Out: the rest of the function or node, then stop')
+        self.step_out_button.pressed.connect(
+            self.execute_actions.step_out_action.trigger)
         # Pause Button
         self.pause_icon = vector_icons.svg('pause', hover=vector_icons.WHITE)
 
@@ -95,9 +109,8 @@ class BuildView(DockWidgetBase):
         # Find the selected node in the build
         self.find_icon = vector_icons.svg('find_startpoint',
                                           hover=vector_icons.BLUE)
-        self.find_selected_button = QtWidgets.QPushButton(self.find_icon, '')
-        self.find_selected_button.setToolTip('Scroll to the node selected in '
-                                             'the graph')
+        self.find_selected_button = self._small_button(
+            self.find_icon, 'Scroll to the node selected in the graph')
         self.find_selected_button.pressed.connect(self.find_selected_pressed)
         # Stop button
         self.stop_button = QtWidgets.QPushButton(self.stop_exec_action.icon(),
@@ -106,12 +119,31 @@ class BuildView(DockWidgetBase):
 
         self.controls_layout = QtWidgets.QHBoxLayout()
         self.controls_layout.addWidget(self.starts_combo, 1)
-        self.controls_layout.addWidget(self.find_selected_button, 0)
         self.controls_layout.addWidget(self.pause_resume_button, 0)
         self.controls_layout.addWidget(self.step_button, 0)
         self.controls_layout.addWidget(self.stop_button, 0)
-        self.controls_layout.addWidget(self.restart_button, 0)
+        # The less used ones smaller, close together, after the main three.
+        more_layout = QtWidgets.QHBoxLayout()
+        more_layout.setContentsMargins(0, 0, 0, 0)
+        more_layout.setSpacing(1)
+        more_layout.addWidget(self.find_selected_button, 0)
+        more_layout.addWidget(self.step_into_button, 0)
+        more_layout.addWidget(self.step_out_button, 0)
+        more_layout.addWidget(self.restart_button, 0)
+        self.controls_layout.addLayout(more_layout, 0)
         return self.controls_layout
+
+    @staticmethod
+    def _small_button(icon, tooltip):
+        """An icon only button, smaller and flatter than the main build
+        controls, for the ones used less often."""
+        button = QtWidgets.QToolButton()
+        button.setAutoRaise(True)
+        button.setIcon(icon)
+        button.setIconSize(QtCore.QSize(14, 14))
+        button.setFixedSize(20, 20)
+        button.setToolTip(tooltip)
+        return button
 
     def find_selected_pressed(self):
         """Scroll the build to whatever is selected in the graph.
@@ -177,6 +209,22 @@ class BuildView(DockWidgetBase):
             self.stage_model.setup_build(vis_build)
         self.stage_model.step_build()
 
+    def step_into_pressed(self):
+        """Step into the function called where the code is stopped, or
+        into the first line of the next node, starting the build when it
+        has not."""
+        vis_build = self.visible_build
+        if not vis_build:
+            return
+        if not self.stage_model.is_build_setup():
+            self.stage_model.setup_build(vis_build)
+        self.stage_model.step_into()
+
+    def on_line_paused(self, node_path, line):
+        """Step Out only means something with code stopped at a line."""
+        self.step_out_button.setEnabled(bool(node_path))
+        self.execute_actions.step_out_action.setEnabled(bool(node_path))
+
     def set_stage_model(self, model):
         """Overload of dock widget base to disconnect previous model before
         changing and connect to new one after.
@@ -205,6 +253,8 @@ class BuildView(DockWidgetBase):
         self.starts_combo.blockSignals(False)
         self.on_starts_changed(self.stage_model.get_start_nodes())
         self.on_executing_changed(self.stage_model.executing)
+        paused = self.stage_model.paused_at
+        self.on_line_paused(paused.node_path if paused else '', 0)
         self.on_model_focus_changed(self.stage_model.node_focus)
         return
 
@@ -223,6 +273,7 @@ class BuildView(DockWidgetBase):
             (model.node_focus_changed, self.on_model_focus_changed),
             (model.executing_changed, self.on_executing_changed),
             (model.build_paused_changed, self.on_pause_change),
+            (model.line_paused, self.on_line_paused),
             (model.build_changed, self.on_build_changed)
         ]
         super(BuildView, self).set_stage_model_connections(model, connect)

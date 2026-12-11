@@ -18,7 +18,7 @@ from Qt import QtCore
 # Internal
 import nxt_editor
 from nxt_editor import (connection_graphics_item, file_browser, theme,
-                        user_dir, wires)
+                        typed_keys, user_dir, wires)
 from nxt_editor.ai import providers as ai_providers
 from nxt.session import Session
 from nxt_editor.constants import EDITOR_VERSION, FONTS
@@ -38,11 +38,12 @@ from nxt_editor.dockwidgets import (
     AiAssistant,
     Outliner,
     InstanceView,
+    VariablesView,
 )
 from nxt_editor.dockwidgets.output_log import FileTailingThread, QtLogStreamHandler
 from nxt_editor.dockwidgets.code_editor import NxtCodeEditor
 from nxt_editor.dockwidgets.reference_editor import ReferenceEditor
-from nxt import nxt_log, nxt_io, nxt_layer
+from nxt import build_state, nxt_log, nxt_io, nxt_layer
 from nxt_editor.dialogs import (
     FileChangedMessage,
     MissingReferencesMessage,
@@ -233,6 +234,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.splash_screen.advance("Setting up hotkeys...")
         self.app_actions = actions.AppActions(self)
         self.addActions(self.app_actions.actions())
+        # Ctrl+Z undoes wherever the focus is, see typed_keys.UndoKeys.
+        self.undo_keys = typed_keys.UndoKeys(self,
+                                             self.app_actions.undo_action,
+                                             self.app_actions.redo_action)
         # NODE ACTIONS
         self.node_actions = actions.NodeActions(self)
         # PROPERTY ACTIONS
@@ -329,6 +334,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.addDockWidget(QtCore.Qt.RightDockWidgetArea, self.instance_view)
         self.instance_view.hide()
 
+        # Variables, shown when code stops at a line breakpoint.
+        self.variables_view = VariablesView(parent=self)
+        self.addDockWidget(QtCore.Qt.RightDockWidgetArea, self.variables_view)
+        self.variables_view.hide()
+
         self.splash_screen.advance("AI Assistant...")
         # AI assistant, opt in. Made either way so the saved layout has a
         # place for it, but hidden while the assistant is off.
@@ -424,6 +434,83 @@ class MainWindow(QtWidgets.QMainWindow):
         # Once the window is up, say if an optional component needs an
         # update. Once a session at most.
         QtCore.QTimer.singleShot(1500, self.show_component_notice)
+
+    # Build states
+    def build_state_dir_and_name(self):
+        """Where a build state file is offered: beside the graph, named
+        after it."""
+        model = self.model
+        graph = model.top_layer.real_path if model else ''
+        if graph:
+            folder = os.path.dirname(graph)
+            name = os.path.splitext(os.path.basename(graph))[0]
+        else:
+            folder, name = os.getcwd(), 'build'
+        return folder, name + build_state.EXTENSION
+
+    def save_build_state(self):
+        """Save what the build has done so far to a file, to carry on
+        from later."""
+        model = self.model
+        if model is None or not model.has_build_state():
+            self.view.show_status('Nothing has been built yet to save.')
+            return
+        folder, name = self.build_state_dir_and_name()
+        file_filter = 'nxt build states (*{})'.format(build_state.EXTENSION)
+        file_path = QtWidgets.QFileDialog.getSaveFileName(
+            self, 'Save Build State', os.path.join(folder, name),
+            file_filter)[0]
+        if not file_path:
+            return
+        state = model.save_build_state(file_path)
+        if state is None:
+            return
+        if state.skipped:
+            names = ', '.join(where for where, _ in state.skipped[:8])
+            if len(state.skipped) > 8:
+                names += ' and {} more'.format(len(state.skipped) - 8)
+            details = '\n'.join('{}: {}'.format(where, why)
+                                for where, why in state.skipped)
+            NxtWarningDialog.show_message(
+                'Some values could not be saved',
+                'The build state is saved without {}. Python could not '
+                'save them, Show Details says why. Nodes that use them '
+                'may need to run again after loading it.'.format(names),
+                details=details)
+        else:
+            self.view.show_status('Build state saved')
+
+    def load_build_state(self):
+        """Restore a saved build state. The next build carries on from
+        it."""
+        model = self.model
+        if model is None:
+            return
+        folder, _ = self.build_state_dir_and_name()
+        file_filter = 'nxt build states (*{})'.format(build_state.EXTENSION)
+        file_path = QtWidgets.QFileDialog.getOpenFileName(
+            self, 'Load Build State', folder, file_filter)[0]
+        if not file_path:
+            return
+        loaded = model.load_build_state(file_path)
+        if loaded is None:
+            self.view.show_status('The build state could not be loaded, '
+                                  'see the Output Log')
+            return
+        state, report = loaded
+        problems = ([path + ' is no longer in the graph'
+                     for path in report.missing_nodes] +
+                    ['{} could not be read'.format(where)
+                     for where, _ in report.failed])
+        if problems:
+            NxtWarningDialog.show_message(
+                'Part of the build state was left out',
+                'Loaded, without: {}. The next build carries on from '
+                'it.'.format('; '.join(problems[:8])))
+        stopped = state.last_node or 'the start'
+        self.view.show_status('Build state loaded, stopped after {}. Run '
+                              'from where you want to carry on.'
+                              ''.format(stopped), msecs=10000)
 
     # RPC
     def startup_rpc_server(self, join=True):
@@ -1219,6 +1306,7 @@ QCheckBox::indicator {
             self.ai_assistant.set_stage_model(model)
             self.outliner.set_stage_model(model)
             self.instance_view.set_stage_model(model)
+            self.variables_view.set_stage_model(model)
             self.output_log.set_stage_model(model)
             self.update_target_color()
             logger.debug("Successfully set up new tab.")
@@ -2055,7 +2143,18 @@ class MenuBar(QtWidgets.QMenuBar):
         self.execute_menu.addAction(self.exec_actions.execute_hierarchy_action)
         self.execute_menu.addAction(self.exec_actions.execute_graph_action)
         self.execute_menu.addSeparator()
+        self.execute_menu.addAction(self.exec_actions.step_build_action)
+        self.execute_menu.addAction(self.exec_actions.step_into_action)
+        self.execute_menu.addAction(self.exec_actions.step_out_action)
+        self.execute_menu.addSeparator()
         self.execute_menu.addAction(self.exec_actions.ignore_breaks_action)
+        self.execute_menu.addAction(self.exec_actions.clear_breaks_action)
+        self.execute_menu.addAction(self.exec_actions.clear_skips_action)
+        self.execute_menu.addSeparator()
+        self.execute_menu.addAction(
+            self.exec_actions.save_build_state_action)
+        self.execute_menu.addAction(
+            self.exec_actions.load_build_state_action)
         self.execute_menu.addSeparator()
         self.execute_menu.addAction(self.exec_actions.clear_cache_action)
         self.execute_menu.addAction(self.exec_actions.wt_recomp_action)
@@ -2070,6 +2169,7 @@ class MenuBar(QtWidgets.QMenuBar):
             parent.open_files_tab_widget)
         self.app_actions.outliner_action.setData(parent.outliner)
         self.app_actions.instance_view_action.setData(parent.instance_view)
+        self.app_actions.variables_view_action.setData(parent.variables_view)
         self.app_actions.workflow_tools_action.setData(parent.workflow_tools)
         self.app_actions.ai_assistant_action.setData(parent.ai_assistant)
 
@@ -2081,6 +2181,7 @@ class MenuBar(QtWidgets.QMenuBar):
             self.app_actions.stage_view_action,
             self.app_actions.outliner_action,
             self.app_actions.instance_view_action,
+            self.app_actions.variables_view_action,
             self.app_actions.layer_manager_action,
             self.app_actions.property_editor_action,
             self.app_actions.code_editor_action,

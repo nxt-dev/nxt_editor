@@ -1744,6 +1744,32 @@ class SetNodesAreSkipPoints(QUndoCommand):
             func(node_path, self.layer_path)
 
 
+class SetCodePoints(QUndoCommand):
+
+    """Set the lines of a node's code its line skip points or line
+    breakpoints are on"""
+
+    def __init__(self, kind, node_path, lines, layer_path, model):
+        super(SetCodePoints, self).__init__()
+        self.kind = kind
+        self.node_path = node_path
+        self.lines = sorted(set(lines))
+        self.before = model.get_code_points(kind, node_path, layer_path)
+        self.layer_path = layer_path
+        self.model = model
+        self.setText('Set line points on {}'.format(node_path))
+
+    @processing
+    def redo(self):
+        self.model._write_code_points(self.kind, self.node_path, self.lines,
+                                      self.layer_path)
+
+    @processing
+    def undo(self):
+        self.model._write_code_points(self.kind, self.node_path,
+                                      self.before, self.layer_path)
+
+
 class SetNodeBreakPoint(QUndoCommand):
 
     """Set node as a break point"""

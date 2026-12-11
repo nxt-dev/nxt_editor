@@ -1,4 +1,5 @@
 # Built-in
+import contextlib
 import os
 import json
 import traceback
@@ -7,6 +8,7 @@ import socket
 import pickle
 import inspect
 import sys
+import threading
 import time
 
 # External
@@ -21,6 +23,7 @@ from nxt_editor.dialogs import NxtFileDialog
 from nxt.constants import API_VERSION, is_standalone
 from nxt import (nxt_path, nxt_layer, tokens, DATA_STATE,
                  NODE_ERRORS, GRID_SIZE)
+from nxt import build_state, debugger, line_skips
 import nxt_editor
 from nxt_editor import DIRECTIONS, StringSignaler, color_range, theme, user_dir
 from nxt_editor import backdrops
@@ -48,6 +51,11 @@ QUICK_COMP_SECONDS = 0.25
 #: Where they differ the run is in the fresh comp, and what differs is
 #: logged.
 CHECK_COMP_ENV_VAR = 'NXT_EXEC_CHECK_COMP'
+#: The kinds of point on a line of a node's code: lines left out when it
+#: runs, see nxt.line_skips, and lines it stops at, see nxt.debugger.
+LINE_SKIPS = 'line_skips'
+LINE_BREAKS = 'line_breaks'
+LINE_POINT_KINDS = (LINE_SKIPS, LINE_BREAKS)
 
 
 class EXEC_FRAMING:
@@ -107,6 +115,8 @@ class StageModel(QtCore.QObject):
     layers_restacked = QtCore.Signal()
     layer_saved = QtCore.Signal(str)  # Layer path that was just saved
     nodes_changed = QtCore.Signal(tuple)
+    # Which attributes nodes show changed, see set_attr_display_state.
+    attr_display_changed = QtCore.Signal(list)
     attrs_changed = QtCore.Signal(tuple)
     node_added = QtCore.Signal(str)
     node_deleted = QtCore.Signal(str)
@@ -122,6 +132,12 @@ class StageModel(QtCore.QObject):
     starts_changed = QtCore.Signal(tuple)  # new start point paths
     breaks_changed = QtCore.Signal(tuple)  # new break point paths
     skips_changed = QtCore.Signal(tuple)  # new skip point paths
+    code_points_changed = QtCore.Signal(str)  # node path
+    # The node and line its code is stopped at, or '' and 0 once it goes
+    # on. See pause_at_line.
+    line_paused = QtCore.Signal(str, int)
+    # From the thread a node runs on to this one, see pause_at_line.
+    _line_pause_due = QtCore.Signal()
     collapse_changed = QtCore.Signal(tuple)  # node paths where changed
     meta_data_mode_changed = QtCore.Signal(bool)
     # The backdrops selected in the graph, see set_backdrop_selection.
@@ -155,6 +171,11 @@ class StageModel(QtCore.QObject):
         # True while a node is running. Stepping runs a node with the
         # build paused, so paused alone does not mean nothing is running.
         self._running_node = False
+        # True while Step runs a node, and Play pressed on a line it stopped
+        # at in it, for the build to run on once the node is done, see
+        # step_build.
+        self._stepping_node = False
+        self._play_on = False
         self._last_built_idx = None
         self.current_rt_layer = None
         self.framing_behavior = EXEC_FRAMING.STEPPING
@@ -204,7 +225,15 @@ class StageModel(QtCore.QObject):
         self.selection_changed.connect(self.update_node_focus)
         # Break and skip points of a graph not saved yet, which has no file
         # to keep them by in the user's prefs. {'breaks': {None: [paths]}}
-        self._unsaved_points = {'breaks': {}, 'skips': {}}
+        self._unsaved_points = {'breaks': {}, 'skips': {}, LINE_SKIPS: {},
+                                LINE_BREAKS: {}}
+        # Stops node code at line breakpoints, see pause_at_line.
+        self.line_debugger = debugger.LineDebugger(self.pause_at_line)
+        self.paused_at = None
+        self._line_command = None
+        self._line_loop = None
+        self._line_event = None
+        self._line_pause_due.connect(self._show_line_pause)
         self.layer_saved.connect(self._keep_unsaved_points)
         # Layers hidden in the graph, read from the cache by the graph's
         # file when first asked for. See hidden_layer_paths.
@@ -229,10 +258,16 @@ class StageModel(QtCore.QObject):
         # 2 = local and instanced attributes
         # 3 = local, instanced, and inherited attributes
         self._attr_display_state_data = {}
+        # What instanced and inherited attribute names were worked out
+        # while nodes are drawn, see keeping_attr_names.
+        self._attr_names_known = None
         self.about_to_execute.connect(self.process_events)
         self.cmd_port_client = None
         self.com_port_server = CommandPortListener(self)
         self.cache_filepath = None
+        # A build state loaded and not run in yet: the next build carries
+        # on in it, see load_build_state.
+        self.loaded_build_state = None
         self.com_port_server.update_cache_dict.connect(self.load_cache_dict)
         self._use_cmd_port = False
         self._wait_for_remote = False
@@ -316,8 +351,13 @@ class StageModel(QtCore.QObject):
         """
         if node_paths in (None, [], ()):
             node_paths = self.get_selected_nodes()
+        if not isinstance(node_paths, (list, tuple)):
+            node_paths = [node_paths]
         self._set_attr_display_state(node_paths, state)
-        self.nodes_changed.emit(node_paths)
+        # Not nodes_changed: nothing about the nodes changed, only how they
+        # are drawn, and redrawing everything about them, their lines
+        # and every panel showing them, took seconds for a big graph.
+        self.attr_display_changed.emit(list(node_paths))
 
     def get_attr_display_state(self, node_path):
         """Gets the attribute display state for a given node path if there is
@@ -2306,7 +2346,14 @@ class StageModel(QtCore.QObject):
         node = layer.lookup(node_path)
         if not node:
             return []
-        return self.stage.get_node_attr_names(node)
+        known = self._known_attr_names(layer)
+        if known is None:
+            return self.stage.get_node_attr_names(node)
+        # Asked for while drawing the node and again for its lines.
+        key = ('all', node_path)
+        if key not in known:
+            known[key] = self.stage.get_node_attr_names(node)
+        return list(known[key])
 
     def get_cached_attr_names(self, node_path):
         if not self.current_rt_layer:
@@ -2336,6 +2383,25 @@ class StageModel(QtCore.QObject):
             layer_range = [layer]
         return nxt_layer.get_node_local_attr_names(node_path, layer_range)
 
+    @contextlib.contextmanager
+    def keeping_attr_names(self):
+        """Work each node's instanced and inherited attribute names out
+        once while in this, rather than for every node that asks.
+
+        Each is worked out from the node's parent's, and the parent's from
+        its own, so drawing every node of a deep graph worked the nodes
+        near the top out again for each node below them. Only for while
+        the graph can not change, as while its nodes are drawn.
+        """
+        if self._attr_names_known is not None:
+            yield
+            return
+        self._attr_names_known = {}
+        try:
+            yield
+        finally:
+            self._attr_names_known = None
+
     def get_node_instanced_attr_names(self, node_path, comp_layer=None):
         """Get the instance attribute names for a given node path. If no comp
         layer if given the display is used. Layers of type SpecLayer are
@@ -2347,8 +2413,8 @@ class StageModel(QtCore.QObject):
         comp_layer = comp_layer or self.comp_layer
         node = comp_layer.lookup(node_path)
         if node:
-            inst_attrs = self.stage.get_node_instanced_attr_names(node,
-                                                                  comp_layer)
+            inst_attrs = self.stage.get_node_instanced_attr_names(
+                node, comp_layer, self._known_attr_names(comp_layer))
             return inst_attrs
         return []
 
@@ -2364,8 +2430,16 @@ class StageModel(QtCore.QObject):
         node = comp_layer.lookup(node_path)
         if not node:
             return []
-        inherited = self.stage.get_node_inherited_attr_names(node, comp_layer)
+        inherited = self.stage.get_node_inherited_attr_names(
+            node, comp_layer, self._known_attr_names(comp_layer))
         return inherited
+
+    def _known_attr_names(self, comp_layer):
+        """What is kept of attribute names for comp_layer, see
+        keeping_attr_names, or None."""
+        if self._attr_names_known is None:
+            return None
+        return self._attr_names_known.setdefault(id(comp_layer), {})
 
     def node_has_parent(self, node_path, layer=None):
         layer = layer or self.target_layer
@@ -2606,7 +2680,36 @@ class StageModel(QtCore.QObject):
         cmd = SetCompute(node_path=node_path,
                          code_lines=code_lines, model=self,
                          layer_path=layer_path)
-        self.undo_stack.push(cmd)
+        points = {kind: self.get_code_points(kind, node_path)
+                  for kind in LINE_POINT_KINDS}
+        if not any(points.values()):
+            self.undo_stack.push(cmd)
+            return
+        # The line points stay on their lines, see nxt.line_skips.carry, and
+        # undo with the code.
+        before = self.shown_code_lines(node_path)
+        self.undo_stack.beginMacro(cmd.text() or
+                                   'Changed compute on {}'.format(node_path))
+        try:
+            self.undo_stack.push(cmd)
+            after = self.shown_code_lines(node_path)
+            for kind, lines in points.items():
+                if lines:
+                    self.set_code_points(kind, node_path, line_skips.carry(
+                        before, after, lines))
+        finally:
+            self.undo_stack.endMacro()
+
+    def shown_code_lines(self, node_path):
+        """The node's own code lines, as the code editor shows them to be
+        edited: the ones line skip points are counted on.
+
+        :rtype: list
+        """
+        node = self.comp_layer.lookup(node_path)
+        if node is None:
+            return []
+        return self.stage.get_node_code_lines(node, self.comp_layer)
 
     def get_node_attr_type(self, node_path, attr_name, layer=None):
         layer = layer or self.target_layer
@@ -2623,7 +2726,11 @@ class StageModel(QtCore.QObject):
                                                    resolved=False)
             if not isinstance(value, str):
                 return cached_type_name(value)
-        value = self.stage.get_node_attr_value(node, attr_name, layer)
+        # The path a file token finds is still a path, whichever it is, so
+        # it is not looked for: that searched the disk for every file
+        # attribute, and showing a big graph's attributes took minutes.
+        value = self.stage.get_node_attr_value(node, attr_name, layer,
+                                               find_files=False)
         return determine_nxt_type(value)
 
     def get_node_attr_comment(self, node_path, attr_name, layer=None):
@@ -3654,10 +3761,191 @@ class StageModel(QtCore.QObject):
         if not layer_path or layer_path != self.top_layer.real_path:
             return
         for name, prefs in (('breaks', user_dir.breakpoints),
-                            ('skips', user_dir.skippoints)):
+                            ('skips', user_dir.skippoints),
+                            (LINE_SKIPS, user_dir.line_skippoints),
+                            (LINE_BREAKS, user_dir.line_breakpoints)):
             points = self._unsaved_points[name].pop(None, None)
             if points:
                 prefs[layer_path] = points
+
+    @staticmethod
+    def _code_point_prefs(kind):
+        return {LINE_SKIPS: user_dir.line_skippoints,
+                LINE_BREAKS: user_dir.line_breakpoints}[kind]
+
+    def _code_point_store(self, kind, layer_path):
+        """Where the line points of a kind, LINE_SKIPS or LINE_BREAKS, of
+        the layer at layer_path are kept, see _breaks."""
+        if layer_path:
+            return self._code_point_prefs(kind)
+        return self._unsaved_points[kind]
+
+    def get_code_points(self, kind, node_path, layer_path=None):
+        """The lines of the node's code with a line point of the kind,
+        LINE_SKIPS or LINE_BREAKS, counted from 1, on the layer at
+        layer_path or the top layer. See nxt.line_skips and nxt.debugger.
+
+        :rtype: list
+        """
+        layer_path = self._skip_key(layer_path)
+        by_node = self._code_point_store(kind, layer_path).get(layer_path)
+        return list((by_node or {}).get(node_path, []))
+
+    def get_all_code_points(self, kind, layer_path=None):
+        """{node path: [line, ...]} for every node with line points of the
+        kind.
+
+        :rtype: dict
+        """
+        layer_path = self._skip_key(layer_path)
+        by_node = self._code_point_store(kind, layer_path).get(layer_path)
+        return {path: list(lines) for path, lines in (by_node or {}).items()
+                if lines}
+
+    def set_code_points(self, kind, node_path, lines, layer_path=None):
+        """Put the node's line points of the kind on the given lines,
+        undoably.
+
+        :param kind: LINE_SKIPS or LINE_BREAKS
+        :param node_path: node whose code it is
+        :param lines: line numbers, counted from 1
+        :param layer_path: Layer to set them on, defaults to top layer.
+        """
+        if not layer_path:
+            # Not saved yet, see _breaks.
+            layer_path = self.top_layer.real_path or LAYERS.TOP
+        if sorted(set(lines)) == self.get_code_points(kind, node_path,
+                                                      layer_path):
+            return
+        self.undo_stack.push(SetCodePoints(kind, node_path, lines,
+                                           layer_path, self))
+
+    def toggle_code_point(self, kind, node_path, line, layer_path=None):
+        """Put a line point of the kind on the line of the node's code, or
+        take the one there off."""
+        lines = set(self.get_code_points(kind, node_path, layer_path))
+        lines ^= {line}
+        self.set_code_points(kind, node_path, lines, layer_path)
+
+    def clear_code_points(self, node_paths=None, kinds=LINE_POINT_KINDS):
+        """Take the line points of the given kinds off the nodes, or off
+        every node when node_paths is None, as one undo.
+
+        :return: how many nodes had some to take off
+        :rtype: int
+        """
+        found = {}
+        for kind in kinds:
+            for path in self.get_all_code_points(kind):
+                if node_paths is None or path in node_paths:
+                    found.setdefault(path, []).append(kind)
+        if not found:
+            return 0
+        self.undo_stack.beginMacro('Clear line points on {} node(s)'.format(
+            len(found)))
+        try:
+            for path, path_kinds in sorted(found.items()):
+                for kind in path_kinds:
+                    self.set_code_points(kind, path, [])
+        finally:
+            self.undo_stack.endMacro()
+        return len(found)
+
+    def _write_code_points(self, kind, node_path, lines, layer_path):
+        """Internal(not undo-able) method behind set_line_points."""
+        layer_path = self._skip_key(layer_path)
+        store = self._code_point_store(kind, layer_path)
+        by_node = dict(store.get(layer_path) or {})
+        if lines:
+            by_node[node_path] = sorted(set(lines))
+        else:
+            by_node.pop(node_path, None)
+        if by_node:
+            store[layer_path] = by_node
+        elif layer_path in store:
+            store.pop(layer_path)
+        if layer_path == self.top_layer.real_path:
+            self.code_points_changed.emit(node_path)
+            if kind == LINE_BREAKS:
+                self.sync_line_debugger()
+                # Set while a node's code runs unwatched: from now.
+                watched = self.line_debugger.watch_running()
+                running = (self._running_node and
+                           node_path == self.get_build_focus())
+                if lines and running and not watched:
+                    logger.info('The breakpoint counts from the next time '
+                                '{} runs. A node already running is only '
+                                'watched from now with Python 3.12 or '
+                                'later.'.format(node_path),
+                                links=[node_path])
+
+    def sync_line_debugger(self):
+        """Tell the line debugger where the line breakpoints are now, and
+        whether they are ignored."""
+        self.line_debugger.breaks = {
+            path: set(lines) for path, lines in
+            self.get_all_code_points(LINE_BREAKS).items()}
+        self.line_debugger.ignore = self.breakpoints_ignored()
+
+    def pause_at_line(self, paused):
+        """Wait at a line breakpoint until Continue, Step or Stop, see
+        continue_from_line. Called by the line debugger on the thread the
+        node runs on. On the main thread, as in a host, the UI is kept
+        going while it waits.
+
+        :param paused: where the code stopped
+        :type paused: nxt.debugger.Paused
+        :return: what to do next, see nxt.debugger.COMMANDS
+        """
+        self._line_command = None
+        self.paused_at = paused
+        try:
+            if debugger.main_thread():
+                self._line_loop = QtCore.QEventLoop()
+                self._show_line_pause()
+                if self._line_command is None:
+                    self._line_loop.exec_()
+            else:
+                self._line_event = threading.Event()
+                self._line_pause_due.emit()
+                self._line_event.wait()
+        finally:
+            self._line_loop = None
+            self._line_event = None
+            self.paused_at = None
+        return self._line_command or debugger.CONTINUE
+
+    def _show_line_pause(self):
+        paused = self.paused_at
+        if paused is None:
+            return
+        logger.execinfo(' !! Line breakpoint hit at line {} of {}'.format(
+            paused.line, paused.node_path), links=[paused.node_path])
+        self._set_build_paused(True, focus=False)
+        self.node_focus = paused.node_path
+        self.frame_items.emit([paused.node_path])
+        self.line_paused.emit(paused.node_path, paused.line)
+
+    def continue_from_line(self, command=debugger.CONTINUE):
+        """Let code stopped at a line go on.
+
+        :param command: nxt.debugger.CONTINUE, STEP or STOP
+        :return: False when no code is stopped at a line
+        :rtype: bool
+        """
+        if self.paused_at is None:
+            return False
+        self._line_command = command
+        # Gone on, as far as anything shown is concerned, though the code
+        # only goes on once this returns to it.
+        self.paused_at = None
+        if self._line_loop is not None:
+            self._line_loop.quit()
+        if self._line_event is not None:
+            self._line_event.set()
+        self._set_build_paused(False)
+        self.line_paused.emit('', 0)
+        return True
 
     @staticmethod
     def breakpoints_ignored():
@@ -3734,11 +4022,58 @@ class StageModel(QtCore.QObject):
         self.undo_stack.endMacro()
 
     def clear_breakpoints(self, layer=None):
+        """Take every breakpoint off: those on nodes and, for the top layer,
+        those on lines of their code. One undo."""
         layer = layer or self.top_layer
         cmd = ClearBreakpoints(model=self,
                                layer_path=layer.real_path or LAYERS.TOP)
-        self.undo_stack.push(cmd)
+        self.undo_stack.beginMacro('Clear all breakpoints')
+        try:
+            self.undo_stack.push(cmd)
+            if layer is self.top_layer:
+                self.clear_code_points(kinds=(LINE_BREAKS,))
+        finally:
+            self.undo_stack.endMacro()
         self.breaks_changed.emit([])
+
+    def clear_skippoints(self):
+        """Take every skip point off: those on nodes and those on lines of
+        their code. One undo."""
+        self.undo_stack.beginMacro('Clear all skip points')
+        try:
+            skips = self.get_skippoints()
+            if skips:
+                self.set_skippoints(skips, False)
+            self.clear_code_points(kinds=(LINE_SKIPS,))
+        finally:
+            self.undo_stack.endMacro()
+
+    def has_points(self, node_paths):
+        """Whether any of the nodes has a breakpoint or skip point, on it or
+        on a line of its code."""
+        for path in node_paths:
+            if (self.get_is_node_breakpoint(path) or
+                    self.is_node_skippoint(path)):
+                return True
+            for kind in LINE_POINT_KINDS:
+                if self.get_code_points(kind, path):
+                    return True
+        return False
+
+    def clear_points(self, node_paths):
+        """Take the breakpoints and skip points off the nodes, those on them
+        and those on lines of their code. One undo."""
+        breaks = [p for p in node_paths if self.get_is_node_breakpoint(p)]
+        skips = [p for p in node_paths if self.is_node_skippoint(p)]
+        self.undo_stack.beginMacro('Clear break and skip points')
+        try:
+            if breaks:
+                self.set_breakpoints(breaks, value=False)
+            if skips:
+                self.set_skippoints(skips, False)
+            self.clear_code_points(node_paths)
+        finally:
+            self.undo_stack.endMacro()
 
     def _add_breakpoint(self, node_path, layer):
         """Adds the node_path as breakpoint to the layer's breakpoint list.
@@ -4461,7 +4796,9 @@ class StageModel(QtCore.QObject):
             build = comp.copy()
             if os.environ.get(CHECK_COMP_ENV_VAR) == '1':
                 build = self.checked_copy(build)
-        return self.stage.setup_runtime_layer(build)
+        return self.stage.setup_runtime_layer(
+            build, line_skips=self.get_all_code_points(LINE_SKIPS),
+            debugger=self.line_debugger)
 
     def checked_copy(self, copied):
         """The copy, or a fresh comp where it differs from one.
@@ -4623,6 +4960,15 @@ class StageModel(QtCore.QObject):
         if not node_paths:
             logger.error("No node paths specified for execution")
             return
+        if self.paused_at is not None:
+            # A node's code is stopped at a line, waiting further up the
+            # stack. A new build started now would be built on top of it,
+            # and the stopped one would never finish. Any play carries on.
+            logger.info('Carrying on from line {} of {}. Stop the build to '
+                        'start another.'.format(self.paused_at.line,
+                                                self.paused_at.node_path))
+            self.continue_from_line(debugger.CONTINUE)
+            return
         self.about_to_execute.emit(True)
         self.setup_build(node_paths, rt_layer=rt_layer, safe_exec=safe_exec)
         self.resume_build()
@@ -4630,6 +4976,7 @@ class StageModel(QtCore.QObject):
 
     def _execute_node(self, node_path):
         t = ExecuteNodeThread(self, node_path)
+        self.sync_line_debugger()
         self._running_node = True
         try:
             if self.is_standalone:
@@ -4648,6 +4995,11 @@ class StageModel(QtCore.QObject):
         if self._build_should_stop and not t.raised_exception:
             # Stop was pressed while the node ran, after it last looked.
             raise BuildStop
+        if self.line_debugger.take_after_node() == debugger.WAIT:
+            # Stepped past its last line, or out of its code: the build
+            # waits before the next node, to be stepped a node at a time
+            # again.
+            self._build_should_pause = True
         if t.failed:
             # Told before the invalid node dialog below, which waits.
             self.build_failed.emit(node_path)
@@ -4720,6 +5072,88 @@ class StageModel(QtCore.QObject):
         self.current_rt_layer.cache_layer = cache
         self.data_state_changed.emit(True)
         return True
+
+    def has_build_state(self):
+        """Whether there is a build to save the state of."""
+        layer = self.current_rt_layer
+        return (not self.use_cmd_port and layer is not None and
+                bool(getattr(layer, 'runtime', False)))
+
+    def save_build_state(self, filepath):
+        """Save what the build has done so far, see nxt.build_state, to
+        carry on from later with load_build_state.
+
+        :param filepath: file to write
+        :return: the BuildState saved, or None
+        """
+        if not self.has_build_state():
+            logger.error('There is no build to save: run some nodes first.')
+            return None
+        if self._running_node:
+            logger.error('A node is running. Save the build state once it '
+                         'is done, or pause the build.')
+            return None
+        order = self.current_build_order or ()
+        last = None
+        idx = self.last_built_idx
+        if order and idx is not None and 0 <= idx < len(order):
+            last = order[idx]
+        state = build_state.capture(self.current_rt_layer,
+                                    base_layer=self.comp_layer,
+                                    graph_path=self.top_layer.real_path,
+                                    build_order=order, last_node=last)
+        build_state.save(state, filepath)
+        for where, why in state.skipped:
+            logger.warning('Not saved in the build state: {} ({})'
+                           ''.format(where, why))
+        logger.info('Saved the build state, {} values, stopped after {}, '
+                    'to "{}".'.format(state.value_count(),
+                                      state.last_node or 'no node', filepath),
+                    links=[state.last_node] if state.last_node else [])
+        return state
+
+    def load_build_state(self, filepath):
+        """Restore a build state saved with save_build_state. The next
+        build, from whichever start point or node, carries on from it,
+        with the graph as it is now.
+
+        :param filepath: file to read
+        :return: (BuildState, nxt.build_state.RestoreReport), or None
+        """
+        if self.executing:
+            logger.error('Stop the build before loading a build state.')
+            return None
+        if self.use_cmd_port:
+            logger.error('A build state can not be loaded into a remote '
+                         'session.')
+            return None
+        try:
+            state = build_state.load(filepath)
+        except (build_state.BuildStateError, OSError) as err:
+            logger.error(str(err))
+            return None
+        try:
+            runtime_layer = self.new_runtime_layer()
+        except GraphError as err:
+            logger.error('World node failed, cannot load the build state.\n'
+                         + str(err), links=[nxt_path.WORLD])
+            return None
+        report = build_state.restore(state, runtime_layer)
+        self.current_rt_layer = runtime_layer
+        self.loaded_build_state = (runtime_layer, filepath)
+        for node_path in report.missing_nodes:
+            logger.warning('{} is in the build state but no longer in the '
+                           'graph, its values were left out.'
+                           ''.format(node_path))
+        for where, why in report.failed:
+            logger.warning('Could not restore {}: {}'.format(where, why))
+        logger.info('Loaded the build state from "{}", {} values, stopped '
+                    'after {}. The next build carries on from it.'
+                    ''.format(filepath, report.restored,
+                              state.last_node or 'no node'),
+                    links=[state.last_node] if state.last_node else [])
+        self.data_state_changed.emit(True)
+        return state, report
 
     def refresh_exec_framing_from_pref(self):
         pref_key = user_dir.USER_PREF.EXEC_FRAMING
@@ -4795,6 +5229,12 @@ class StageModel(QtCore.QObject):
             logger.info('The cache does not know every node in this build, '
                         'so it has been cleared and built again.')
             rt_layer = None
+        if (rt_layer is None and self.loaded_build_state is not None and
+                not self.use_cmd_port):
+            rt_layer, path = self.loaded_build_state
+            self.loaded_build_state = None
+            logger.info('Carrying on from the build state in "{}".'
+                        ''.format(path))
         if self.use_cmd_port:
             # TODO: Only run this if we actually have to
             self.update_remote_comp()
@@ -4802,11 +5242,17 @@ class StageModel(QtCore.QObject):
         elif rt_layer:
             self.current_rt_layer = rt_layer
         else:
+            self.sync_line_debugger()
             try:
                 self.current_rt_layer = self.new_runtime_layer()
             except GraphError as err:
                 logger.error("World node failed, cannot execute.\n" + str(err),
                              links=[nxt_path.WORLD])
+                self.finish_build()
+                return
+            except ExitGraph as err:
+                # Stopped at a line of the world node.
+                logger.execinfo(str(err), links=[nxt_path.WORLD])
                 self.finish_build()
                 return
         self.last_built_idx = -1
@@ -4839,6 +5285,8 @@ class StageModel(QtCore.QObject):
             self.build_idx_changed.emit(val)
 
     def step_build(self):
+        if self.continue_from_line(debugger.STEP):
+            return
         # Handle any offsets
         if self.last_step_time:
             step_delta = self.last_step_time - time.time()
@@ -4854,23 +5302,62 @@ class StageModel(QtCore.QObject):
             return
         self.last_built_idx += 1
         next_node = self.current_build_order[self.last_built_idx]
+        self._play_on = False
+        self._stepping_node = True
         try:
             self._execute_node(next_node)
         except BuildStop:
             self.finish_build()
             return
+        finally:
+            self._stepping_node = False
         if not self.can_build_run():
             self.finish_build()
+            return
+        if self._play_on:
+            # Play was pressed on a line the node stopped at: run on.
+            self._play_on = False
+            self.resume_build()
             return
         next_node = self.get_build_focus()
         if self.framing_behavior == EXEC_FRAMING.STEPPING:
             self.frame_items.emit([next_node])
+        # Paused again, as a step leaves it: going on from a line it stopped
+        # at in the node had it running, which left Play as Pause.
+        self._set_build_paused(True, focus=False)
         self.data_state_changed.emit(True)
         self.last_step_time = time.time()
         if self._use_cmd_port:
             self.get_remote_cache()
 
+    def step_into(self):
+        """Step into the function called on the line the code is stopped
+        at, or with the build waiting before a node, into that node's
+        first line."""
+        if self.continue_from_line(debugger.STEP_INTO):
+            return
+        if not self.can_build_run():
+            logger.info('Step Into steps into a node, or a function, while '
+                        'a build is paused.')
+            return
+        self.line_debugger.step_into_next()
+        self.step_build()
+
+    def step_out(self):
+        """Run the rest of the function the code is stopped in, or the
+        rest of its node, and stop at the next line after it."""
+        if self.continue_from_line(debugger.STEP_OUT):
+            return
+        logger.info('Step Out runs the rest of the code where it is stopped '
+                    'at a line.')
+
     def resume_build(self):
+        if self.continue_from_line(debugger.CONTINUE):
+            # Stopped in a node Step ran, which would pause again after it.
+            self._play_on = self._stepping_node
+            return
+        # Play runs to the next breakpoint, whatever step was on its way.
+        self.line_debugger.stop_stepping()
         if not self.can_build_run():
             logger.error("Cannot resume build.")
             return
@@ -4972,6 +5459,12 @@ class StageModel(QtCore.QObject):
         return self._executing
 
     def stop_build(self):
+        if self.paused_at is not None:
+            # Before the executing check: the world node's code runs, and
+            # can stop at a line, while the build is being set up.
+            self._build_should_stop = self.executing
+            self.continue_from_line(debugger.STOP)
+            return
         if not self.executing:
             return
         if self.build_paused and not self._running_node:
@@ -5003,6 +5496,7 @@ class StageModel(QtCore.QObject):
         self.last_built_idx = None
         self.last_hit_break = None
         self.current_build_order = None
+        self.line_debugger.stop_stepping()
         self.build_changed.emit([])
         self._set_build_paused(False)
         self._set_executing(False)
@@ -5033,6 +5527,7 @@ class StageModel(QtCore.QObject):
     def clear_cache(self):
         self.finish_build()
         self.current_rt_layer = None
+        self.loaded_build_state = None
         self.data_state_changed.emit(True)
 
     def get_unsaved_changes(self, layers=(), deep_check=False):
@@ -5465,8 +5960,13 @@ class ExecuteNodeThread(QtCore.QThread):
             try:
                 layer = self.stage_model.current_rt_layer
                 exec_ = self.stage_model.stage.execute_nodes
-                self.stage_model.current_rt_layer = exec_([self.node_path],
-                                                          layer)
+                # Read for each node, so points set while a build is
+                # paused count for the rest of it.
+                model = self.stage_model
+                skips = model.get_all_code_points(LINE_SKIPS)
+                model.current_rt_layer = exec_([self.node_path], layer,
+                                               line_skips=skips,
+                                               debugger=model.line_debugger)
             except GraphError as err:
                 logger.grapherror(str(err), links=[self.node_path])
                 self.failed = True

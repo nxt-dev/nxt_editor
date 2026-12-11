@@ -35,9 +35,12 @@ USER_PREFS_PATH = os.path.join(PREF_DIR, 'prefs.json')
 EDITOR_CACHE_PATH = os.path.join(PREF_DIR, 'editor_cache')
 BREAKPOINT_FILE = os.path.join(PREF_DIR, 'breakpoints')
 SKIPPOINT_FILE = os.path.join(PREF_DIR, 'skippoints')
+LINE_SKIPPOINT_FILE = os.path.join(PREF_DIR, 'line_skippoints')
+LINE_BREAKPOINT_FILE = os.path.join(PREF_DIR, 'line_breakpoints')
 HOTKEYS_PREF = os.path.join(PREF_DIR, 'hotkeys.json')
 MAX_RECENT_FILES = 10
-JSON_PREFS = [USER_PREFS_PATH, BREAKPOINT_FILE, SKIPPOINT_FILE, HOTKEYS_PREF]
+JSON_PREFS = [USER_PREFS_PATH, BREAKPOINT_FILE, SKIPPOINT_FILE,
+              LINE_SKIPPOINT_FILE, LINE_BREAKPOINT_FILE, HOTKEYS_PREF]
 broken_files = {}
 # Errors a half written or damaged pickle can raise while loading.
 PICKLE_LOAD_ERRORS = (pickle.UnpicklingError, EOFError, ValueError,
@@ -578,6 +581,10 @@ user_prefs = JsonPref(USER_PREFS_PATH)
 hotkeys = JsonPref(HOTKEYS_PREF)
 breakpoints = JsonPref(BREAKPOINT_FILE)
 skippoints = JsonPref(SKIPPOINT_FILE)
+# {graph file: {node path: [line, ...]}}, see nxt.line_skips and
+# nxt.debugger.
+line_skippoints = JsonPref(LINE_SKIPPOINT_FILE)
+line_breakpoints = JsonPref(LINE_BREAKPOINT_FILE)
 editor_cache = PicklePref(EDITOR_CACHE_PATH)
 editor_cache.set_handler(USER_PREF.LAST_OPEN, LastOpenedHandler)
 # TODO as a session starts(or ends?), let's create a symlink to

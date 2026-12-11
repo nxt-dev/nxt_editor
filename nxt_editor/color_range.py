@@ -93,17 +93,38 @@ def even_color(value, lightness, chroma):
     return theme.from_oklch(lightness, chroma, hue)
 
 
+# {(color, settings, text color): color shown}, see shown.
+_shown = {}
+
+
 def shown(value):
     """How a stored layer or backdrop color is shown, in the range.
 
+    Each attribute shown on a node asks for its layer's color, and working
+    one out searches for a lightness, so they are kept: a graph has a few
+    layer colors, and showing its nodes' attributes asked hundreds of
+    thousands of times. The settings and the text color are part of what
+    each is kept under, so a change to either shows at once.
+
     :rtype: QtGui.QColor
     """
+    color = QtGui.QColor(value)
     mode_, lightness, chroma = settings()
-    if mode_ == EVEN:
-        return even_color(value, lightness, chroma)
-    if mode_ == SAFE:
-        return theme.white_text_safe(value)
-    return QtGui.QColor(value)
+    if mode_ == RAW:
+        return color
+    key = (color.name(QtGui.QColor.HexArgb), mode_, lightness, chroma,
+           theme.NODE_TEXT)
+    known = _shown.get(key)
+    if known is None:
+        if mode_ == EVEN:
+            known = even_color(color, lightness, chroma)
+        else:
+            known = theme.white_text_safe(color)
+        if len(_shown) > 4096:
+            _shown.clear()
+        _shown[key] = known
+    # A copy, as a caller may change what it is given.
+    return QtGui.QColor(known)
 
 
 def worst_contrast(lightness, chroma):
