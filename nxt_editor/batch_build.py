@@ -6,9 +6,9 @@ Maya, with its plug-ins, paths and environment as they are, and nothing is
 launched or sent anywhere. A graph that fails is reported and the next one
 is built.
 
-What a scene is comes from ``integration/host_scenes.py``. Without a host
-that has scenes, nxt on its own for one, the graphs are executed in turn
-and nothing is saved.
+What a scene is comes from the host, see ``integration/hosts.py``. Without
+a host that has scenes, nxt on its own for one, the graphs are executed in
+turn and nothing is saved.
 
 The dialog is ``batch_builder.py``. This module has no Qt of its own, and
 is as usable from a script wherever ``nxt_editor`` can be imported, which
@@ -25,13 +25,26 @@ import traceback
 
 # Internal
 from nxt_editor import LOGGER_NAME
-from nxt_editor.integration import host_scenes
+from nxt_editor.integration import hosts
 
 logger = logging.getLogger(LOGGER_NAME)
 
 GRAPH_EXTENSIONS = ('.nxt', '.nxtb')
-#: In place of scenes: use the host's, if it has any.
-HOST = object()
+#: In place of a host: the one the editor runs in.
+CURRENT = object()
+
+
+def scene_host(host=CURRENT):
+    """The host whose scenes a batch builds in: the one given, or the
+    one the editor runs in, when it has scenes.
+
+    :rtype: hosts.Host or None
+    """
+    if host is CURRENT:
+        host = hosts.current()
+    if host is None or not host.has_scenes:
+        return None
+    return host
 
 
 class Result(object):
@@ -112,46 +125,41 @@ def scene_names(graph_paths):
     return names
 
 
-def build_graph(graph_path, output_dir=None, parameters=None, scenes=HOST,
+def build_graph(graph_path, output_dir=None, parameters=None, host=CURRENT,
                 scene_name=None):
     """Execute a graph in a new scene and save the scene.
 
     :param graph_path: the graph to execute
-    :param output_dir: the folder the scene is saved in, made if missing.
+    :param output_dir: the folder the scene is saved in, made if missing:
+        on disk, or for Unreal in the project's content, as /Game/builds.
         Nothing is saved without one.
     :param parameters: {attr path: value} to set before it runs
-    :param scenes: the host's scenes, see host_scenes. Those of the host
-        nxt is running in when not given, and None for no scene at all.
-    :param scene_name: the scene's file name without an extension, the
+    :param host: the hosts.Host to build in a new scene of. The one nxt
+        runs in when not given, and None for no scene at all.
+    :param scene_name: the scene's name, without an extension, the
         graph's own when not given
-    :return: the path of the saved scene, or None when none was saved
+    :return: where the scene was saved, or None when it was not
     :raises: whatever the graph or the host raises
     """
     from nxt import execute_graph
-    if scenes is HOST:
-        scenes = host_scenes.current()
+    host = scene_host(host)
     graph_path = os.path.abspath(os.path.expanduser(graph_path))
     if not os.path.isfile(graph_path):
         raise IOError('No graph at {}'.format(graph_path))
-    if scenes is not None:
-        scenes.new()
+    scene = None
+    if host is not None and output_dir:
+        if not scene_name:
+            scene_name = os.path.splitext(os.path.basename(graph_path))[0]
+        scene = host.scene_path(host.scene_folder(output_dir), scene_name)
+    if host is not None:
+        host.new_scene(scene)
     execute_graph(graph_path, parameters=parameters or None)
-    if scenes is None or not output_dir:
-        return None
-    output_dir = os.path.abspath(os.path.expanduser(output_dir))
-    if not os.path.isdir(output_dir):
-        os.makedirs(output_dir)
-    if not scene_name:
-        scene_name = os.path.splitext(os.path.basename(graph_path))[0]
-    # Forward slashes: a host may take a back slash in a path for an
-    # escape.
-    scene = os.path.join(output_dir,
-                         scene_name + scenes.extension).replace(os.sep, '/')
-    scenes.save(scene)
+    if scene is not None:
+        host.save_scene(scene)
     return scene
 
 
-def build_graphs(graph_paths, output_dir=None, parameters=None, scenes=HOST,
+def build_graphs(graph_paths, output_dir=None, parameters=None, host=CURRENT,
                  before=None, after=None):
     """Build graphs one after another. One that fails does not stop the
     rest.
@@ -159,15 +167,14 @@ def build_graphs(graph_paths, output_dir=None, parameters=None, scenes=HOST,
     :param graph_paths: the graphs, in the order to build them
     :param output_dir: the folder every scene is saved in
     :param parameters: {attr path: value} to set in every graph
-    :param scenes: see build_graph
+    :param host: see build_graph
     :param before: before(index, graph path) called ahead of each build.
         Returning False stops the batch there.
     :param after: after(index, Result) called when each build is over
     :return: a Result for each graph that was started
     :rtype: list
     """
-    if scenes is HOST:
-        scenes = host_scenes.current()
+    host = scene_host(host)
     graph_paths = list(graph_paths)
     names = scene_names(graph_paths)
     results = []
@@ -179,7 +186,7 @@ def build_graphs(graph_paths, output_dir=None, parameters=None, scenes=HOST,
         result = Result(graph_path)
         try:
             result.scene = build_graph(
-                graph_path, output_dir, parameters=parameters, scenes=scenes,
+                graph_path, output_dir, parameters=parameters, host=host,
                 scene_name=names[graph_path])
         except Exception as error:
             result.details = traceback.format_exc()

@@ -22,9 +22,9 @@ from Qt import QtGui
 from Qt import QtCore
 
 # Internal
-from nxt_editor import (colors, host_selection, theme, typed_keys,
-                        vector_icons, LOGGER_NAME)
-from nxt_editor.dialogs import NxtConfirmDialog
+from nxt_editor import colors, theme, typed_keys, vector_icons, LOGGER_NAME
+from nxt_editor.dialogs import NxtConfirmDialog, push_button, tool_button
+from nxt_editor.integration import hosts
 
 logger = logging.getLogger(LOGGER_NAME)
 
@@ -92,7 +92,8 @@ class NumberEdit(QtWidgets.QAbstractSpinBox):
         self.setAccelerated(True)
         # One frame around the two of them, and room for the text in a
         # table's row: the line edit would bring a frame of its own.
-        self.setStyleSheet(
+        theme.style(
+            self,
             'QAbstractSpinBox { padding: 0px; border-radius: 0px; } '
             'QAbstractSpinBox QLineEdit { border: none; padding: 0px 3px; '
             'background: transparent; }')
@@ -198,58 +199,6 @@ def item_type(text):
     return 'None' if name == 'NoneType' else name
 
 
-def _chevron(points):
-    def paint(painter, color):
-        pen = QtGui.QPen(QtGui.QColor(color), 2.0)
-        pen.setCapStyle(QtCore.Qt.RoundCap)
-        pen.setJoinStyle(QtCore.Qt.RoundJoin)
-        painter.setPen(pen)
-        painter.setBrush(QtCore.Qt.NoBrush)
-        painter.drawPolyline(QtGui.QPolygonF(
-            [QtCore.QPointF(x, y) for x, y in points]))
-    return vector_icons.colored(paint, vector_icons.GREY,
-                                hover=vector_icons.LIGHT)
-
-
-def up_icon():
-    return _chevron(((3.5, 10.5), (8.5, 5.5), (13.5, 10.5)))
-
-
-def down_icon():
-    return _chevron(((3.5, 5.5), (8.5, 10.5), (13.5, 5.5)))
-
-
-class IconButton(QtWidgets.QAbstractButton):
-    """A small button that is an icon, on a lighter ground under the
-    mouse, and fainter when there is nothing for it to act on."""
-    ICON = 14
-
-    def __init__(self, icon, parent=None):
-        super(IconButton, self).__init__(parent)
-        self.setIcon(icon)
-        self.setFixedSize(26, 24)
-        self.setFocusPolicy(QtCore.Qt.NoFocus)
-        self.setAttribute(QtCore.Qt.WA_Hover)
-
-    def paintEvent(self, event):
-        painter = QtGui.QPainter(self)
-        painter.setRenderHint(QtGui.QPainter.Antialiasing)
-        hover = self.isEnabled() and (self.underMouse() or self.isDown())
-        if hover:
-            painter.setPen(QtCore.Qt.NoPen)
-            painter.setBrush(theme.color(
-                theme.PRESSED if self.isDown() else theme.HOVER))
-            painter.drawRoundedRect(QtCore.QRectF(self.rect()), 4, 4)
-        if not self.isEnabled():
-            mode = QtGui.QIcon.Disabled
-        else:
-            mode = QtGui.QIcon.Active if hover else QtGui.QIcon.Normal
-        rect = QtCore.QRect(0, 0, self.ICON, self.ICON)
-        rect.moveCenter(self.rect().center())
-        self.icon().paint(painter, rect, QtCore.Qt.AlignCenter, mode)
-        painter.end()
-
-
 class ItemDelegate(QtWidgets.QStyledItemDelegate):
     """Draws a list's item as its place in the list, a dot in the color of
     its type and its text, with the type named at the right when it is
@@ -307,7 +256,7 @@ class ItemDelegate(QtWidgets.QStyledItemDelegate):
                                            rect.center().y() + 0.5),
                             self.DOT_RADIUS, self.DOT_RADIUS)
         # What it is, when its text alone does not say.
-        note = 'not in the scene' if missing else (
+        note = self.item_list.missing_note if missing else (
             '' if kind == 'str' else kind)
         right = rect.right() - self.PAD
         if note:
@@ -370,6 +319,8 @@ class ItemList(QtWidgets.QListWidget):
         super(ItemList, self).__init__(parent)
         #: The texts of the items the host does not have, drawn dimmed.
         self.missing = frozenset()
+        #: What is written beside each of them.
+        self.missing_note = 'not in the scene'
         #: Above 0 while several items change as one, see batch.
         self.batching = 0
         # The blank item being typed, see edit_new.
@@ -737,7 +688,10 @@ class ListEditor(QtWidgets.QDialog):
             self.is_tuple = isinstance(parsed, tuple)
             self.original = list(parsed)
         kind = 'tuple' if self.is_tuple else 'list'
-        host_name = host_selection.host_name() or 'Host'
+        host = hosts.current()
+        #: The host to add the selection of, None when there is none.
+        self.host = host if host is not None and host.has_selection else None
+        host_name = self.host.name if self.host else 'Host'
 
         self.setWindowTitle('{}.{}'.format(node_path, attr_name))
         self.setWindowFlags(self.windowFlags() &
@@ -786,6 +740,9 @@ class ListEditor(QtWidgets.QDialog):
             'them.\nNames need no quotes; a number is a number unless it '
             'is quoted.\nRight click for more.')
         self.item_list.set_values(self.original)
+        if self.host is not None:
+            self.item_list.missing_note = 'not in the {}'.format(
+                self.host.scene_word)
 
         # The items' own buttons, as icons.
         tools = QtWidgets.QHBoxLayout()
@@ -799,10 +756,12 @@ class ListEditor(QtWidgets.QDialog):
             'Remove the selected items (Del)',
             self.item_list.remove_selected)
         self.up_button = self.tool(
-            up_icon(), 'Move the selected items up (Alt+Up)',
+            vector_icons.svg('chevron_up', hover=vector_icons.LIGHT),
+            'Move the selected items up (Alt+Up)',
             lambda: self.item_list.move_selected(-1))
         self.down_button = self.tool(
-            down_icon(), 'Move the selected items down (Alt+Down)',
+            vector_icons.svg('chevron_down', hover=vector_icons.LIGHT),
+            'Move the selected items down (Alt+Down)',
             lambda: self.item_list.move_selected(1))
         self.reset_button = self.tool(
             vector_icons.svg('reset', hover=vector_icons.LIGHT),
@@ -843,7 +802,7 @@ class ListEditor(QtWidgets.QDialog):
         host_row.addStretch(1)
         host_row.addWidget(self.select_button)
         for button in self.host_buttons:
-            button.setVisible(host_selection.available())
+            button.setVisible(self.host is not None)
         layout.addLayout(host_row)
 
         self.buttons = QtWidgets.QDialogButtonBox(
@@ -875,17 +834,10 @@ class ListEditor(QtWidgets.QDialog):
         self.check_host()
 
     def tool(self, icon, tip, slot):
-        button = IconButton(icon, self)
-        button.setToolTip(tip)
-        button.clicked.connect(slot)
-        return button
+        return tool_button(self, icon, tip, slot)
 
     def button(self, text, tip, slot):
-        button = QtWidgets.QPushButton(text, self)
-        button.setToolTip(tip)
-        button.setAutoDefault(False)
-        button.clicked.connect(slot)
-        return button
+        return push_button(self, text, tip, slot)
 
     def event(self, event):
         # Back from the host, where what there is may have changed.
@@ -915,8 +867,8 @@ class ListEditor(QtWidgets.QDialog):
                 if isinstance(value, str):
                     names[text] = value
         missing = frozenset()
-        if names:
-            existing = set(host_selection.existing_names(
+        if names and self.host is not None:
+            existing = set(self.host.existing_names(
                 list(dict.fromkeys(names.values()))))
             if existing:
                 missing = frozenset(text for text, name in names.items()
@@ -938,7 +890,7 @@ class ListEditor(QtWidgets.QDialog):
         gone = len([text for text in item_list.texts()
                     if text in item_list.missing])
         if gone:
-            parts.append('{} not in the scene'.format(gone))
+            parts.append('{} {}'.format(gone, item_list.missing_note))
         self.status.setText(', '.join(parts))
         self.remove_button.setEnabled(bool(rows))
         self.up_button.setEnabled(bool(rows) and rows[0] > 0)
@@ -953,16 +905,20 @@ class ListEditor(QtWidgets.QDialog):
         self.item_list.set_values(self.original)
 
     def add_selected(self):
-        self.item_list.add_values(host_selection.selected_names(),
-                                  skip_present=True)
+        if self.host is not None:
+            self.item_list.add_values(self.host.selected_names(),
+                                      skip_present=True)
 
     def replace_with_selected(self):
-        self.item_list.set_values(host_selection.selected_names())
+        if self.host is not None:
+            self.item_list.set_values(self.host.selected_names())
 
     def select_items(self):
+        if self.host is None:
+            return
         texts = (self.item_list.texts(selected=True) or
                  self.item_list.texts())
-        host_selection.select_names(
+        self.host.select_names(
             [str(parse_item(text)) for text in texts if text.strip()])
 
     def value_text(self):

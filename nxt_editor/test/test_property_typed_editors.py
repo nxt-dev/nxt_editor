@@ -21,7 +21,8 @@ from Qt.QtTest import QTest
 
 # Internal
 from nxt import DATA_STATE
-from nxt_editor import host_selection, stage_model
+from nxt_editor import stage_model
+from nxt_editor.integration import hosts
 from nxt_editor.dialogs import NxtConfirmDialog
 from nxt_editor.dockwidgets import attr_editors
 from nxt_editor.dockwidgets.property_editor import (COLUMNS, PropertyEditor,
@@ -85,38 +86,24 @@ class Texts(unittest.TestCase):
                          ['one name'])
 
 
-class HostSelection(unittest.TestCase):
+class FakeHost(hosts.Host):
+    """A host with a selection, which has nothing until told."""
+    key = 'fake'
+    name = 'Fake'
+    has_selection = True
 
-    def test_standalone_there_is_no_selection(self):
-        with mock.patch.dict(sys.modules):
-            for module_name, _, _ in host_selection.HOSTS:
-                sys.modules.pop(module_name, None)
-            self.assertFalse(host_selection.available())
-            self.assertEqual(host_selection.selected_names(), [])
-            self.assertEqual(host_selection.select_names(['a']), [])
-
-    def test_maya_is_asked_for_its_selection(self):
-        cmds = mock.Mock()
-        cmds.ls.return_value = ['hip', 'knee']
-        cmds.objExists.side_effect = lambda name: name != 'gone'
-        with mock.patch.dict(sys.modules, {'maya.cmds': cmds}):
-            self.assertTrue(host_selection.available())
-            self.assertEqual(host_selection.selected_names(),
-                             ['hip', 'knee'])
-            self.assertEqual(host_selection.select_names(['hip', 'gone']),
-                             ['hip'])
-        cmds.select.assert_called_once_with(['hip'], replace=True)
-
-    def test_a_failing_host_gives_nothing(self):
-        cmds = mock.Mock()
-        cmds.ls.side_effect = RuntimeError('no scene')
-        with mock.patch.dict(sys.modules, {'maya.cmds': cmds}):
-            self.assertEqual(host_selection.selected_names(), [])
+    def __init__(self):
+        super(FakeHost, self).__init__(None)
 
 
 class Base(unittest.TestCase):
 
     def setUp(self):
+        self.host = FakeHost()
+        in_host = mock.patch.object(attr_editors.hosts, 'current',
+                                    lambda: self.host)
+        in_host.start()
+        self.addCleanup(in_host.stop)
         self.tmp = tempfile.mkdtemp(prefix='nxt_typed_editors_')
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         path = os.path.join(self.tmp, 'typed.nxt')
@@ -342,12 +329,10 @@ class Lists(Base):
         self.assertEqual(dialog.value_text(), "[2, '2']")
 
     def test_the_host_selection_is_added_once(self):
-        with mock.patch.object(host_selection, 'available',
-                               return_value=True):
-            dialog = self.open_list('joints')
+        dialog = self.open_list('joints')
         for button in dialog.host_buttons:
             self.assertFalse(button.isHidden())
-        with mock.patch.object(host_selection, 'selected_names',
+        with mock.patch.object(self.host, 'selected_names',
                                return_value=['knee', 'ankle', 'ankle']):
             dialog.add_selected()
             self.assertEqual(dialog.item_list.texts(),
@@ -358,7 +343,7 @@ class Lists(Base):
 
     def test_items_are_selected_in_the_host(self):
         dialog = self.open_list('joints')
-        with mock.patch.object(host_selection, 'select_names') as select:
+        with mock.patch.object(self.host, 'select_names') as select:
             dialog.select_items()
             select.assert_called_once_with(['hip', 'knee'])
             select.reset_mock()
@@ -367,9 +352,8 @@ class Lists(Base):
             select.assert_called_once_with(['knee'])
 
     def test_standalone_has_no_host_buttons(self):
-        with mock.patch.object(host_selection, 'available',
-                               return_value=False):
-            dialog = self.open_list('joints')
+        self.host = None
+        dialog = self.open_list('joints')
         for button in dialog.host_buttons:
             self.assertTrue(button.isHidden())
 
@@ -446,8 +430,7 @@ class Lists(Base):
             asked.extend(names)
             return ['5']
         dialog.item_list.set_values(['5', 'elbow'])
-        with mock.patch.object(attr_editors.host_selection,
-                               'existing_names', existing):
+        with mock.patch.object(self.host, 'existing_names', existing):
             dialog.check_host()
         self.assertEqual(sorted(asked), ['5', 'elbow'])
         self.assertEqual(dialog.item_list.missing, frozenset(['elbow']))
@@ -655,7 +638,7 @@ class Lists(Base):
         dialog = self.open_list('joints')
         items = dialog.item_list
         self.assertEqual(items.missing, frozenset())
-        with mock.patch.object(host_selection, 'existing_names',
+        with mock.patch.object(self.host, 'existing_names',
                                return_value=['hip']) as existing:
             items.add_values(['${side}_arm', 5])
             app.processEvents()
@@ -664,26 +647,12 @@ class Lists(Base):
             self.assertEqual(items.missing, frozenset(['knee']))
             self.assertEqual(dialog.status.text(),
                              '4 items, 2 selected, 1 not in the scene')
-            self.assertEqual(dialog.select_button.text(), 'Select in Host')
+            self.assertEqual(dialog.select_button.text(), 'Select in Fake')
         # A list the host has none of is not a list of its objects.
-        with mock.patch.object(host_selection, 'existing_names',
+        with mock.patch.object(self.host, 'existing_names',
                                return_value=[]):
             dialog.check_host()
         self.assertEqual(items.missing, frozenset())
-
-    def test_the_host_is_asked_what_it_has(self):
-        cmds = mock.Mock()
-        cmds.objExists.side_effect = lambda name: name != 'gone'
-        with mock.patch.dict(sys.modules, {'maya.cmds': cmds}):
-            self.assertEqual(host_selection.host_name(), 'Maya')
-            self.assertEqual(
-                host_selection.existing_names(['hip', 'gone']), ['hip'])
-        with mock.patch.dict(sys.modules):
-            for module_name in host_selection.ABOUT:
-                sys.modules.pop(module_name, None)
-            self.assertIsNone(host_selection.host_name())
-            self.assertEqual(host_selection.existing_names(['hip']), [])
-
 
     def test_closing_a_changed_list_asks_first(self):
         dialog = self.open_list('joints')

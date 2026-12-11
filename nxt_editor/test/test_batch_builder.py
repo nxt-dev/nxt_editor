@@ -14,34 +14,74 @@ import unittest
 from unittest import mock
 
 # External
-from Qt import QtCore, QtWidgets
+from Qt import QtCore, QtGui, QtWidgets
+from Qt.QtTest import QTest
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 
 from nxt_editor import batch_build, batch_builder, user_dir  # noqa: E402
 from nxt_editor.dialogs import NxtConfirmDialog  # noqa: E402
-from nxt_editor.integration import host_scenes  # noqa: E402
+from nxt_editor.integration import hosts  # noqa: E402
 
 
-class FakeScenes(object):
+class FakeHost(hosts.Host):
     """A host that writes down what it is asked."""
+    key = 'fake'
     name = 'Fake'
-    extension = '.scene'
+    has_scenes = True
+    scene_extension = '.scene'
 
     def __init__(self, is_modified=False):
+        super(FakeHost, self).__init__(None)
         self.calls = []
         self.is_modified = is_modified
 
-    def modified(self):
+    def scene_modified(self):
         return self.is_modified
 
-    def new(self):
+    def new_scene(self, path=None):
         self.calls.append('new')
 
-    def save(self, path):
+    def save_scene(self, path):
         self.calls.append(path)
         with open(path, 'w') as fp:
             fp.write('scene')
+
+
+class Level(hosts.Unreal):
+    """Unreal, writing down the levels it is asked to make and save."""
+
+    def __init__(self):
+        super(Level, self).__init__(None)
+        self.calls = []
+
+    def scene_modified(self):
+        return False
+
+    def new_scene(self, path=None):
+        self.calls.append(('new', path))
+
+    def save_scene(self, path):
+        self.calls.append(('save', path))
+
+
+class Clickable(QtWidgets.QWidget):
+    """A window of its own that counts the clicks reaching it."""
+
+    def __init__(self):
+        super(Clickable, self).__init__()
+        self.pressed = 0
+
+    def mousePressEvent(self, event):
+        self.pressed += 1
+
+    def press(self):
+        point = QtCore.QPointF(2, 2)
+        event = QtGui.QMouseEvent(
+            QtCore.QEvent.MouseButtonPress, point, point,
+            QtCore.Qt.LeftButton, QtCore.Qt.LeftButton,
+            QtCore.Qt.NoModifier)
+        QtWidgets.QApplication.sendEvent(self, event)
 
 
 class Base(unittest.TestCase):
@@ -78,9 +118,9 @@ class Base(unittest.TestCase):
 class Building(Base):
 
     def test_each_graph_is_built_in_a_new_scene_and_saved(self):
-        scenes = FakeScenes()
+        scenes = FakeHost()
         paths = [self.graph('arm'), self.graph('leg')]
-        results = batch_build.build_graphs(paths, self.out, scenes=scenes)
+        results = batch_build.build_graphs(paths, self.out, host=scenes)
         self.assertEqual(self.what_ran(), ['arm', 'leg'])
         self.assertEqual(scenes.calls,
                          ['new', self.out + '/arm.scene',
@@ -91,11 +131,11 @@ class Building(Base):
         self.assertTrue(os.path.isfile(results[1].scene))
 
     def test_a_graph_that_fails_does_not_stop_the_rest(self):
-        scenes = FakeScenes()
+        scenes = FakeHost()
         paths = [self.graph('arm'),
                  self.graph('bad', code=['raise ValueError("no joints")']),
                  self.graph('leg')]
-        results = batch_build.build_graphs(paths, self.out, scenes=scenes)
+        results = batch_build.build_graphs(paths, self.out, host=scenes)
         self.assertEqual([result.built for result in results],
                          [True, False, True])
         self.assertEqual(self.what_ran(), ['arm', 'leg'])
@@ -107,15 +147,15 @@ class Building(Base):
         self.assertEqual(scenes.calls.count('new'), 3)
 
     def test_a_graph_that_is_not_there_fails_before_the_scene_goes(self):
-        scenes = FakeScenes()
+        scenes = FakeHost()
         results = batch_build.build_graphs(
-            [os.path.join(self.tmp, 'gone.nxt')], self.out, scenes=scenes)
+            [os.path.join(self.tmp, 'gone.nxt')], self.out, host=scenes)
         self.assertFalse(results[0].built)
         self.assertEqual(scenes.calls, [])
 
     def test_without_a_host_the_graphs_are_only_executed(self):
         paths = [self.graph('arm'), self.graph('leg')]
-        results = batch_build.build_graphs(paths, self.out, scenes=None)
+        results = batch_build.build_graphs(paths, self.out, host=None)
         self.assertEqual(self.what_ran(), ['arm', 'leg'])
         self.assertEqual([result.scene for result in results], [None, None])
         self.assertFalse(os.path.exists(self.out))
@@ -129,7 +169,7 @@ class Building(Base):
             return index < 2
         done = []
         results = batch_build.build_graphs(
-            paths, self.out, scenes=FakeScenes(), before=before,
+            paths, self.out, host=FakeHost(), before=before,
             after=lambda index, result: done.append(index))
         self.assertEqual(seen, [0, 1, 2])
         self.assertEqual(done, [0, 1])
@@ -138,7 +178,7 @@ class Building(Base):
 
     def test_parameters_are_set_in_every_graph(self):
         paths = [self.graph('arm'), self.graph('leg')]
-        batch_build.build_graphs(paths, self.out, scenes=FakeScenes(),
+        batch_build.build_graphs(paths, self.out, host=FakeHost(),
                                  parameters={'/make.name': 'x'})
         self.assertEqual(self.what_ran(), ['x', 'x'])
 
@@ -150,7 +190,7 @@ class Building(Base):
         self.assertEqual(names, {one: 'hero_rig', two: 'horse_rig',
                                  other: 'face'})
         results = batch_build.build_graphs([one, two], self.out,
-                                           scenes=FakeScenes())
+                                           host=FakeHost())
         self.assertEqual([os.path.basename(result.scene)
                           for result in results],
                          ['hero_rig.scene', 'horse_rig.scene'])
@@ -178,47 +218,6 @@ class Building(Base):
         self.assertEqual(len(found), 3)
 
 
-class Hosts(unittest.TestCase):
-
-    def test_on_its_own_there_are_no_scenes(self):
-        with mock.patch.dict(sys.modules):
-            for module_name, _ in host_scenes.HOSTS:
-                sys.modules.pop(module_name, None)
-            self.assertIsNone(host_scenes.current())
-
-    def test_maya_saves_maya_ascii(self):
-        cmds = mock.Mock()
-        cmds.file.return_value = True
-        with mock.patch.dict(sys.modules, {'maya.cmds': cmds}):
-            scenes = host_scenes.current()
-        self.assertEqual((scenes.name, scenes.extension), ('Maya', '.ma'))
-        self.assertTrue(scenes.modified())
-        cmds.file.assert_called_with(query=True, modified=True)
-        scenes.new()
-        cmds.file.assert_called_with(new=True, force=True)
-        scenes.save('D:/out/arm.ma')
-        self.assertEqual(cmds.file.call_args_list[-2:],
-                         [mock.call(rename='D:/out/arm.ma'),
-                          mock.call(save=True, type='mayaAscii',
-                                    force=True)])
-
-    def test_blender_saves_a_blend_file(self):
-        bpy = mock.Mock()
-        bpy.data.is_dirty = False
-        with mock.patch.dict(sys.modules, {'bpy': bpy}):
-            for module_name in ('maya.cmds',):
-                sys.modules.pop(module_name, None)
-            scenes = host_scenes.current()
-        self.assertEqual((scenes.name, scenes.extension),
-                         ('Blender', '.blend'))
-        self.assertFalse(scenes.modified())
-        scenes.new()
-        bpy.ops.wm.read_homefile.assert_called_once_with()
-        scenes.save('D:/out/arm.blend')
-        bpy.ops.wm.save_as_mainfile.assert_called_once_with(
-            filepath='D:/out/arm.blend')
-
-
 class Dialog(Base):
 
     def setUp(self):
@@ -232,11 +231,11 @@ class Dialog(Base):
                 user_dir.user_prefs[batch_builder.PREF_KEY] = before
         self.addCleanup(put_back)
         user_dir.user_prefs[batch_builder.PREF_KEY] = {}
-        self.scenes = FakeScenes()
+        self.host = FakeHost()
 
-    def dialog(self, scenes=True):
+    def dialog(self, host=True):
         dialog = batch_builder.BatchBuilder(
-            scenes=self.scenes if scenes is True else scenes)
+            host=self.host if host is True else host)
         self.addCleanup(dialog.deleteLater)
         dialog.show()
         dialog.output_edit.setText(self.out)
@@ -290,14 +289,14 @@ class Dialog(Base):
         self.assertIn('1 built, 1 failed', dialog.status.text())
 
     def test_a_scene_with_unsaved_changes_is_asked_about(self):
-        self.scenes.is_modified = True
+        self.host.is_modified = True
         dialog = self.dialog()
         dialog.add_graphs([self.graph('arm')])
         with mock.patch.object(NxtConfirmDialog, 'show_message',
                                return_value=False) as confirm:
             self.assertEqual(dialog.build(), [])
             confirm.assert_called_once()
-        self.assertEqual(self.scenes.calls, [])
+        self.assertEqual(self.host.calls, [])
         self.assertEqual(self.what_ran(), [])
         with mock.patch.object(NxtConfirmDialog, 'show_message',
                                return_value=True):
@@ -316,19 +315,23 @@ class Dialog(Base):
         dialog.add_graphs([self.graph('arm'), self.graph('leg')])
         real = dialog.show_now
         clicks = []
+        elsewhere = Clickable()
+        self.addCleanup(elsewhere.deleteLater)
 
         def stop_during_the_first():
             real()
             if not clicks:
                 clicks.append(1)
                 self.assertEqual(dialog.build_button.text(), 'Stop')
-                self.assertEqual(dialog.windowModality(),
-                                 QtCore.Qt.ApplicationModal)
+                # Only the dialog takes a click while it builds.
+                elsewhere.press()
+                self.assertEqual(elsewhere.pressed, 0)
                 dialog.build_button.click()
         with mock.patch.object(batch_builder, 'DOUBLE_CLICK_SECONDS', 0.0), \
                 mock.patch.object(dialog, 'show_now', stop_during_the_first):
             results = dialog.build()
-        self.assertEqual(dialog.windowModality(), QtCore.Qt.NonModal)
+        elsewhere.press()
+        self.assertEqual(elsewhere.pressed, 1)
         self.assertTrue(dialog.isVisible())
         self.assertEqual(len(results), 1)
         self.assertEqual(self.what_ran(), ['arm'])
@@ -359,7 +362,7 @@ class Dialog(Base):
             self.assertEqual(dialog.build(), [], text)
             self.assertTrue(dialog.output_problem(), text)
             self.assertEqual(dialog.status.text(), dialog.output_problem())
-        self.assertEqual(self.scenes.calls, [])
+        self.assertEqual(self.host.calls, [])
         self.assertEqual(self.what_ran(), [])
         dialog.output_edit.setText(self.out)
         self.assertEqual(dialog.output_problem(), '')
@@ -397,13 +400,94 @@ class Dialog(Base):
         self.assertEqual(again.graph_paths(ticked=True), [arm])
         self.assertEqual(again.output_dir(), self.out)
 
+    def test_each_host_keeps_its_own_folder(self):
+        dialog = self.dialog()
+        dialog.output_edit.editingFinished.emit()
+        unreal = self.dialog(host=Level())
+        unreal.output_edit.setText('/Game/rigs')
+        unreal.output_edit.editingFinished.emit()
+        kept = user_dir.user_prefs[batch_builder.PREF_KEY]['outputs']
+        self.assertEqual(kept, {'fake': self.out, 'unreal': '/Game/rigs'})
+        unreal.output_edit.setText('')
+        self.assertEqual(unreal.output_dir(), '/Game/nxt_builds')
+
+    def test_unreal_saves_levels_in_its_content(self):
+        level = Level()
+        dialog = self.dialog(host=level)
+        self.assertEqual(dialog.output_label.text(), 'Save levels to')
+        self.assertTrue(dialog.browse_button.isHidden())
+        self.assertFalse(dialog.open_button.isHidden())
+        dialog.output_edit.setText('D:/builds')
+        self.assertTrue(dialog.output_problem())
+        dialog.output_edit.setText('/Game/rigs/')
+        self.assertEqual(dialog.output_problem(), '')
+        dialog.add_graphs([self.graph('arm-v2')])
+        results = dialog.build()
+        self.assertTrue(results[0].built, results[0].details)
+        self.assertEqual(level.calls, [('new', '/Game/rigs/arm_v2'),
+                                       ('save', '/Game/rigs/arm_v2')])
+
     def test_preferences_that_are_not_its_own_are_passed_over(self):
         user_dir.user_prefs[batch_builder.PREF_KEY] = {
-            'graphs': 'arm.nxt', 'unticked': 3, 'output': None}
+            'graphs': 'arm.nxt', 'unticked': 3, 'outputs': None}
         dialog = self.dialog()
         self.assertEqual(dialog.graph_paths(), [])
         user_dir.user_prefs[batch_builder.PREF_KEY] = ['x']
         self.assertEqual(self.dialog().graph_paths(), [])
+
+    def test_graph_files_and_folders_can_be_dropped_on_it(self):
+        dialog = self.dialog()
+        arm = self.graph('arm')
+        leg = self.graph('leg', folder=os.path.join(self.tmp, 'limbs'))
+        data = QtCore.QMimeData()
+        data.setUrls([QtCore.QUrl.fromLocalFile(arm),
+                      QtCore.QUrl.fromLocalFile(os.path.dirname(leg)),
+                      QtCore.QUrl.fromLocalFile(self.ran)])
+        point = QtCore.QPointF(10, 10)
+        drop = QtGui.QDropEvent(point, QtCore.Qt.CopyAction, data,
+                                QtCore.Qt.LeftButton, QtCore.Qt.NoModifier)
+        dialog.graph_list.dropEvent(drop)
+        self.assertEqual(dialog.graph_paths(), [arm, leg])
+
+    def test_delete_takes_the_selected_graphs_off(self):
+        dialog = self.dialog()
+        dialog.add_graphs([self.graph('arm'), self.graph('leg')])
+        dialog.graph_list.topLevelItem(0).setSelected(True)
+        QTest.keyClick(dialog.graph_list, QtCore.Qt.Key_Delete)
+        self.assertEqual([os.path.basename(path) for path in
+                          dialog.graph_paths()], ['leg.nxt'])
+
+    def test_the_failed_can_be_built_again_alone(self):
+        dialog = self.dialog()
+        dialog.add_graphs([self.graph('arm'),
+                           self.graph('leg', code=['raise ValueError("no")']),
+                           self.graph('tail')])
+        dialog.build()
+        item = dialog.graph_list.topLevelItem(1)
+        menu = dialog.menu(item)
+        texts = {action.text(): action for action in menu.actions()}
+        self.assertTrue(texts['Copy Error'].isEnabled())
+        self.assertFalse(dialog.menu(dialog.graph_list.topLevelItem(0))
+                         .actions()[1].isEnabled())
+        texts['Copy Error'].trigger()
+        self.assertIn('ValueError',
+                      QtWidgets.QApplication.clipboard().text())
+        texts['Tick Only the Failed'].trigger()
+        self.assertEqual(dialog.graph_paths(ticked=True),
+                         [item.data(0, batch_builder.PATH_ROLE)])
+        self.assertEqual(dialog.build_button.text(), 'Build 1')
+
+    def test_double_clicking_a_graph_opens_it_in_the_editor(self):
+        window = QtWidgets.QWidget()
+        self.addCleanup(window.deleteLater)
+        window.load_file = mock.Mock()
+        dialog = batch_builder.BatchBuilder(parent=window, host=self.host)
+        self.addCleanup(dialog.deleteLater)
+        dialog.add_graphs([self.graph('arm')])
+        item = dialog.graph_list.topLevelItem(0)
+        dialog.graph_list.itemDoubleClicked.emit(item, 0)
+        window.load_file.assert_called_once_with(
+            item.data(0, batch_builder.PATH_ROLE))
 
     def test_a_graph_whose_file_is_gone_says_so(self):
         dialog = self.dialog()
@@ -413,11 +497,12 @@ class Dialog(Base):
     def test_with_no_folder_typed_the_usual_one_is_used(self):
         dialog = self.dialog()
         dialog.output_edit.setText('')
-        self.assertEqual(dialog.output_dir(), dialog.default_output())
+        self.assertEqual(dialog.output_dir(),
+                         self.host.default_scene_folder())
         self.assertTrue(dialog.output_dir().endswith('nxt_builds'))
 
     def test_on_its_own_it_has_no_folder_to_ask_for(self):
-        dialog = self.dialog(scenes=None)
+        dialog = self.dialog(host=None)
         for widget in dialog.output_widgets:
             self.assertTrue(widget.isHidden())
         dialog.add_graphs([self.graph('arm')])

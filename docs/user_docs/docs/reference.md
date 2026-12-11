@@ -874,16 +874,25 @@ session the editor is open in, and the scene is saved as Maya ASCII under
 the graph's name in the folder you choose: `biped.nxt` becomes
 `biped.ma`. Nothing is launched and nothing is sent anywhere, so the
 graphs run with the plug-ins, paths and environment variables the session
-already has. Blender works the same way with `.blend` files.
+already has. Blender works the same way with `.blend` files, and Unreal
+with levels: each graph is built in a new level, saved as an asset in a
+folder of the project's content.
 
-- **Add Graphs...**, **Add Folder...** and **Add Open Graphs** put graphs
-  on the list. Drag them to change the order they are built in, and
-  untick the ones to leave out this time.
+- **+** adds graphs, every graph in a folder, or the graphs open in the
+  editor, and graph files or folders can be dropped on the list. Drag
+  them to change the order they are built in, and untick the ones to
+  leave out this time. **-** or `Delete` takes the selected ones off.
+- Right click a graph to **Open Graph** in the editor (or double click
+  it), **Copy Error** of one that failed, or **Tick Only the Failed** to
+  build just those again after fixing them.
 - **Save scenes to** is the folder for every scene, made if it is not
   there. `~` and environment variables in it are expanded, and it has to
   be a whole path. Left empty it is `nxt_builds` in your home folder. A scene already there under the
   same name is replaced. Two graphs of the batch with the same file name
   get the name of their folder in front: `hero_rig.ma`, `horse_rig.ma`.
+  In Unreal it is **Save levels to**, a content folder such as
+  `/Game/nxt_builds`, the default; **Show** finds the levels in the
+  Content Browser. Each host keeps its own folder.
 - **Build** starts with the first ticked graph. Each row then says how its
   build went: how long it took and the scene it saved, or what failed,
   with the whole error in the row's tooltip and in the Output Log. A
@@ -898,8 +907,8 @@ and only **Stop** takes a click until it is over.
 To build without a host's interface at all, see
 [Running Graphs Headless](headless.md).
 
-In nxt on its own, and in a host nxt knows no scene for, such as Unreal,
-the ticked graphs are executed in turn and nothing is saved.
+In nxt on its own the ticked graphs are executed in turn, with the same
+results in each row, and nothing is saved.
 
 From a script the same is, wherever `nxt_editor` can be imported:
 
@@ -910,10 +919,9 @@ for result in results:
     print(result.graph, result.built, result.scene, result.error)
 ```
 
-A host's scenes are a small class in
-`nxt_editor/integration/host_scenes.py`: whether the open scene has
-unsaved changes, a new scene, and saving it to a path. Add one there for a
-host of your own.
+Each host is a small class in `nxt_editor/integration/hosts.py`: its
+selection, and its scene: whether the open one has unsaved changes, a new
+one, and saving it to a path. Add one there for a host of your own.
 
 ## Outliner
 
@@ -1187,12 +1195,14 @@ Double click a value to edit it. What opens depends on the value's
       as the attribute has it. Closing the dialog with changes that were
       not applied asks first.
 
-    Inside Maya or Blender the dialog also has **Add Selected**, which
-    adds the objects selected in the host that are not listed yet,
-    **Replace with Selected**, and **Select in Maya**, which selects the
-    listed objects in the host. The dialog stays open beside the editor
-    while you select. When some of the listed names are objects of the
-    scene, the ones that are not are dimmed and marked *not in the scene*.
+    Inside Maya, Blender or Unreal the dialog also has **Add Selected**,
+    which adds the objects selected in the host that are not listed yet,
+    **Replace with Selected**, and **Select in Maya** (or Blender, or
+    Unreal), which selects the listed objects in the host. In Unreal they
+    are the level's actors, by the labels the Outliner shows. The dialog
+    stays open beside the editor while you select. When some of the listed
+    names are objects of the scene, the ones that are not are dimmed and
+    marked *not in the scene*, or *not in the level* in Unreal.
 
     To type a list as text instead, to make it something else, right
     click the value and choose **Edit as Text**.

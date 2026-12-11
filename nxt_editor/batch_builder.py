@@ -19,16 +19,15 @@ from Qt import QtWidgets, QtCore, QtGui
 # Internal
 from nxt_editor import (batch_build, theme, user_dir, vector_icons,
                         LOGGER_NAME)
-from nxt_editor.dialogs import NxtConfirmDialog
-from nxt_editor.integration import host_scenes
+from nxt_editor.dialogs import NxtConfirmDialog, push_button, tool_button
 
 logger = logging.getLogger(LOGGER_NAME)
 
 PREF_KEY = 'batch_builder'
-#: Where scenes go until a folder is chosen.
-DEFAULT_OUTPUT = os.path.join('~', 'nxt_builds')
 GRAPH_COL, RESULT_COL = 0, 1
 PATH_ROLE = QtCore.Qt.UserRole + 1
+ERROR_ROLE = QtCore.Qt.UserRole + 2
+SCENE_ROLE = QtCore.Qt.UserRole + 3
 WAITING, RUNNING, BUILT, FAILED = 'waiting', 'running', 'built', 'failed'
 GRAPH_FILTER = 'nxt graphs (*.nxt *.nxtb)'
 #: A click on Stop this soon after Build is the second half of a double
@@ -41,18 +40,144 @@ def same_file(a, b):
             os.path.normcase(os.path.abspath(b)))
 
 
+#: How a build stands, drawn as a dot before its result.
+STATE_COLORS = {BUILT: lambda: QtGui.QColor(vector_icons.GREEN),
+                FAILED: lambda: theme.color(theme.ERROR),
+                RUNNING: lambda: theme.color(theme.ACCENT)}
+
+
+class GraphDelegate(QtWidgets.QStyledItemDelegate):
+    """Rows as tall as the list editor's, and a build's result as a dot in
+    the color of how it went, then what happened."""
+    ROW_HEIGHT = 24
+    DOT_RADIUS = 3.5
+    PAD = 8
+
+    def sizeHint(self, option, index):
+        size = super(GraphDelegate, self).sizeHint(option, index)
+        return QtCore.QSize(size.width(), self.ROW_HEIGHT)
+
+    def initStyleOption(self, option, index):
+        super(GraphDelegate, self).initStyleOption(option, index)
+        if index.column() == RESULT_COL:
+            # The style draws the row's ground, the rest is drawn in paint.
+            option.text = ''
+
+    def paint(self, painter, option, index):
+        super(GraphDelegate, self).paint(painter, option, index)
+        if index.column() != RESULT_COL:
+            return
+        text = index.data(QtCore.Qt.DisplayRole) or ''
+        state = index.data(QtCore.Qt.UserRole)
+        rect = QtCore.QRect(option.rect)
+        left = rect.left() + self.PAD
+        painter.save()
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        color = STATE_COLORS.get(state)
+        if color is not None:
+            painter.setPen(QtCore.Qt.NoPen)
+            painter.setBrush(color())
+            painter.drawEllipse(QtCore.QPointF(left + self.DOT_RADIUS,
+                                               rect.center().y() + 0.5),
+                                self.DOT_RADIUS, self.DOT_RADIUS)
+        left += int(self.DOT_RADIUS * 2) + self.PAD
+        # What went wrong reads in full; what went well can be quieter.
+        painter.setPen(theme.color(theme.TEXT_DIM if state in (BUILT, WAITING)
+                                   else theme.TEXT))
+        painter.setFont(option.font)
+        text_rect = QtCore.QRect(left, rect.top(),
+                                 max(0, rect.right() - left - self.PAD),
+                                 rect.height())
+        painter.drawText(text_rect,
+                         QtCore.Qt.AlignVCenter | QtCore.Qt.AlignLeft,
+                         option.fontMetrics.elidedText(
+                             text, QtCore.Qt.ElideRight, text_rect.width()))
+        painter.restore()
+
+
+class GraphList(QtWidgets.QTreeWidget):
+    """The graphs to build. Dragged to reorder, and graph files or folders
+    dropped on it from the file browser are added."""
+    EMPTY_TEXT = ('No graphs yet.\nAdd graphs or a folder with +, or drop '
+                  'graph files or folders here.')
+    #: Graph files dropped on the list, and the graphs in dropped folders.
+    graphs_dropped = QtCore.Signal(list)
+
+    @staticmethod
+    def dropped_graphs(event):
+        paths = []
+        for url in event.mimeData().urls():
+            path = url.toLocalFile()
+            if os.path.isdir(path):
+                paths.extend(batch_build.find_graphs(path))
+            elif path.lower().endswith(batch_build.GRAPH_EXTENSIONS):
+                paths.append(path)
+        return paths
+
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+            return
+        super(GraphList, self).dragEnterEvent(event)
+
+    def dragMoveEvent(self, event):
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+            return
+        super(GraphList, self).dragMoveEvent(event)
+
+    def dropEvent(self, event):
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+            self.graphs_dropped.emit(self.dropped_graphs(event))
+            return
+        super(GraphList, self).dropEvent(event)
+
+    def paintEvent(self, event):
+        super(GraphList, self).paintEvent(event)
+        if self.topLevelItemCount():
+            return
+        painter = QtGui.QPainter(self.viewport())
+        painter.setFont(theme.font())
+        painter.setPen(theme.color(theme.TEXT_FAINT))
+        painter.drawText(self.viewport().rect().adjusted(16, 16, -16, -16),
+                         QtCore.Qt.AlignCenter | QtCore.Qt.TextWordWrap,
+                         self.EMPTY_TEXT)
+        painter.end()
+
+
+class InputGuard(QtCore.QObject):
+    """While installed on the application, clicks, keys and the wheel only
+    reach one window. Unlike making the window modal, which only takes
+    hold as a window is shown, it starts and stops without hiding it."""
+    BLOCKED = (QtCore.QEvent.MouseButtonPress,
+               QtCore.QEvent.MouseButtonRelease,
+               QtCore.QEvent.MouseButtonDblClick, QtCore.QEvent.KeyPress,
+               QtCore.QEvent.KeyRelease, QtCore.QEvent.ShortcutOverride,
+               QtCore.QEvent.Wheel, QtCore.QEvent.ContextMenu)
+
+    def __init__(self, window):
+        super(InputGuard, self).__init__(window)
+        self.window = window
+
+    def eventFilter(self, watched, event):
+        if (event.type() in self.BLOCKED and
+                isinstance(watched, QtWidgets.QWidget) and
+                watched.window() is not self.window):
+            return True
+        return False
+
+
 class BatchBuilder(QtWidgets.QDialog):
     """A list of graphs to tick, a folder for their scenes, and Build.
 
-    :param scenes: the host's scenes, see host_scenes. Those of the host
-        the editor runs in when not given.
+    :param host: the hosts.Host to build in, the one the editor runs in
+        when not given.
     """
 
-    def __init__(self, parent=None, scenes=batch_build.HOST):
+    def __init__(self, parent=None, host=batch_build.CURRENT):
         super(BatchBuilder, self).__init__(parent)
-        if scenes is batch_build.HOST:
-            scenes = host_scenes.current()
-        self.scenes = scenes
+        self.host = host = batch_build.scene_host(host)
         self.running = False
         self.stopping = False
         self.started = 0.0
@@ -60,6 +185,7 @@ class BatchBuilder(QtWidgets.QDialog):
         # and is saved once at the end.
         self.filling = 0
         self.results = []
+        self.input_guard = InputGuard(self)
         self.setWindowTitle('Batch Build')
         self.setWindowFlags(self.windowFlags() &
                             ~QtCore.Qt.WindowContextHelpButtonHint)
@@ -68,29 +194,58 @@ class BatchBuilder(QtWidgets.QDialog):
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(8)
 
-        if scenes is None:
-            intro = ('The ticked graphs are executed one after another, in '
-                     'this session. There is no host here to save a scene '
-                     'from: inside Maya or Blender each graph is built in a '
-                     'new scene, and the scene saved.')
+        if host is None:
+            intro = ('Runs each ticked graph in this session, top to bottom. '
+                     'In Maya, Blender or Unreal each is also built in a '
+                     'new scene or level and saved.')
         else:
-            intro = ('Each ticked graph is built in a new {host} scene, in '
-                     'this {host} session, and the scene is saved as the '
-                     "graph's name with {ext}. A graph that fails does not "
-                     'stop the ones after it.'.format(
-                         host=scenes.name, ext=scenes.extension))
+            intro = ('Builds each ticked graph in a new {host} {scene} in '
+                     "this session, saved under the graph's name. A graph "
+                     'that fails does not stop the rest.'.format(
+                         host=host.name, scene=host.scene_word))
         self.intro = QtWidgets.QLabel(intro, self)
         self.intro.setTextFormat(QtCore.Qt.PlainText)
         self.intro.setWordWrap(True)
         theme.style(self.intro, 'color: {TEXT_DIM};')
         layout.addWidget(self.intro)
 
-        self.graph_list = QtWidgets.QTreeWidget(self)
+        # The list's own buttons above it, as in the list editor.
+        tools = QtWidgets.QHBoxLayout()
+        tools.setSpacing(2)
+        self.tick_box = QtWidgets.QCheckBox('All', self)
+        self.tick_box.setToolTip('Tick or untick every graph')
+        self.tick_box.setTristate(True)
+        self.tick_box.clicked.connect(self.tick_all)
+        tools.addWidget(self.tick_box)
+        tools.addSpacing(10)
+        self.add_menu = QtWidgets.QMenu(self)
+        self.add_graphs_action = self.add_menu.addAction(
+            'Add Graphs...', self.browse_graphs)
+        self.add_folder_action = self.add_menu.addAction(
+            'Add Folder...', self.browse_folder)
+        self.add_open_action = self.add_menu.addAction(
+            'Add Open Graphs', self.add_open_graphs)
+        self.add_button = tool_button(
+            self, vector_icons.svg('plus', hover=vector_icons.LIGHT),
+            'Add graphs, every graph in a folder, or the graphs open in '
+            'the editor. Graph files and folders can be dropped on the '
+            'list too.', self.show_add_menu)
+        self.remove_button = tool_button(
+            self, vector_icons.svg('minus', hover=vector_icons.LIGHT),
+            'Take the selected graphs off the list (Del). Their files are '
+            'left alone.', self.remove_selected)
+        tools.addWidget(self.add_button)
+        tools.addWidget(self.remove_button)
+        tools.addStretch(1)
+        layout.addLayout(tools)
+
+        self.graph_list = GraphList(self)
         self.graph_list.setObjectName('Batch Graphs')
         self.graph_list.setColumnCount(2)
         self.graph_list.setHeaderLabels(['Graph', 'Result'])
         self.graph_list.setRootIsDecorated(False)
         self.graph_list.setUniformRowHeights(True)
+        self.graph_list.setItemDelegate(GraphDelegate(self.graph_list))
         self.graph_list.setSelectionMode(
             QtWidgets.QAbstractItemView.ExtendedSelection)
         self.graph_list.setDragDropMode(
@@ -100,62 +255,55 @@ class BatchBuilder(QtWidgets.QDialog):
         header.setStretchLastSection(True)
         header.setSectionResizeMode(GRAPH_COL,
                                     QtWidgets.QHeaderView.Interactive)
-        self.graph_list.setColumnWidth(GRAPH_COL, 300)
+        self.graph_list.setColumnWidth(GRAPH_COL, 240)
         self.graph_list.itemChanged.connect(self.on_item_changed)
         # A drag to reorder takes a row out and puts it back in.
         self.graph_list.model().rowsInserted.connect(self.on_rows_changed)
         self.graph_list.itemSelectionChanged.connect(self.refresh)
+        self.graph_list.graphs_dropped.connect(self.add_graphs)
+        self.graph_list.itemDoubleClicked.connect(self.open_graph)
+        self.graph_list.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+        self.graph_list.customContextMenuRequested.connect(self.show_menu)
+        self.graph_list.installEventFilter(self)
         layout.addWidget(self.graph_list, 1)
-
-        row = QtWidgets.QHBoxLayout()
-        row.setSpacing(6)
-        self.add_button = self.button(
-            'Add Graphs...', 'Pick graphs to add to the list',
-            self.browse_graphs)
-        self.add_folder_button = self.button(
-            'Add Folder...', 'Add every graph in a folder',
-            self.browse_folder)
-        self.add_open_button = self.button(
-            'Add Open Graphs', 'Add the graphs open in the editor that are '
-            'saved to a file', self.add_open_graphs)
-        self.remove_button = self.button(
-            'Remove', 'Take the selected graphs off the list. Their files '
-            'are left alone.', self.remove_selected)
-        for button in (self.add_button, self.add_folder_button,
-                       self.add_open_button):
-            row.addWidget(button)
-        row.addStretch(1)
-        self.tick_box = QtWidgets.QCheckBox('All', self)
-        self.tick_box.setToolTip('Tick or untick every graph')
-        self.tick_box.setTristate(True)
-        self.tick_box.clicked.connect(self.tick_all)
-        row.addWidget(self.tick_box)
-        row.addWidget(self.remove_button)
-        layout.addLayout(row)
 
         output_row = QtWidgets.QHBoxLayout()
         output_row.setSpacing(6)
-        self.output_label = QtWidgets.QLabel('Save scenes to', self)
+        scenes = (host.scene_word if host else 'scene') + 's'
+        self.output_label = QtWidgets.QLabel('Save {} to'.format(scenes),
+                                             self)
         output_row.addWidget(self.output_label)
         self.output_edit = QtWidgets.QLineEdit(self)
-        self.output_edit.setPlaceholderText(self.default_output())
+        if host is not None:
+            self.output_edit.setPlaceholderText(host.default_scene_folder())
+        if host is None or host.scenes_on_disk:
+            where = ('The folder every {} is saved in, made if it is not '
+                     'there. ~ and environment variables are expanded.'
+                     ''.format(scenes[:-1]))
+        else:
+            where = ("The folder of the project's content every {} is "
+                     'saved in, such as {}.'.format(
+                         scenes[:-1], host.default_scene_folder()))
         self.output_edit.setToolTip(
-            'The folder every scene is saved in, made if it is not there. '
-            '~ and environment variables are expanded. A scene already '
-            'there under the same name is replaced.')
+            where + ' One already there under the same name is replaced.')
+        self.output_edit.editingFinished.connect(self.save_prefs)
         output_row.addWidget(self.output_edit, 1)
         self.browse_button = self.button('Browse...', 'Pick the folder',
                                          self.browse_output)
         output_row.addWidget(self.browse_button)
         self.open_button = self.button(
-            'Open', 'Show the folder in the file browser',
-            self.open_output)
+            'Show', 'Show the folder in the file browser' if
+            host is None or host.scenes_on_disk else
+            'Show the folder in the Content Browser', self.open_output)
         output_row.addWidget(self.open_button)
         layout.addLayout(output_row)
         self.output_widgets = (self.output_label, self.output_edit,
                                self.browse_button, self.open_button)
         for widget in self.output_widgets:
-            widget.setVisible(scenes is not None)
+            widget.setVisible(host is not None)
+        # Unreal's folders are its content's, picked by typing them.
+        self.browse_button.setVisible(host is not None and
+                                      host.scenes_on_disk)
 
         self.progress = QtWidgets.QProgressBar(self)
         self.progress.setTextVisible(False)
@@ -180,11 +328,7 @@ class BatchBuilder(QtWidgets.QDialog):
         self.refresh()
 
     def button(self, text, tip, slot):
-        button = QtWidgets.QPushButton(text, self)
-        button.setToolTip(tip)
-        button.setAutoDefault(False)
-        button.clicked.connect(slot)
-        return button
+        return push_button(self, text, tip, slot)
 
     # The list -------------------------------------------------------------
 
@@ -273,20 +417,102 @@ class BatchBuilder(QtWidgets.QDialog):
         if not self.running and not self.filling:
             self.save_prefs()
 
-    def mark(self, item, state, text='', tip=''):
-        """Show how a graph's build stands in its row."""
+    def mark(self, item, state, text='', tip='', scene=None):
+        """Show how a graph's build stands in its row, see GraphDelegate.
+
+        :param tip: the whole of what went wrong, for a build that failed
+        :param scene: where a build that went well saved its scene
+        """
+        if state == WAITING and not os.path.isfile(
+                item.data(GRAPH_COL, PATH_ROLE)):
+            text, tip, state = 'File not found', '', FAILED
         item.setData(RESULT_COL, QtCore.Qt.UserRole, state)
-        if not os.path.isfile(item.data(GRAPH_COL, PATH_ROLE)):
-            if state == WAITING:
-                text, tip = 'File not found', ''
-                state = FAILED
+        item.setData(RESULT_COL, ERROR_ROLE, tip if state == FAILED else '')
+        item.setData(RESULT_COL, SCENE_ROLE, scene or '')
         item.setText(RESULT_COL, text)
-        item.setToolTip(RESULT_COL, tip or text)
-        color = {BUILT: QtGui.QColor(vector_icons.GREEN),
-                 FAILED: theme.color(theme.ERROR),
-                 RUNNING: theme.color(theme.TEXT)}.get(
-                     state, theme.color(theme.TEXT_DIM))
-        item.setForeground(RESULT_COL, color)
+        item.setToolTip(RESULT_COL, tip or scene or text)
+
+    def show_add_menu(self):
+        # Below the button. A menu set on a tool button would give it a
+        # frame the other small buttons do not have.
+        button = self.add_button
+        self.add_menu.exec_(button.mapToGlobal(
+            QtCore.QPoint(0, button.height())))
+
+    # A graph's own --------------------------------------------------------
+
+    def eventFilter(self, watched, event):
+        if (watched is self.graph_list and
+                event.type() == QtCore.QEvent.KeyPress and
+                event.key() in (QtCore.Qt.Key_Delete,
+                                QtCore.Qt.Key_Backspace) and
+                not self.running):
+            self.remove_selected()
+            return True
+        return super(BatchBuilder, self).eventFilter(watched, event)
+
+    def open_graph(self, item=None, column=None):
+        """Open a graph in the editor, to fix one that failed."""
+        item = item or self.graph_list.currentItem()
+        window = self.parent()
+        path = item.data(GRAPH_COL, PATH_ROLE) if item else None
+        if (self.running or not path or not os.path.isfile(path) or
+                not hasattr(window, 'load_file')):
+            return
+        window.load_file(path)
+
+    def menu(self, item):
+        """The right click menu of a graph's row.
+
+        :rtype: QtWidgets.QMenu
+        """
+        menu = QtWidgets.QMenu(self)
+        path = item.data(GRAPH_COL, PATH_ROLE)
+        error = item.data(RESULT_COL, ERROR_ROLE)
+        scene = item.data(RESULT_COL, SCENE_ROLE)
+        action = menu.addAction('Open Graph', lambda: self.open_graph(item))
+        action.setEnabled(os.path.isfile(path) and
+                          hasattr(self.parent(), 'load_file'))
+        action = menu.addAction(
+            'Copy Error', lambda: QtWidgets.QApplication.clipboard().setText(
+                error))
+        action.setEnabled(bool(error))
+        if self.host is not None:
+            action = menu.addAction(
+                'Show {}'.format(self.host.scene_word.capitalize()),
+                self.open_output)
+            action.setEnabled(bool(scene))
+        menu.addSeparator()
+        action = menu.addAction('Tick Only the Failed', self.tick_failed)
+        action.setEnabled(bool(self.failed_items()))
+        action = menu.addAction('Remove', self.remove_selected)
+        action.setShortcut(QtGui.QKeySequence(QtCore.Qt.Key_Delete))
+        action.setShortcutVisibleInContextMenu(True)
+        return menu
+
+    def show_menu(self, pos):
+        item = self.graph_list.itemAt(pos)
+        if item is None or self.running:
+            return
+        self.menu(item).exec_(self.graph_list.viewport().mapToGlobal(pos))
+
+    def failed_items(self):
+        return [item for item in self.items()
+                if item.data(RESULT_COL, QtCore.Qt.UserRole) == FAILED]
+
+    def tick_failed(self):
+        """Tick the graphs that failed and nothing else, to build only
+        those again."""
+        failed = self.failed_items()
+        self.filling += 1
+        try:
+            for item in self.items():
+                item.setCheckState(GRAPH_COL, QtCore.Qt.Checked
+                                   if item in failed else QtCore.Qt.Unchecked)
+        finally:
+            self.filling -= 1
+        self.save_prefs()
+        self.refresh()
 
     # Browsing -------------------------------------------------------------
 
@@ -331,37 +557,24 @@ class BatchBuilder(QtWidgets.QDialog):
             return
         self.add_graphs(paths)
 
-    def default_output(self):
-        return os.path.expanduser(DEFAULT_OUTPUT).replace(os.sep, '/')
-
     def output_dir(self):
-        """The folder scenes are saved in, as it is typed or the usual one.
+        """The folder scenes are saved in, as it is typed or the host's
+        usual one.
 
         :rtype: str
         """
         text = self.output_edit.text().strip()
         if not text:
-            return self.default_output()
-        return os.path.expandvars(os.path.expanduser(text)).replace(
-            os.sep, '/')
+            return self.host.default_scene_folder()
+        return self.host.scene_folder(text)
 
     def output_problem(self):
         """What is wrong with the folder as typed, or '' when scenes can
-        be saved to it. A folder that is not a whole path would land
-        wherever the host happens to be working.
+        be saved to it.
 
         :rtype: str
         """
-        folder = self.output_dir()
-        if '$' in folder or '%' in folder:
-            return ('{} has an environment variable that is not '
-                    'set.'.format(folder))
-        if not os.path.isabs(folder):
-            return ('{} is not a whole path: give the folder from its '
-                    'drive or root.'.format(folder))
-        if os.path.isfile(folder):
-            return '{} is a file, not a folder.'.format(folder)
-        return ''
+        return self.host.scene_folder_problem(self.output_dir())
 
     def browse_output(self):
         start = self.output_dir()
@@ -378,6 +591,16 @@ class BatchBuilder(QtWidgets.QDialog):
 
     def open_output(self):
         folder = self.output_dir()
+        if not self.host.scenes_on_disk:
+            try:
+                shown = self.host.show_scene_folder(folder)
+            except Exception:
+                logger.exception('Could not show {}'.format(folder))
+                shown = False
+            if not shown:
+                self.status.setText('Nothing is saved in {} yet.'.format(
+                    folder))
+            return
         if not os.path.isdir(folder):
             self.status.setText('{} is not there yet.'.format(folder))
             return
@@ -400,7 +623,9 @@ class BatchBuilder(QtWidgets.QDialog):
                         self.add_graphs([path], ticked=path not in unticked)
             finally:
                 self.filling -= 1
-        output = kept.get('output')
+        outputs = kept.get('outputs')
+        output = outputs.get(self.host_key()) if isinstance(outputs,
+                                                            dict) else None
         if isinstance(output, str):
             self.output_edit.setText(output)
 
@@ -409,10 +634,18 @@ class BatchBuilder(QtWidgets.QDialog):
             return
         graphs = self.graph_paths()
         ticked = set(self.graph_paths(ticked=True))
+        kept = user_dir.user_prefs.get(PREF_KEY)
+        outputs = kept.get('outputs') if isinstance(kept, dict) else None
+        outputs = dict(outputs) if isinstance(outputs, dict) else {}
+        # Each host's own: a folder on disk is no folder of Unreal's.
+        outputs[self.host_key()] = self.output_edit.text().strip()
         user_dir.user_prefs[PREF_KEY] = {
             'graphs': graphs,
             'unticked': [path for path in graphs if path not in ticked],
-            'output': self.output_edit.text().strip()}
+            'outputs': outputs}
+
+    def host_key(self):
+        return self.host.key if self.host is not None else 'standalone'
 
     # Building -------------------------------------------------------------
 
@@ -421,8 +654,7 @@ class BatchBuilder(QtWidgets.QDialog):
         paths = self.graph_paths()
         ticked = self.graph_paths(ticked=True)
         busy = self.running
-        for widget in (self.add_button, self.add_folder_button,
-                       self.add_open_button, self.output_edit,
+        for widget in (self.add_button, self.output_edit,
                        self.browse_button, self.tick_box, self.graph_list):
             widget.setEnabled(not busy)
         self.remove_button.setEnabled(
@@ -464,11 +696,11 @@ class BatchBuilder(QtWidgets.QDialog):
 
         :rtype: bool
         """
-        scenes = self.scenes
-        if scenes is None:
+        host = self.host
+        if host is None:
             return True
         try:
-            modified = scenes.modified()
+            modified = host.scene_modified()
         except Exception:
             logger.exception('Could not ask the host about its scene')
             modified = True
@@ -476,7 +708,7 @@ class BatchBuilder(QtWidgets.QDialog):
             return True
         return NxtConfirmDialog.show_message(
             text='The scene open in {} has unsaved changes.'.format(
-                scenes.name),
+                host.name),
             info='Each graph is built in a new scene, so the open one is '
                  'closed without being saved.',
             button_text={NxtConfirmDialog.Ok: 'Build Anyway'},
@@ -492,7 +724,7 @@ class BatchBuilder(QtWidgets.QDialog):
         if not paths or self.running:
             return []
         output = None
-        if self.scenes is not None:
+        if self.host is not None:
             problem = self.output_problem()
             if problem:
                 self.status.setText(problem)
@@ -508,8 +740,8 @@ class BatchBuilder(QtWidgets.QDialog):
         # Nothing else of the application takes a click or a key until
         # the batch is over: the host is between two scenes, and what is
         # clicked meanwhile would land in one of them.
-        was_modal = self.windowModality()
-        self.set_modality(QtCore.Qt.ApplicationModal)
+        app = QtWidgets.QApplication.instance()
+        app.installEventFilter(self.input_guard)
         self.progress.setRange(0, len(paths))
         self.progress.setValue(0)
         self.progress.setVisible(True)
@@ -533,7 +765,7 @@ class BatchBuilder(QtWidgets.QDialog):
                 self.mark(item, BUILT,
                           'Built in {}{}'.format(
                               took, ', ' + where if where else ''),
-                          result.scene or '')
+                          scene=result.scene)
             else:
                 self.mark(item, FAILED, 'Failed: {}'.format(result.error),
                           result.details)
@@ -541,33 +773,19 @@ class BatchBuilder(QtWidgets.QDialog):
             self.show_now()
         try:
             self.results = batch_build.build_graphs(
-                paths, output, scenes=self.scenes, before=before, after=after)
+                paths, output, host=self.host, before=before, after=after)
         finally:
             self.running = False
             self.progress.setVisible(False)
-            self.set_modality(was_modal)
+            app.removeEventFilter(self.input_guard)
             self.refresh()
         self.summarize(len(paths), output)
         return self.results
 
-    def set_modality(self, modality):
-        """Change what the dialog keeps input from. It only takes hold on
-        a window as it is shown."""
-        if self.windowModality() == modality:
-            return
-        visible = self.isVisible()
-        place = self.geometry()
-        if visible:
-            self.hide()
-        self.setWindowModality(modality)
-        if visible:
-            self.show()
-            self.setGeometry(place)
-
     def show_now(self):
         """Get what changed painted, and Stop clicked, while the session
-        is busy building. The dialog is modal meanwhile, so Stop is all
-        there is to click."""
+        is busy building. Input only reaches the dialog meanwhile, see
+        InputGuard, so Stop is all there is to click."""
         QtWidgets.QApplication.processEvents()
 
     def summarize(self, asked, output):

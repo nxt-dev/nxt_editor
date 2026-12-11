@@ -199,6 +199,13 @@ QToolButton:pressed {
     background-color: {PRESSED};
 }
 
+/* Flat while it can not be used, not the base color every disabled widget
+   gets, which drew a box around it. */
+QToolButton:disabled {
+    background-color: transparent;
+    border: 1px solid transparent;
+}
+
 QToolButton:checked {
     background-color: {ACCENT_DIM};
     border: 1px solid {ACCENT_STRONG};
