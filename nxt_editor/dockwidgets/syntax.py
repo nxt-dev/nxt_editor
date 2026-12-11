@@ -1,8 +1,18 @@
+# Builtin
+import importlib
+
 # External
-from Qt.QtCore import QRegExp
+import Qt
+from Qt import QtCore
 from Qt.QtGui import QColor, QTextCharFormat, QFont, QSyntaxHighlighter
 # Internal
 from nxt import tokens
+
+# QRegExp is the old Qt 5 class, with no globalMatch, wherever Qt.py does
+# not swap it for this one, as in PySide2 (Maya 2024 and before). Qt.py 1
+# leaves this one out, though every binding it runs on has it.
+QRegularExpression = getattr(QtCore, 'QRegularExpression', None) or (
+    importlib.import_module(Qt.__binding__ + '.QtCore').QRegularExpression)
 
 
 class PythonHighlighter(QSyntaxHighlighter):
@@ -96,10 +106,10 @@ class PythonHighlighter(QSyntaxHighlighter):
             'comment': self.lookup('comment'),
         }
         # From 'todo' until the end of the comment it is in
-        self.todo_rule = (QRegExp(r'(todo|Todo)[^\n]*'), 0,
+        self.todo_rule = (QRegularExpression(r'(todo|Todo)[^\n]*'), 0,
                           self.lookup('todo'))
 
-        # Build a QRegExp for each pattern
+        # Build a QRegularExpression for each pattern
         special_rules = [
             # tokens.TOKEN_PREFIX
             (r'\$\{[\w\./:\$\{]*\}', 0, self.lookup('${}')),
@@ -107,12 +117,12 @@ class PythonHighlighter(QSyntaxHighlighter):
         ]
         self.rules = []
         for (pat, index, fmt) in rules:
-            self.rules.append((QRegExp(pat), index, fmt))
+            self.rules.append((QRegularExpression(pat), index, fmt))
         # Rules that need more than regex to work. They run last, so a
         # token inside a string or a comment still shows as a token.
         self.special_rules = []
         for (pat, index, fmt) in special_rules:
-            self.special_rules.append((QRegExp(pat), index, fmt))
+            self.special_rules.append((QRegularExpression(pat), index, fmt))
 
     def apply_rule(self, text, expression, nth, formatting, special=False,
                    start=0, end=None):
