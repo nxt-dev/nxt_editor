@@ -199,5 +199,32 @@ class LinksToPlaces(unittest.TestCase):
         self.assertEqual([], hrefs(chat_render.markdown('/rig/arm')))
 
 
+class Boxes(unittest.TestCase):
+    """The chat puts each box in as a frame, so finds them in the HTML."""
+
+    def test_boxes_are_found_with_what_is_in_them(self):
+        steps = [{'label': 'Read /a', 'kind': 'read', 'state': 'done'}]
+        reply = chat_render.reply_html(
+            'Claude', 'Before\n\n```python\nx = 1\n```\n\nAfter', '',
+            activity=steps)
+        day = chat_render.day_html(1)
+        found = chat_render.boxes(day + reply)
+        self.assertEqual(day, found[0])
+        message = found[1]
+        self.assertIsInstance(message, chat_render.Box)
+        self.assertEqual(chat_render.COLORS['reply_bg'], message.background)
+        self.assertEqual((8, 0, 8), (message.padding, message.top,
+                                     message.bottom))
+        before, code, after = message.parts
+        # A table that is not a box stays in the HTML.
+        self.assertIn('<table cellpadding="1"', before)
+        self.assertIn('Read /a', before)
+        self.assertEqual(chat_render.COLORS['code_bg'], code.background)
+        self.assertEqual((4, 4), (code.top, code.bottom))
+        self.assertIn('x', plain(code.parts[0]))
+        self.assertEqual('After', plain(after))
+        self.assertEqual(2, len(found))
+
+
 if __name__ == '__main__':
     unittest.main()
