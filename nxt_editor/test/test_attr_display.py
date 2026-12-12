@@ -115,9 +115,12 @@ class AttrDisplay(unittest.TestCase):
 
     def test_how_attributes_look_waits_for_the_node_to_be_painted(self):
         self.model.set_attr_display_state(['/first', '/far'], 3)
-        self.view.viewport().repaint()
         far = self.view.get_node_graphic('/far')
         first = self.view.get_node_graphic('/first')
+        # On the node itself, as the view may be narrower than the window
+        # asked for, after other windows' layouts were saved.
+        self.view.centerOn(first)
+        self.view.viewport().repaint()
         # In view, painted and worked out. Out of view, not yet.
         self.assertFalse(first._attr_looks_due)
         self.assertIn('bg_color', first._attribute_draw_details['value'])
