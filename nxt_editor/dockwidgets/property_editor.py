@@ -2314,7 +2314,7 @@ class AttrValueDelegate(SteadyHoverDelegate):
     is typed as text.
     """
     #: Between a check box and the value's text.
-    CHECK_GAP = 6
+    CHECK_GAP = 12
     #: The width of the arrows a number is stepped with.
     ARROWS_WIDTH = 16
 
