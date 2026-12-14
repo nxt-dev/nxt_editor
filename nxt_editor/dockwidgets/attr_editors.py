@@ -22,8 +22,9 @@ from Qt import QtGui
 from Qt import QtCore
 
 # Internal
-from nxt_editor import colors, theme, typed_keys, vector_icons, LOGGER_NAME
-from nxt_editor.dialogs import NxtConfirmDialog, push_button, tool_button
+from nxt_editor import (colors, theme, typed_keys, user_dir, vector_icons,
+                        LOGGER_NAME)
+from nxt_editor.dialogs import NxtConfirmDialog, tool_button
 from nxt_editor.integration import hosts
 
 logger = logging.getLogger(LOGGER_NAME)
@@ -37,6 +38,32 @@ NUMBER_SPLIT = re.compile(r'(\d+)')
 #: Raised by literal_eval for text that is not a Python literal.
 NOT_LITERAL = (ValueError, SyntaxError, TypeError, MemoryError,
                RecursionError)
+#: What starts a token, which is resolved to see what an item stands for.
+TOKEN_START = '${'
+
+_by_type = []
+
+
+def by_type():
+    """Whether values are edited by their type: True or False with a check
+    box, a number in a field with arrows, a list in the list editor. Off,
+    every value is typed as text. On by default, see View > Options >
+    Edit Values by Type, or Preferences > Panels.
+
+    :rtype: bool
+    """
+    if not _by_type:
+        _by_type.append(bool(user_dir.user_prefs.get(
+            user_dir.USER_PREF.EDIT_VALUES_BY_TYPE, True)))
+    return _by_type[0]
+
+
+def set_by_type(state):
+    """Turn by_type on or off, and remember it."""
+    state = bool(state)
+    del _by_type[:]
+    _by_type.append(state)
+    user_dir.user_prefs[user_dir.USER_PREF.EDIT_VALUES_BY_TYPE] = state
 
 
 def text_number(text):
@@ -201,8 +228,9 @@ def item_type(text):
 
 class ItemDelegate(QtWidgets.QStyledItemDelegate):
     """Draws a list's item as its place in the list, a dot in the color of
-    its type and its text, with the type named at the right when it is
-    not a string. Items are typed in the line edit line_edit makes.
+    its type and its text, then what a token in it resolves to, and the
+    type named at the right when it is not a string. Items are typed in
+    the line edit line_edit makes.
 
     :param line_edit: line_edit(parent) giving a QLineEdit, or None for a
         plain one
@@ -213,6 +241,8 @@ class ItemDelegate(QtWidgets.QStyledItemDelegate):
     DOT_RADIUS = 3.5
     TEXT_X = 19      # where the text starts, from the gutter
     PAD = 8
+    #: Before what an item's tokens resolve to.
+    RESOLVED_MARK = '→ '
 
     def __init__(self, item_list, line_edit=None):
         super(ItemDelegate, self).__init__(item_list)
@@ -265,6 +295,22 @@ class ItemDelegate(QtWidgets.QStyledItemDelegate):
             painter.drawText(
                 QtCore.QRect(right - width, rect.top(), width, rect.height()),
                 QtCore.Qt.AlignVCenter | QtCore.Qt.AlignRight, note)
+            right -= width + self.PAD
+        # What it resolves to, beside it and never more than half the row.
+        resolved = self.item_list.resolved.get(text)
+        if resolved is not None:
+            shown = self.RESOLVED_MARK + resolved
+            painter.setFont(option.font)
+            # As drawn: the arrow can come from another font than the text.
+            metrics = painter.fontMetrics()
+            room = max(0, right - left - self.TEXT_X)
+            width = min(metrics.boundingRect(shown).width() + 2,
+                        room // 2)
+            painter.setPen(theme.color(theme.TEXT_DIM))
+            painter.drawText(
+                QtCore.QRect(right - width, rect.top(), width, rect.height()),
+                QtCore.Qt.AlignVCenter | QtCore.Qt.AlignLeft,
+                metrics.elidedText(shown, QtCore.Qt.ElideRight, width))
             right -= width + self.PAD
         font = QtGui.QFont(option.font)
         font.setItalic(missing)
@@ -321,6 +367,8 @@ class ItemList(QtWidgets.QListWidget):
         self.missing = frozenset()
         #: What is written beside each of them.
         self.missing_note = 'not in the scene'
+        #: What the texts of the items with tokens resolve to, by text.
+        self.resolved = {}
         #: Above 0 while several items change as one, see batch.
         self.batching = 0
         # The blank item being typed, see edit_new.
@@ -494,7 +542,13 @@ class ItemList(QtWidgets.QListWidget):
         :return: how many were added
         :rtype: int
         """
-        present = set(self.texts()) if skip_present else set()
+        present = set()
+        if skip_present:
+            texts = self.texts()
+            # An item is there by what it resolves to as well.
+            present.update(texts)
+            present.update(item_text(parse_item(self.resolved_text(text)))
+                           for text in texts)
         added = []
         with self.batch():
             for value in values:
@@ -547,6 +601,14 @@ class ItemList(QtWidgets.QListWidget):
         :rtype: list
         """
         return [parse_item(text) for text in self.texts() if text.strip()]
+
+    def resolved_text(self, text):
+        """What an item's text resolves to, the text itself when it has
+        no tokens or they are not resolved yet.
+
+        :rtype: str
+        """
+        return self.resolved.get(text, text)
 
     def selected_rows(self):
         return sorted(self.row(item) for item in self.selectedItems())
@@ -659,9 +721,13 @@ class ListEditor(QtWidgets.QDialog):
     """Edits a list or tuple attribute as a list of its items.
 
     It stays open beside the editor, so objects can be selected in the
-    host and added. Apply and OK set the attribute on the target layer,
-    each time as one undo; nothing is set until then, and closing it with
-    changes not applied asks first.
+    host and added. Items with tokens show what they resolve to, and are
+    looked for and selected in the host by it. The whole value is also a
+    line of text below the items, to type or paste a value into as it is:
+    a list there becomes the items, and anything else, such as a token, is
+    set as it was typed. Apply and OK set the attribute on the target
+    layer, each time as one undo; nothing is set until then, and closing
+    it with changes not applied asks first.
     """
 
     def __init__(self, stage_model, node_path, attr_name, value,
@@ -680,6 +746,13 @@ class ListEditor(QtWidgets.QDialog):
         self.attr_name = attr_name
         self.is_tuple = False
         self.original = []
+        #: The value as it was last set, as text.
+        self.applied_text = value
+        #: The text typed in text_field when it is not a list, which is
+        #: what is set then, or None.
+        self.typed = None
+        # Set while text_field fills the items, see text_edited.
+        self.typing = False
         try:
             parsed = literal_eval(value)
         except NOT_LITERAL:
@@ -769,6 +842,27 @@ class ListEditor(QtWidgets.QDialog):
         for button in (self.add_button, self.remove_button, self.up_button,
                        self.down_button):
             tools.addWidget(button)
+        # What needs a host to ask for its selection, after a gap: none of
+        # it is there on its own, where there is nothing to select.
+        self.add_selected_button = self.tool(
+            vector_icons.svg('select_add', hover=vector_icons.LIGHT),
+            'Add Selected: add what is selected in {}, leaving out what '
+            'is already listed'.format(host_name), self.add_selected)
+        self.replace_button = self.tool(
+            vector_icons.svg('select_replace', hover=vector_icons.LIGHT),
+            'Replace with Selected: list what is selected in {} instead '
+            'of these items'.format(host_name), self.replace_with_selected)
+        self.select_button = self.tool(
+            vector_icons.svg('select_in_host', hover=vector_icons.LIGHT),
+            'Select in {0}: select the selected items in {0}, or all of '
+            'them when none are selected'.format(host_name),
+            self.select_items)
+        self.host_buttons = (self.add_selected_button, self.replace_button,
+                             self.select_button)
+        tools.addSpacing(10)
+        for button in self.host_buttons:
+            tools.addWidget(button)
+            button.setVisible(self.host is not None)
         tools.addStretch(1)
         self.status = QtWidgets.QLabel(self)
         self.status.setTextFormat(QtCore.Qt.PlainText)
@@ -780,30 +874,20 @@ class ListEditor(QtWidgets.QDialog):
         layout.addLayout(tools)
         layout.addWidget(self.item_list, 1)
 
-        # What needs a host to ask for its selection.
-        self.add_selected_button = self.button(
-            'Add Selected',
-            'Add what is selected in {}, leaving out what is already '
-            'listed'.format(host_name), self.add_selected)
-        self.replace_button = self.button(
-            'Replace with Selected',
-            'List what is selected in {} instead of these '
-            'items'.format(host_name), self.replace_with_selected)
-        self.select_button = self.button(
-            'Select in {}'.format(host_name),
-            'Select the selected items in {}, or all of them when none '
-            'are selected'.format(host_name), self.select_items)
-        host_row = QtWidgets.QHBoxLayout()
-        host_row.setSpacing(6)
-        self.host_buttons = (self.add_selected_button, self.replace_button,
-                             self.select_button)
-        host_row.addWidget(self.add_selected_button)
-        host_row.addWidget(self.replace_button)
-        host_row.addStretch(1)
-        host_row.addWidget(self.select_button)
-        for button in self.host_buttons:
-            button.setVisible(self.host is not None)
-        layout.addLayout(host_row)
+        # The whole value as text, typed or pasted as in any other field.
+        if line_edit is None:
+            self.text_field = QtWidgets.QLineEdit(self)
+        else:
+            self.text_field = line_edit(self)
+        self.text_field.setObjectName('List Text')
+        self.text_field.setFont(theme.font())
+        self.text_field.setToolTip(
+            'The whole value as text. Type or paste a list here and the '
+            'items follow;\nanything else, such as a token, is set as it '
+            'is typed.')
+        self.text_field.textEdited.connect(self.text_edited)
+        self.text_field.editingFinished.connect(self.show_text)
+        layout.addWidget(self.text_field)
 
         self.buttons = QtWidgets.QDialogButtonBox(
             QtWidgets.QDialogButtonBox.Ok |
@@ -814,6 +898,11 @@ class ListEditor(QtWidgets.QDialog):
         self.apply_button.setToolTip(
             'Set the attribute and keep this open')
         self.apply_button.setAutoDefault(False)
+        # As wide as its text needs while it can be clicked: a style can
+        # size a button that starts disabled too narrow for its text.
+        self.apply_button.ensurePolished()
+        self.apply_button.setMinimumWidth(
+            self.apply_button.sizeHint().width())
         self.apply_button.clicked.connect(self.apply_now)
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
@@ -831,13 +920,11 @@ class ListEditor(QtWidgets.QDialog):
             signal.connect(self.list_changed)
         self.item_list.itemSelectionChanged.connect(self.selection_changed)
         self.item_list.batch_done.connect(self.list_changed)
+        self.show_text()
         self.check_host()
 
     def tool(self, icon, tip, slot):
         return tool_button(self, icon, tip, slot)
-
-    def button(self, text, tip, slot):
-        return push_button(self, text, tip, slot)
 
     def event(self, event):
         # Back from the host, where what there is may have changed.
@@ -848,7 +935,35 @@ class ListEditor(QtWidgets.QDialog):
     def list_changed(self, *args):
         if self.item_list.batching:
             return
+        if not self.typing:
+            # The items were changed, so they are the value again.
+            self.typed = None
+            self.show_text()
         self.host_timer.start()
+        self.refresh()
+
+    def show_text(self):
+        """Put the value as it is now in text_field, unless what is typed
+        there is not a list, which stays as it was typed."""
+        if self.typed is None and not self.typing:
+            self.text_field.setText(self.value_text())
+
+    def text_edited(self, text):
+        """Fill the items from a list typed or pasted in text_field."""
+        try:
+            value = literal_eval(text.strip())
+        except NOT_LITERAL:
+            value = None
+        if isinstance(value, (list, tuple)) and editable_list(text.strip()):
+            self.typed = None
+            self.is_tuple = isinstance(value, tuple)
+            self.typing = True
+            try:
+                self.item_list.set_values(value)
+            finally:
+                self.typing = False
+        else:
+            self.typed = text
         self.refresh()
 
     def selection_changed(self):
@@ -858,12 +973,14 @@ class ListEditor(QtWidgets.QDialog):
     def check_host(self):
         """Mark the items the host does not have. Only when it has some of
         them: a list with none there is not one of its objects."""
-        # By the name each item stands for, which is its text without the
-        # quotes a name such as '5' is shown in.
+        self.resolve_items()
+        # By the name each item stands for, which is what its text
+        # resolves to, without the quotes a name such as '5' is shown in.
         names = {}
         for text in self.item_list.texts():
-            if text.strip() and '${' not in text:
-                value = parse_item(text)
+            resolved = self.item_list.resolved_text(text)
+            if resolved.strip() and TOKEN_START not in resolved:
+                value = parse_item(resolved)
                 if isinstance(value, str):
                     names[text] = value
         missing = frozenset()
@@ -878,6 +995,24 @@ class ListEditor(QtWidgets.QDialog):
             self.item_list.viewport().update()
         self.refresh()
 
+    def resolve_items(self):
+        """Work out what the items with tokens resolve to, on the node."""
+        resolved = {}
+        model = self.stage_model
+        for text in self.item_list.texts():
+            if TOKEN_START not in text or text in resolved:
+                continue
+            try:
+                value = model.resolve(self.node_path, text)
+            except Exception:
+                logger.debug('Could not resolve ' + text, exc_info=True)
+                continue
+            if value is not None and str(value) != text:
+                resolved[text] = str(value)
+        if resolved != self.item_list.resolved:
+            self.item_list.resolved = resolved
+            self.item_list.viewport().update()
+
     def refresh(self):
         """Say how many items there are, and let the buttons be clicked
         that have something to act on."""
@@ -885,6 +1020,8 @@ class ListEditor(QtWidgets.QDialog):
         count = len([text for text in item_list.texts() if text.strip()])
         rows = item_list.selected_rows()
         parts = ['{} item{}'.format(count, '' if count == 1 else 's')]
+        if self.typed is not None:
+            parts = ['Not a list: set as typed']
         if rows:
             parts.append('{} selected'.format(len(rows)))
         gone = len([text for text in item_list.texts()
@@ -899,10 +1036,12 @@ class ListEditor(QtWidgets.QDialog):
         changed = self.changed()
         self.reset_button.setEnabled(changed)
         self.apply_button.setEnabled(changed)
-        self.select_button.setEnabled(bool(count))
+        self.select_button.setEnabled(bool(count) and self.typed is None)
 
     def reset(self):
+        self.typed = None
         self.item_list.set_values(self.original)
+        self.show_text()
 
     def add_selected(self):
         if self.host is not None:
@@ -916,20 +1055,26 @@ class ListEditor(QtWidgets.QDialog):
     def select_items(self):
         if self.host is None:
             return
-        texts = (self.item_list.texts(selected=True) or
-                 self.item_list.texts())
+        # By what they resolve to, as the host names them.
+        item_list = self.item_list
+        texts = item_list.texts(selected=True) or item_list.texts()
         self.host.select_names(
-            [str(parse_item(text)) for text in texts if text.strip()])
+            [str(parse_item(item_list.resolved_text(text)))
+             for text in texts if text.strip()])
 
     def value_text(self):
         """The list as it is now, as the text of an attribute value.
 
         :rtype: str
         """
+        if self.typed is not None:
+            return self.typed.strip()
         values = self.item_list.values()
         return repr(tuple(values) if self.is_tuple else values)
 
     def changed(self):
+        if self.typed is not None:
+            return self.typed.strip() != self.applied_text.strip()
         # By their text: 1, 1.0 and True are equal but not the same item.
         return repr(self.item_list.values()) != repr(self.original)
 
@@ -970,7 +1115,9 @@ class ListEditor(QtWidgets.QDialog):
         """Set the attribute and stay open on the list as it is."""
         self.item_list.setFocus()
         if self.apply():
-            self.original = self.item_list.values()
+            self.applied_text = self.value_text()
+            if self.typed is None:
+                self.original = self.item_list.values()
         self.refresh()
 
     def apply(self):

@@ -642,12 +642,15 @@ class Lists(Base):
                                return_value=['hip']) as existing:
             items.add_values(['${side}_arm', 5])
             app.processEvents()
-            # Only names are asked about, not numbers or tokens.
-            existing.assert_called_with(['hip', 'knee'])
-            self.assertEqual(items.missing, frozenset(['knee']))
+            # Only names are asked about, not numbers, and a token by
+            # what it resolves to.
+            existing.assert_called_with(['hip', 'knee', 'left_arm'])
+            self.assertEqual(items.missing,
+                             frozenset(['knee', '${side}_arm']))
             self.assertEqual(dialog.status.text(),
-                             '4 items, 2 selected, 1 not in the scene')
-            self.assertEqual(dialog.select_button.text(), 'Select in Fake')
+                             '4 items, 2 selected, 2 not in the scene')
+            self.assertTrue(dialog.select_button.toolTip().startswith(
+                'Select in Fake'))
         # A list the host has none of is not a list of its objects.
         with mock.patch.object(self.host, 'existing_names',
                                return_value=[]):
@@ -682,6 +685,139 @@ class Lists(Base):
         self.assertEqual(items.texts(), ['hip', 'knee', ''])
         self.assertEqual(items.state(),
                          QtWidgets.QAbstractItemView.EditingState)
+
+
+class ByType(Base):
+    """Edit Values by Type, on by default, and every value typed when
+    it is off."""
+
+    def setUp(self):
+        super(ByType, self).setUp()
+        self.addCleanup(attr_editors.set_by_type, attr_editors.by_type())
+
+    def test_it_is_on_by_default(self):
+        with mock.patch.dict(attr_editors.user_dir.user_prefs, clear=True):
+            del attr_editors._by_type[:]
+            self.assertTrue(attr_editors.by_type())
+
+    def test_off_every_value_is_typed(self):
+        self.win.view_actions.values_by_type_action.setChecked(False)
+        self.assertFalse(attr_editors.by_type())
+        index = self.index('mirror')
+        self.assertIsNone(index.data(QtCore.Qt.CheckStateRole))
+        self.assertFalse(index.flags() & QtCore.Qt.ItemIsUserCheckable)
+        self.assertFalse(self.delegate.has_own_editor(self.index('joints')))
+        self.assertFalse(self.delegate.steps(self.index('count')))
+        self.assertIsInstance(self.open_editor('joints'), TokenLineEdit)
+        self.assertIsNone(self.delegate.list_editor)
+        self.win.view_actions.values_by_type_action.setChecked(True)
+        self.assertEqual(self.index('mirror').data(QtCore.Qt.CheckStateRole),
+                         QtCore.Qt.Checked)
+
+
+class NumberArrows(Base):
+    """A number is stepped by the arrows its cell shows under the mouse."""
+
+    def click(self, index, up):
+        rect = self.table.visualRect(index)
+        x = rect.right() - self.delegate.ARROWS_WIDTH // 2
+        y = rect.top() + (rect.height() // 4 if up else
+                          rect.height() * 3 // 4)
+        QTest.mouseClick(self.table.viewport(), QtCore.Qt.LeftButton,
+                         QtCore.Qt.NoModifier, QtCore.QPoint(x, y))
+        app.processEvents()
+
+    def test_only_numbers_step(self):
+        self.assertTrue(self.delegate.steps(self.index('count')))
+        self.assertTrue(self.delegate.steps(self.index('weight')))
+        for attr_name in ('side', 'mirror', 'joints'):
+            self.assertFalse(self.delegate.steps(self.index(attr_name)))
+
+    def test_a_click_steps_it_as_one_undo(self):
+        self.click(self.index('count'), up=True)
+        self.assertEqual(self.value('count'), '6')
+        self.assertIsNone(self.table.indexWidget(self.index('count')))
+        self.click(self.index('weight'), up=False)
+        self.assertEqual(self.value('weight'), '0.15')
+        self.model.undo()
+        self.assertEqual(self.value('weight'), '0.25')
+
+    def test_a_locked_editor_does_not_step(self):
+        self.editor.locked = True
+        self.addCleanup(setattr, self.editor, 'locked', False)
+        self.assertFalse(self.delegate.steps(self.index('count')))
+
+
+class ResolvedItems(Base):
+    """Items with tokens show and are used by what they resolve to."""
+
+    def open_list(self):
+        dialog = Lists.open_list(self, 'joints')
+        dialog.item_list.set_values(['hip', '${side}_arm'])
+        dialog.check_host()
+        return dialog
+
+    def test_an_item_shows_what_it_resolves_to(self):
+        dialog = self.open_list()
+        self.assertEqual(dialog.item_list.resolved,
+                         {'${side}_arm': 'left_arm'})
+        self.assertEqual(dialog.item_list.resolved_text('hip'), 'hip')
+
+    def test_items_are_selected_by_what_they_resolve_to(self):
+        dialog = self.open_list()
+        with mock.patch.object(self.host, 'select_names') as select:
+            dialog.select_items()
+        select.assert_called_once_with(['hip', 'left_arm'])
+
+    def test_what_an_item_resolves_to_is_not_added_again(self):
+        dialog = self.open_list()
+        with mock.patch.object(self.host, 'selected_names',
+                               return_value=['left_arm', 'toe']):
+            dialog.add_selected()
+        self.assertEqual(dialog.item_list.texts(),
+                         ['hip', '${side}_arm', 'toe'])
+
+
+class ListText(Base):
+    """The whole value as a line of text, to type or paste it."""
+
+    def test_it_shows_the_value_and_follows_the_items(self):
+        dialog = Lists.open_list(self, 'joints')
+        self.assertEqual(dialog.text_field.text(), "['hip', 'knee']")
+        dialog.item_list.add_values(['ankle'])
+        self.assertEqual(dialog.text_field.text(),
+                         "['hip', 'knee', 'ankle']")
+
+    def test_a_list_typed_becomes_the_items(self):
+        dialog = Lists.open_list(self, 'joints')
+        dialog.text_field.setFocus()
+        dialog.text_field.selectAll()
+        QTest.keyClicks(dialog.text_field, "('a', 'b')")
+        self.assertEqual(dialog.item_list.texts(), ['a', 'b'])
+        dialog.accept()
+        self.assertEqual(self.value('joints'), "('a', 'b')")
+
+    def test_anything_else_is_set_as_typed(self):
+        dialog = Lists.open_list(self, 'joints')
+        dialog.text_field.setFocus()
+        dialog.text_field.selectAll()
+        QTest.keyClicks(dialog.text_field, '${made}')
+        self.assertEqual(dialog.status.text(), 'Not a list: set as typed')
+        self.assertTrue(dialog.changed())
+        # The items are left as they were.
+        self.assertEqual(dialog.item_list.texts(), ['hip', 'knee'])
+        dialog.apply_now()
+        self.assertEqual(self.value('joints'), '${made}')
+        self.assertFalse(dialog.changed())
+        dialog.reset()
+        self.assertEqual(dialog.text_field.text(), "['hip', 'knee']")
+
+    def test_apply_is_as_wide_as_its_text(self):
+        dialog = Lists.open_list(self, 'joints')
+        button = dialog.apply_button
+        self.assertFalse(button.isEnabled())
+        needed = button.fontMetrics().horizontalAdvance(button.text())
+        self.assertGreater(button.width(), needed + 8)
 
 
 if __name__ == '__main__':

@@ -1163,13 +1163,15 @@ default and remembered with your preferences.
 Double click a value to edit it. What opens depends on the value's
 **Type**, which is what its text reads as:
 
-- **int** and **float** open in a field with arrows. The arrows, the
+- **int** and **float** show small arrows at the right of the value while
+  the mouse is over it. Click them to step the value without opening it.
+  Double clicked, a number opens in a field with arrows. The arrows, the
   arrow keys and the mouse wheel step an int by 1 and a float by 0.1, and
   `Page Up` and `Page Down` by ten times that. Anything can still be typed
   in the field, and tokens complete in it: type a token or a word in place
   of the number to change its type.
 - **bool** has a check box in the table. Click it to switch between
-  `True` and `False`.
+  `True` and `False`. Clicking it is one undo, as stepping a number is.
 - **list** and **tuple** open in a dialog listing their items, each with
   its place in the list, counted from 0, and a dot in the color of its
   type. An item that is not text has its type written beside it, so the
@@ -1190,25 +1192,38 @@ Double click a value to edit it. What opens depends on the value's
     - Right click for the rest: **Duplicate** (`Ctrl+D`), **Sort A to Z**,
       which keeps `arm_2` before `arm_10`, **Reverse** and **Remove
       Duplicates**.
+    - An item with a token in it, such as `${side}_arm`, shows what it
+      resolves to on the node beside it, as in `${side}_arm  → left_arm`.
+    - The line under the items is the whole value as text. Type or paste
+      a list there and the items follow. Anything that is not a list,
+      such as a token, is set as it is typed.
     - **Apply** sets the attribute and leaves the dialog open, **OK** sets
       it and closes, each as one undo. The round arrow puts the list back
       as the attribute has it. Closing the dialog with changes that were
       not applied asks first.
 
-    Inside Maya, Blender or Unreal the dialog also has **Add Selected**,
-    which adds the objects selected in the host that are not listed yet,
-    **Replace with Selected**, and **Select in Maya** (or Blender, or
-    Unreal), which selects the listed objects in the host. In Unreal they
+    Inside Maya, Blender or Unreal three more buttons follow the arrows:
+    **Add Selected**, which adds the objects selected in the host that are
+    not listed yet, **Replace with Selected**, and **Select in Maya** (or
+    Blender, or Unreal), the pointer, which selects the listed objects in
+    the host. On its own, the editor has nothing to select, so they are
+    not there. In Unreal they
     are the level's actors, by the labels the Outliner shows. The dialog
     stays open beside the editor while you select. When some of the listed
     names are objects of the scene, the ones that are not are dimmed and
-    marked *not in the scene*, or *not in the level* in Unreal.
+    marked *not in the scene*, or *not in the level* in Unreal. Items
+    with tokens are looked for, selected and added by what they resolve
+    to, so `${side}_arm` selects `left_arm`.
 
-    To type a list as text instead, to make it something else, right
-    click the value and choose **Edit as Text**.
+    To type a list in the table instead, right click the value and choose
+    **Edit as Text**.
 
 Every other type is typed as before. Whatever the editor, the value is
 set on the target layer.
+
+To type every value as text, as before, turn off **View > Options > Edit
+Values by Type** (or **Edit Values by Type** in **Preferences > Panels**).
+It is on by default and takes effect right away.
 
 ### Types changed by running
 

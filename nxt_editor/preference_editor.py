@@ -132,6 +132,12 @@ PREFERENCES = (
                'Property Editor rows in plain text with their layer\'s '
                'color beside them, rather than in that color.',
                action='view_actions.neutral_property_text_action'),
+    preference(PREF.EDIT_VALUES_BY_TYPE, 'Panels', 'Edit Values by Type',
+               BOOL, True,
+               'Property Editor values edited by their type: a check box '
+               'for True and False, arrows for numbers and a list of '
+               'items for lists. Off, every value is typed as text.',
+               action='view_actions.values_by_type_action'),
     preference(PREF.HISTORICAL_LABEL_FORMAT, 'Panels',
                'History Menu Labels', TEXT, '{source}.{attr_name}  {value}',
                'How earlier values are labeled in the Property Editor\'s '

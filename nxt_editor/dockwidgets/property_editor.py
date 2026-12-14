@@ -1301,7 +1301,8 @@ class PropertyEditor(DockWidgetBase):
 
 
 def refresh_neutral_text(editor):
-    """Redraw editor's table and fields after neutral_text changed."""
+    """Redraw editor's table and fields after neutral_text, or how values
+    are edited, changed."""
     editor.update_styles()
     table = editor.table_view
     table.viewport().update()
@@ -1781,11 +1782,14 @@ class PropertyModel(QtCore.QAbstractTableModel):
 
     def bool_state(self, row):
         """Whether the row's raw value is True or False, which gives it a
-        check box to click.
+        check box to click while values are edited by their type.
 
-        :return: the value, or None when it is not a bool
+        :return: the value, or None when it is not a bool or values are
+            typed, see attr_editors.by_type
         :rtype: bool or None
         """
+        if not attr_editors.by_type():
+            return None
         try:
             value = self._data[row][COLUMNS.value]
         except IndexError:
@@ -2302,7 +2306,17 @@ class AttrValueDelegate(SteadyHoverDelegate):
     """Edits attribute values by their type, see attr_editors: a number
     in a field with arrows to step it and a list or a tuple in a dialog of
     its items. Anything else is typed in a TokenLineEdit, which the number
-    field types in too, so tokens and node paths complete in both."""
+    field types in too, so tokens and node paths complete in both.
+
+    A number shows arrows under the mouse that step it with a click, as a
+    True or False has a check box to click, and a check box has room
+    between it and its text. With attr_editors.by_type off, every value
+    is typed as text.
+    """
+    #: Between a check box and the value's text.
+    CHECK_GAP = 6
+    #: The width of the arrows a number is stepped with.
+    ARROWS_WIDTH = 16
 
     def __init__(self, property_editor, parent=None):
         super(AttrValueDelegate, self).__init__(parent)
@@ -2311,6 +2325,8 @@ class AttrValueDelegate(SteadyHoverDelegate):
         # PropertyEditor.edit_value_as_text
         self.as_text = False
         self.list_editor = None
+        # The arrows' icons, made when first drawn.
+        self.arrow_icons = {}
         # Set while Tab or Shift+Tab takes the editing to the next cell.
         self.tabbing = False
         self.closeEditor.connect(self.editor_closing)
@@ -2323,6 +2339,114 @@ class AttrValueDelegate(SteadyHoverDelegate):
         :rtype: str
         """
         return determine_nxt_type(index.data(QtCore.Qt.EditRole))
+
+    def steps(self, index):
+        """Whether the value at index is a number its arrows can step.
+
+        :rtype: bool
+        """
+        return (attr_editors.by_type() and
+                not self.property_editor.locked and
+                self.value_type(index) in attr_editors.NUMBER_TYPES and
+                attr_editors.text_number(
+                    index.data(QtCore.Qt.EditRole) or '') is not None)
+
+    def arrows_rect(self, option):
+        rect = QtCore.QRect(option.rect)
+        rect.setLeft(rect.right() - self.ARROWS_WIDTH + 1)
+        return rect
+
+    def initStyleOption(self, option, index):
+        super(AttrValueDelegate, self).initStyleOption(option, index)
+        # A check box's text is drawn in paint, further from it.
+        if option.features & QtWidgets.QStyleOptionViewItem.HasCheckIndicator:
+            option.text = ''
+
+    def paint(self, painter, option, index):
+        hovered = bool(option.state & QtWidgets.QStyle.State_MouseOver)
+        super(AttrValueDelegate, self).paint(painter, option, index)
+        if index.data(QtCore.Qt.CheckStateRole) is not None:
+            self.paint_check_text(painter, option, index)
+        if hovered and self.steps(index):
+            self.paint_arrows(painter, option)
+
+    def paint_check_text(self, painter, option, index):
+        opt = QtWidgets.QStyleOptionViewItem(option)
+        QtWidgets.QStyledItemDelegate.initStyleOption(self, opt, index)
+        widget = opt.widget
+        style = widget.style() if widget else QtWidgets.QApplication.style()
+        check = style.subElementRect(
+            QtWidgets.QStyle.SE_ItemViewItemCheckIndicator, opt, widget)
+        rect = QtCore.QRect(opt.rect)
+        rect.setLeft(check.right() + 1 + self.CHECK_GAP)
+        rect.setRight(rect.right() - 3)
+        if opt.state & QtWidgets.QStyle.State_Selected:
+            color = opt.palette.color(QtGui.QPalette.HighlightedText)
+        else:
+            color = opt.palette.color(QtGui.QPalette.Text)
+        painter.save()
+        painter.setFont(opt.font)
+        painter.setPen(color)
+        painter.drawText(
+            rect, QtCore.Qt.AlignVCenter | QtCore.Qt.AlignLeft,
+            QtGui.QFontMetrics(opt.font).elidedText(
+                opt.text, QtCore.Qt.ElideRight, rect.width()))
+        painter.restore()
+
+    def paint_arrows(self, painter, option):
+        """Up and down arrows at the cell's right, on a ground of their
+        own so they read over the value's text."""
+        rect = self.arrows_rect(option)
+        painter.save()
+        painter.fillRect(rect, theme.color(theme.RAISED))
+        mouse = option.widget.mapFromGlobal(QtGui.QCursor.pos()) if (
+            option.widget) else QtCore.QPoint(-1, -1)
+        half = rect.height() // 2
+        for icon_name, top in (('chevron_up', rect.top()),
+                               ('chevron_down', rect.top() + half)):
+            part = QtCore.QRect(rect.left(), top, rect.width(), half)
+            mode = (QtGui.QIcon.Active if part.contains(mouse)
+                    else QtGui.QIcon.Normal)
+            size = min(10, half)
+            icon_rect = QtCore.QRect(0, 0, size, size)
+            icon_rect.moveCenter(part.center())
+            self.arrow_icon(icon_name).paint(painter, icon_rect,
+                                             QtCore.Qt.AlignCenter, mode)
+        painter.restore()
+
+    def arrow_icon(self, name):
+        if name not in self.arrow_icons:
+            self.arrow_icons[name] = vector_icons.svg(
+                name, hover=vector_icons.LIGHT)
+        return self.arrow_icons[name]
+
+    def editorEvent(self, event, model, option, index):
+        mouse_types = (QtCore.QEvent.MouseButtonPress,
+                       QtCore.QEvent.MouseButtonDblClick,
+                       QtCore.QEvent.MouseButtonRelease)
+        if (event.type() in mouse_types and self.steps(index) and
+                self.arrows_rect(option).contains(event.pos())):
+            if (event.type() == QtCore.QEvent.MouseButtonPress and
+                    event.button() == QtCore.Qt.LeftButton):
+                rect = self.arrows_rect(option)
+                up = event.pos().y() < rect.top() + rect.height() // 2
+                self.step(model, index, 1 if up else -1)
+            # Taken here, so the cell is not edited or selected too.
+            return True
+        return super(AttrValueDelegate, self).editorEvent(
+            event, model, option, index)
+
+    def step(self, model, index, steps):
+        """Step the number at index, as one undo.
+
+        :return: whether it was set
+        :rtype: bool
+        """
+        text = index.data(QtCore.Qt.EditRole) or ''
+        stepped = attr_editors.stepped_text(text, steps)
+        if stepped is None:
+            return False
+        return model.setData(index, stepped, QtCore.Qt.EditRole)
 
     def editor_closing(self, editor, hint):
         tabbed = (QtWidgets.QAbstractItemDelegate.EditNextItem,
@@ -2341,14 +2465,15 @@ class AttrValueDelegate(SteadyHoverDelegate):
 
         :rtype: bool
         """
-        return self.value_type(index) in attr_editors.LIST_TYPES
+        return (attr_editors.by_type() and
+                self.value_type(index) in attr_editors.LIST_TYPES)
 
     def createEditor(self, parent, option, index):
         editor = self.property_editor
         as_text, self.as_text = self.as_text, False
         # Reached with Tab from the cell before, a list is typed too: a
         # dialog opening while tabbing through cells is nobody's wish.
-        as_text = as_text or self.tabbing
+        as_text = as_text or self.tabbing or not attr_editors.by_type()
         nxt_type = 'raw' if as_text else self.value_type(index)
         value = index.data(QtCore.Qt.EditRole)
         if (nxt_type in attr_editors.LIST_TYPES and

@@ -1978,8 +1978,28 @@ class StageViewActions(NxtActionContainer):
                 user_dir.USER_PREF.NEUTRAL_PROPERTY_TEXT, False)))
         self.neutral_property_text_action.toggled.connect(
             toggle_neutral_property_text)
+
+        def toggle_values_by_type(state):
+            from nxt_editor.dockwidgets import attr_editors, property_editor
+            attr_editors.set_by_type(state)
+            editor = getattr(self.main_window, 'property_editor', None)
+            if editor is not None:
+                property_editor.refresh_neutral_text(editor)
+        self.values_by_type_action = NxtAction(
+            text='Edit Values by Type', parent=self)
+        self.values_by_type_action.setWhatsThis(
+            "Edit the Property Editor's values by their type: True and "
+            'False with a check box, numbers with arrows to step them, '
+            'and lists in a list of their items. Off, every value is '
+            'typed as text.')
+        self.values_by_type_action.setCheckable(True)
+        self.values_by_type_action.setChecked(bool(
+            user_dir.user_prefs.get(
+                user_dir.USER_PREF.EDIT_VALUES_BY_TYPE, True)))
+        self.values_by_type_action.toggled.connect(toggle_values_by_type)
         self.action_display_order = [self.tooltip_action,
                                      self.neutral_property_text_action,
+                                     self.values_by_type_action,
                                      self.frame_all_action,
                                      self.frame_selection_action,
                                      self.isolate_action,

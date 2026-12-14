@@ -242,7 +242,10 @@ QPushButton:default {
     border: 1px solid {ACCENT};
 }
 
+/* Its padding again: a button made disabled keeps the size it was first
+   given, and without it, it is too narrow for its text once enabled. */
 QPushButton:disabled {
+    padding: 5px 12px;
     background-color: {BASE};
     border: 1px solid {BORDER};
     color: {TEXT_FAINT};

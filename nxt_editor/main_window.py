@@ -2129,6 +2129,8 @@ class MenuBar(QtWidgets.QMenuBar):
         self.view_opt_menu.addAction(self.view_actions.tooltip_action)
         self.view_opt_menu.addAction(
             self.view_actions.neutral_property_text_action)
+        self.view_opt_menu.addAction(
+            self.view_actions.values_by_type_action)
         self.view_opt_menu.addAction(self.layer_actions.lay_manger_table_action)
         self.view_opt_menu.addAction(self.ce_actions.overlay_message_action)
         self.view_opt_menu.addAction(self.ce_actions.show_data_state_action)

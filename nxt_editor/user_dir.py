@@ -212,6 +212,9 @@ class USER_PREF():
     # Property Editor rows in neutral text, the layer as a color beside
     # them, rather than in their layer's color.
     NEUTRAL_PROPERTY_TEXT = 'neutral_property_text'
+    # Values edited by their type in the Property Editor: check boxes,
+    # number fields and the list editor. Off, every value is typed.
+    EDIT_VALUES_BY_TYPE = 'edit_values_by_type'
     # The Instance View's toggles.
     INSTANCE_VIEW_FOLLOW = 'instance_view_follow'
     INSTANCE_VIEW_SYNC = 'instance_view_sync'
