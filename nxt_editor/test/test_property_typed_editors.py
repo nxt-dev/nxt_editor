@@ -1175,6 +1175,22 @@ class StackedChips(Base):
         painter.end()
         self.assertEqual(image.pixelColor(10, 5), red)
         self.assertEqual(image.pixelColor(10, 35), blue)
+        # One pill: no gap where the bands meet.
+        for y in range(1, 39):
+            self.assertIn(image.pixelColor(10, y), (red, blue), y)
+
+    def test_the_main_layer_takes_most_of_it(self):
+        header = self.header
+        # 60 of 100 for the layer the value comes from, the rest shared.
+        self.assertEqual(header.band_edges(0, 100, 3),
+                         [(0, 60), (60, 80), (80, 100)])
+        self.assertEqual(header.band_edges(0, 100, 1), [(0, 100)])
+        # On whole pixels of a screen scaled by 1.5, meeting exactly.
+        edges = header.band_edges(1, 23, 4, ratio=1.5)
+        for (_, bottom), (top, _) in zip(edges, edges[1:]):
+            self.assertEqual(bottom, top)
+        for top, bottom in edges:
+            self.assertAlmostEqual(top * 1.5, round(top * 1.5))
 
     def test_it_is_in_view_options_and_preferences(self):
         from nxt_editor import preference_editor

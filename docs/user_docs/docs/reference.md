@@ -1301,8 +1301,9 @@ under the one the attribute has.
 
 **Stacked Layer Chips**, in **View > Options** or **Preferences >
 Panels**, puts a chip in each row's header with a band for every layer
-that sets the attribute, the one its value comes from at the top, as a
-node's layer chips read in the graph. Hover the chip for each layer, its
+that sets the attribute, as one pill: the layer its value comes from
+takes the top 60%, as a node's own color takes most of its title bar,
+and the layers under it share the rest. Hover the chip for each layer, its
 node and its value. With **Neutral Property Text** the chip takes the
 place of the single layer color; with colored text the text keeps its
 color. It is off by default.

@@ -2177,22 +2177,54 @@ class LayerRowHeader(QtWidgets.QHeaderView):
         painter.drawRoundedRect(chip, 2, 2)
         painter.restore()
 
-    @staticmethod
-    def paint_stack(painter, chip, colors_):
-        """The chip as bands of colors_, the first at the top, with a
-        hair of the header between them."""
+    #: How much of a stacked chip the layer a value comes from takes, as
+    #: a node's own color takes most of its title bar. The layers under
+    #: it share the rest.
+    MAIN_SHARE = 0.6
+
+    @classmethod
+    def band_edges(cls, top, bottom, count, ratio=1.0):
+        """Where each band of a stacked chip starts and ends, top down, on
+        whole pixels of a screen of device pixel ratio, so the bands meet
+        with no gap or overlap however the screen is scaled.
+
+        :return: [(top, bottom)], one for each band
+        :rtype: list
+        """
+        def snap(value):
+            return round(value * ratio) / ratio
+        if count < 2:
+            return [(top, bottom)]
+        height = bottom - top
+        cuts = [top, top + height * cls.MAIN_SHARE]
+        rest = height * (1 - cls.MAIN_SHARE) / (count - 1)
+        for i in range(1, count - 1):
+            cuts.append(cuts[1] + rest * i)
+        cuts.append(bottom)
+        cuts = [snap(cut) for cut in cuts]
+        return list(zip(cuts[:-1], cuts[1:]))
+
+    @classmethod
+    def paint_stack(cls, painter, chip, colors_):
+        """The chip as one smooth pill of bands of colors_, the first at
+        the top and the biggest, see MAIN_SHARE, meeting with no gaps."""
+        device = painter.device()
+        ratio = device.devicePixelRatioF() if device is not None else 1.0
+        pill = QtGui.QPainterPath()
+        pill.addRoundedRect(chip, 2, 2)
         painter.save()
         painter.setRenderHint(QtGui.QPainter.Antialiasing)
-        path = QtGui.QPainterPath()
-        path.addRoundedRect(chip, 2, 2)
-        painter.setClipPath(path)
-        height = chip.height() / len(colors_)
-        gap = 1.0 if height >= 4 else 0.0
-        for i, color in enumerate(colors_):
-            band = QtCore.QRectF(chip.left(), chip.top() + i * height,
-                                 chip.width(), height - (gap if i < len(
-                                     colors_) - 1 else 0))
-            painter.fillRect(band, color)
+        painter.setPen(QtCore.Qt.NoPen)
+        edges = cls.band_edges(chip.top(), chip.bottom(), len(colors_),
+                               ratio)
+        for color, (top, bottom) in zip(colors_, edges):
+            band = QtGui.QPainterPath()
+            band.addRect(QtCore.QRectF(chip.left(), top, chip.width(),
+                                       bottom - top))
+            painter.setBrush(color)
+            # Only the pill's outline is smoothed: where two bands meet is
+            # on a pixel's edge, so neither shows through the other.
+            painter.drawPath(pill.intersected(band))
         painter.restore()
 
 
