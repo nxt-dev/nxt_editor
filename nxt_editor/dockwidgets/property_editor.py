@@ -2257,7 +2257,7 @@ class OpinionRows(QtWidgets.QWidget):
     layer's color, with its layer, node and value in columns as wide as
     their widest entry, so they line up. Clicking a row selects and frames
     its node. The stacked chip's hover list, see OpinionsPopup, and the
-    name menu's Set On, see opinions_menu, are both these rows."""
+    name menu's Layer Overrides, see opinions_menu, are both these rows."""
     ROW_HEIGHT = 24
     PAD_X = 10
     COLUMN_GAP = 18
@@ -2354,7 +2354,7 @@ class OpinionRows(QtWidgets.QWidget):
             rect = QtCore.QRect(1, 1 + i * self.ROW_HEIGHT,
                                 self.width() - 2, self.ROW_HEIGHT)
             color = QtGui.QColor(row['color'])
-            # As the Set On menu's rows: brighter under the mouse.
+            # As the Layer Overrides menu's rows: brighter under the mouse.
             if i == self.pressed_row:
                 color.setAlpha(110)
             elif i == self.hover_row:
@@ -2438,13 +2438,13 @@ class OpinionsPopup(OpinionRows):
 
 
 def opinions_menu(parent, stage_model, node_path, attr_name):
-    """The name menu's Set On: the layers that set an attribute as the
+    """The name menu's Layer Overrides: the layers that set an attribute as the
     stacked chip's hover list shows them, see OpinionRows, every layer and
     value with this node's own. Clicking a row closes the menus.
 
     :rtype: QtWidgets.QMenu
     """
-    menu = QtWidgets.QMenu('Set On', parent)
+    menu = QtWidgets.QMenu('Layer Overrides', parent)
     rows = OpinionRows(menu)
     rows.set_opinions(stage_model,
                       stage_model.attr_opinions(node_path, attr_name))

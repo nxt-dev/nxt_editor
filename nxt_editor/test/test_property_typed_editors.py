@@ -1098,7 +1098,7 @@ class FileListToken(Base):
 
 
 class NameHistory(Base):
-    """The name's right click menu has Set On: every layer and value that
+    """The name's right click menu has Layer Overrides: every layer and value that
     sets the attribute, as the stacked chip's hover list shows them."""
 
     def menu_at(self, attr_name, column):
@@ -1115,7 +1115,7 @@ class NameHistory(Base):
         found = [action.menu() for action in menu.actions()
                  if action.menu() is not None]
         self.assertEqual(len(found), 1)
-        self.assertEqual(found[0].title(), 'Set On')
+        self.assertEqual(found[0].title(), 'Layer Overrides')
         actions = found[0].actions()
         self.assertEqual(len(actions), 1)
         rows = actions[0].defaultWidget()

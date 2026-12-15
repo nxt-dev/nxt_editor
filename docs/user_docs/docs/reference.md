@@ -1290,7 +1290,7 @@ It is on by default and takes effect right away.
 
 ### Where a value comes from
 
-Right click an attribute's **Name** and open **Set On** to see every
+Right click an attribute's **Name** and open **Layer Overrides** to see every
 layer that sets or overrides it, top down: the one its value comes from,
 then the ones under it, through parents, instances and lower layers.
 Each row is in its layer's color, with the layer, the node and the value
@@ -1303,7 +1303,7 @@ Panels**, puts a chip in each row's header with a band for every layer
 that sets the attribute, as one pill: the layer its value comes from
 fills it, and each layer under it adds a sliver at the bottom, as a
 node's title bar has a chip for each of its other layers. Hover the
-chip for the same list as **Set On**; click a row to select and frame
+chip for the same list as **Layer Overrides**; click a row to select and frame
 its node. The list stays while the mouse is on it or the chip. With **Neutral Property Text** the chip takes the
 place of the single layer color; with colored text the text keeps its
 color. It is off by default.
