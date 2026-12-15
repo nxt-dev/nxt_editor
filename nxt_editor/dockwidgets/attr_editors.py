@@ -1146,9 +1146,9 @@ class ListEditor(QtWidgets.QDialog):
     looked for and selected in the host by it. The whole value is also a
     line of text below the items, to type or paste a value into as it is:
     a list there becomes the items, and anything else, such as a token, is
-    set as it was typed. Apply and OK set the attribute on the target
-    layer, each time as one undo; nothing is set until then, and closing
-    it with changes not applied asks first.
+    set as it was typed. OK sets the attribute on the target layer as one
+    undo; nothing is set until then, and closing it any other way with
+    changes asks first.
     """
 
     def __init__(self, stage_model, node_path, attr_name, value,
@@ -1362,19 +1362,7 @@ class ListEditor(QtWidgets.QDialog):
 
         self.buttons = QtWidgets.QDialogButtonBox(
             QtWidgets.QDialogButtonBox.Ok |
-            QtWidgets.QDialogButtonBox.Apply |
             QtWidgets.QDialogButtonBox.Cancel)
-        self.apply_button = self.buttons.button(
-            QtWidgets.QDialogButtonBox.Apply)
-        self.apply_button.setToolTip(
-            'Set the attribute and keep this open')
-        self.apply_button.setAutoDefault(False)
-        # As wide as its text needs while it can be clicked: a style can
-        # size a button that starts disabled too narrow for its text.
-        self.apply_button.ensurePolished()
-        self.apply_button.setMinimumWidth(
-            self.apply_button.sizeHint().width())
-        self.apply_button.clicked.connect(self.apply_now)
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
         layout.addWidget(self.buttons)
@@ -1645,7 +1633,6 @@ class ListEditor(QtWidgets.QDialog):
             bool(rows) and rows[-1] < item_list.count() - 1)
         changed = self.changed()
         self.reset_button.setEnabled(changed)
-        self.apply_button.setEnabled(changed)
         self.select_button.setEnabled(bool(count) and self.typed is None)
 
     def reset(self):
@@ -1739,17 +1726,6 @@ class ListEditor(QtWidgets.QDialog):
             button_text={NxtConfirmDialog.Ok: 'Discard',
                          NxtConfirmDialog.Cancel: 'Keep Editing'},
             icon=QtWidgets.QMessageBox.Icon.Warning, parent=self)
-
-    def apply_now(self):
-        """Set the attribute and stay open on the list as it is."""
-        self.item_list.setFocus()
-        if self.changed() and self.blocked():
-            return
-        if self.apply():
-            self.applied_text = self.value_text()
-            if self.typed is None:
-                self.original = self.item_list.values()
-        self.refresh()
 
     def apply(self):
         """Set the attribute to the list, if it changed.

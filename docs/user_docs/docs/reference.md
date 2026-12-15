@@ -1224,12 +1224,12 @@ Double click a value to edit it. What opens depends on the value's
       quotes and is no value, still opens. The raw items are shown in
       red, and a note under the items says raw values are not allowed
       in a list. **Make Text** quotes them, so `hip` becomes `'hip'`, or
-      edit each one. Until then, OK and Apply leave the dialog open and
-      select the raw items, and nothing is set.
-    - **Apply** sets the attribute and leaves the dialog open, **OK** sets
-      it and closes, each as one undo. The round arrow puts the list back
-      as the attribute has it. Closing the dialog with changes that were
-      not applied asks first.
+      edit each one. Until then, OK leaves the dialog open, selects the
+      raw items, and sets nothing.
+    - **OK** sets the attribute and closes, as one undo, and **Cancel**
+      closes without setting it. The round arrow puts the list back as
+      the attribute has it. Closing the dialog with changes any way but
+      OK asks first.
 
     Inside Maya, Blender or Unreal three more buttons follow the arrows:
     **Add Selected**, which adds the objects selected in the host that are

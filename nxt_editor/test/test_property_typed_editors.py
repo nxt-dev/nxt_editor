@@ -408,7 +408,7 @@ class Lists(Base):
             dialog.item_list.remove_selected()
             self.assertLessEqual(refresh.call_count, 3)
         self.assertEqual(dialog.item_list.count(), 0)
-        self.assertTrue(dialog.apply_button.isEnabled())
+        self.assertTrue(dialog.changed())
         self.assertFalse(dialog.remove_button.isEnabled())
 
     def test_return_on_the_list_types_in_the_item_and_does_not_close(self):
@@ -487,21 +487,15 @@ class Lists(Base):
         self.assertTrue(second.isVisible())
 
 
-    def test_apply_sets_the_list_and_stays_open(self):
+    def test_it_has_only_ok_and_cancel(self):
         dialog = self.open_list('joints')
-        self.assertFalse(dialog.apply_button.isEnabled())
-        dialog.item_list.add_values(['ankle'])
-        self.assertTrue(dialog.apply_button.isEnabled())
-        undos = self.model.undo_stack.count()
-        dialog.apply_button.click()
-        app.processEvents()
-        self.assertEqual(self.value('joints'), "['hip', 'knee', 'ankle']")
-        self.assertEqual(self.model.undo_stack.count(), undos + 1)
-        self.assertTrue(dialog.isVisible())
-        self.assertFalse(dialog.apply_button.isEnabled())
-        # Nothing more to set, so OK only closes.
-        dialog.accept()
-        self.assertEqual(self.model.undo_stack.count(), undos + 1)
+        box = QtWidgets.QDialogButtonBox
+        self.assertEqual(
+            [dialog.buttons.standardButton(button)
+             for button in dialog.buttons.buttons()].count(box.Apply), 0)
+        self.assertIsNotNone(dialog.buttons.button(box.Ok))
+        self.assertIsNotNone(dialog.buttons.button(box.Cancel))
+        self.assertEqual(len(dialog.buttons.buttons()), 2)
 
     def test_reset_puts_the_list_back(self):
         dialog = self.open_list('joints')
@@ -839,18 +833,12 @@ class ListText(Base):
         self.assertTrue(dialog.changed())
         # The items are left as they were.
         self.assertEqual(dialog.item_list.texts(), ['hip', 'knee'])
-        dialog.apply_now()
-        self.assertEqual(self.value('joints'), '${made}')
-        self.assertFalse(dialog.changed())
         dialog.reset()
         self.assertEqual(dialog.text_field.text(), "['hip', 'knee']")
-
-    def test_apply_is_as_wide_as_its_text(self):
-        dialog = Lists.open_list(self, 'joints')
-        button = dialog.apply_button
-        self.assertFalse(button.isEnabled())
-        needed = button.fontMetrics().horizontalAdvance(button.text())
-        self.assertGreater(button.width(), needed + 8)
+        dialog.text_field.selectAll()
+        QTest.keyClicks(dialog.text_field, '${made}')
+        dialog.accept()
+        self.assertEqual(self.value('joints'), '${made}')
 
 
 class Tokens(Base):
@@ -1224,8 +1212,6 @@ class RawItems(Base):
         self.assertTrue(dialog.isVisible())
         self.assertEqual(self.value('joints'), '[hip, 1]')
         self.assertEqual(dialog.item_list.texts(selected=True), ['hip'])
-        dialog.apply_now()
-        self.assertEqual(self.value('joints'), '[hip, 1]')
 
     def test_make_text_fixes_them(self):
         dialog = Lists.open_list(self, 'joints')
