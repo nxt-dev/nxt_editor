@@ -1203,6 +1203,14 @@ Double click a value to edit it. What opens depends on the value's
       left them, while the list is as it was built. Editing an item
       always edits it as it is typed, tokens and all. The line under the
       items follows the view too, and is as typed while you type in it.
+      `Q`, `W` and `E` switch the view in the dialog too, except while
+      you type.
+    - A list that is only a token, such as `${filelist::*.py}` or
+      `${/rig.joints}`, here or inherited, opens on the items it gives.
+      A note under the title says where they come from, and the Raw View
+      shows the token in the line under the items, with the items
+      dimmed. Changed and applied, the items are set on this node in
+      place of the token; undo brings the token back.
     - An item that is only a token, such as `${count}`, is put in the
       list as a token, `[${count}, 2]`, so it takes the type of what it
       resolves to, as a value that is only a token does: an int here,
