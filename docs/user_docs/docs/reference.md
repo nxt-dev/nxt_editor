@@ -538,6 +538,23 @@ or moving the cursor into a fold, for example with find or go to line,
 opens it. Selecting another node, or the code changing, shows everything
 again.
 
+### Line breakpoints and skipped lines
+
+Click the margin beside a line number to put a breakpoint on that line,
+a red dot: the node stops there when it runs. `Shift+click` skips the
+line instead, an orange bar: it is left out when the node runs. Right
+click a line number for a menu with both, named for the line, and to
+clear every line point on the node. A breakpoint on a line with nothing
+to run, such as a blank one, is a red ring, and the node stops at the
+next line with code.
+
+Stopped at a line, the build buttons carry on from there: **Step** runs
+that line and stops at the next, **Step Into** goes into the function it
+calls, and **Step Out** runs the rest of the function or node and stops
+after it. **Window > Variables** shows the values the code can see where
+it stopped. **Ignore Breakpoints** runs straight through them, line ones
+too.
+
 ### Dropping files
 
 While you edit, drop a file from your file browser into the code to write
