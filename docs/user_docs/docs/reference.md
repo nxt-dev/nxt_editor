@@ -1270,6 +1270,14 @@ To type every value as text, as before, turn off **View > Options > Edit
 Values by Type** (or **Edit Values by Type** in **Preferences > Panels**).
 It is on by default and takes effect right away.
 
+### Where a value comes from
+
+Right click an attribute's **Name** and open **Historical Values** to
+see the opinions under the one it has: the value each instance, parent
+or layer below gives it, each in its layer's color. Click one to select
+the node it comes from. Right clicking the **Source** cell shows the same
+list on its own. A value given in one place only has no history.
+
 ### Types changed by running
 
 A compute can leave an attribute a different type than the graph gives

@@ -1212,6 +1212,11 @@ class PropertyEditor(DockWidgetBase):
                 hist_func = self.stage_model.get_historical_opinions
                 if locality == LOCALITIES.local and hist_func(path, name):
                     menu.addAction(self.revert_attr_action)
+            # The attribute's history, as its source's menu has it and the
+            # instance field's menu has the instance's.
+            if index.row() != -1 and index.column() == COLUMNS.name:
+                menu.addMenu(HistoricalContextMenu(
+                    menu, self.node_path, name, self.stage_model))
             menu.addSeparator()
             if index.row() != -1:
                 menu.addAction(self.copy_attrs_action)

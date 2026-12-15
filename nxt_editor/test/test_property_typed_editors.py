@@ -1066,6 +1066,43 @@ class FileListToken(Base):
         self.assertNotIn('filelist', dialog.text_field.text())
 
 
+class NameHistory(Base):
+    """The name's right click menu has the attribute's history, as the
+    source's menu is."""
+
+    def menu_at(self, attr_name, column):
+        shown = []
+        with mock.patch.object(QtWidgets.QMenu, 'popup',
+                               lambda menu, *args: shown.append(menu)):
+            rect = self.table.visualRect(self.index(attr_name, column))
+            self.editor.custom_context_menu(rect.center())
+        return shown[0]
+
+    def test_it_has_the_values_from_where_they_come(self):
+        # A node that instances /node and sets its own side over the one
+        # from there, which is its history.
+        model = self.model
+        model.add_node(name='other', layer=model.target_layer)
+        model.set_node_instance('/other', '/node', model.target_layer)
+        model.set_node_attr_value('/other', 'side', 'right',
+                                  model.target_layer)
+        model.set_selection(['/other'])
+        app.processEvents()
+        menu = self.menu_at('side', COLUMNS.name)
+        history = [action.menu() for action in menu.actions()
+                   if action.menu() is not None]
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0].title(), 'Historical Values')
+        texts = [action.text() for action in history[0].actions()]
+        self.assertTrue(any('/node' in text and 'left' in text
+                            for text in texts), texts)
+
+    def test_the_value_menu_has_none(self):
+        menu = self.menu_at('side', COLUMNS.value)
+        self.assertFalse([action for action in menu.actions()
+                          if action.menu() is not None])
+
+
 class Views(Base):
     """The list editor shows values as the editor's view does, with the
     view's own actions to switch it."""
