@@ -1179,11 +1179,33 @@ class StackedChips(Base):
         for y in range(1, 39):
             self.assertIn(image.pixelColor(10, y), (red, blue), y)
 
+    def test_every_chip_lines_up_on_a_scaled_screen(self):
+        # Its sides on whole pixels: drawn at 1.25, a sliver's edges are
+        # where the main band's are.
+        image = QtGui.QImage(40, 60, QtGui.QImage.Format_ARGB32)
+        image.setDevicePixelRatio(1.25)
+        image.fill(QtCore.Qt.black)
+        painter = QtGui.QPainter(image)
+        red, blue = QtGui.QColor('#c03030'), QtGui.QColor('#3050c0')
+        self.header.paint_stack(painter, QtCore.QRectF(2.3, 1, 11, 22),
+                                [red, blue])
+        painter.end()
+
+        def span(y, color):
+            xs = [x for x in range(image.width())
+                  if image.pixelColor(x, y) == color]
+            return xs[0], xs[-1]
+        self.assertEqual(span(8, red), span(26, blue))
+
     def test_the_main_layer_takes_most_of_it(self):
         header = self.header
-        # 60 of 100 for the layer the value comes from, the rest shared.
+        # A sliver for each layer under the one the value comes from,
+        # as a node's title bar has, and the rest for that one.
         self.assertEqual(header.band_edges(0, 100, 3),
-                         [(0, 60), (60, 80), (80, 100)])
+                         [(0, 70), (70, 85), (85, 100)])
+        # However many layers, it keeps at least half.
+        edges = header.band_edges(0, 100, 8)
+        self.assertGreaterEqual(edges[0][1] - edges[0][0], 50)
         self.assertEqual(header.band_edges(0, 100, 1), [(0, 100)])
         # On whole pixels of a screen scaled by 1.5, meeting exactly.
         edges = header.band_edges(1, 23, 4, ratio=1.5)

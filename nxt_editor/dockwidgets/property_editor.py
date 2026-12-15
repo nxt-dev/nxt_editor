@@ -2177,16 +2177,22 @@ class LayerRowHeader(QtWidgets.QHeaderView):
         painter.drawRoundedRect(chip, 2, 2)
         painter.restore()
 
-    #: How much of a stacked chip the layer a value comes from takes, as
-    #: a node's own color takes most of its title bar. The layers under
-    #: it share the rest.
-    MAIN_SHARE = 0.6
+    #: How much of a stacked chip each layer under the one a value comes
+    #: from takes, a sliver each as a node's title bar has, and the most
+    #: they take together. The layer the value comes from has the rest.
+    SLIVER_SHARE = 0.15
+    SLIVERS_MOST = 0.5
+    #: The corners of a stacked chip: small, so a sliver at its bottom is
+    #: as wide as the rest.
+    STACK_RADIUS = 1.0
 
     @classmethod
     def band_edges(cls, top, bottom, count, ratio=1.0):
         """Where each band of a stacked chip starts and ends, top down, on
         whole pixels of a screen of device pixel ratio, so the bands meet
-        with no gap or overlap however the screen is scaled.
+        with no gap or overlap however the screen is scaled: the first,
+        the layer a value comes from, all but a sliver for each layer
+        under it, see SLIVER_SHARE.
 
         :return: [(top, bottom)], one for each band
         :rtype: list
@@ -2196,22 +2202,32 @@ class LayerRowHeader(QtWidgets.QHeaderView):
         if count < 2:
             return [(top, bottom)]
         height = bottom - top
-        cuts = [top, top + height * cls.MAIN_SHARE]
-        rest = height * (1 - cls.MAIN_SHARE) / (count - 1)
-        for i in range(1, count - 1):
-            cuts.append(cuts[1] + rest * i)
-        cuts.append(bottom)
+        sliver = height * min(cls.SLIVER_SHARE,
+                              cls.SLIVERS_MOST / (count - 1))
+        # At least a pixel of the screen each, to be seen.
+        sliver = max(sliver, 1.0 / ratio)
+        cuts = [top] + [bottom - sliver * (count - i)
+                        for i in range(1, count)] + [bottom]
         cuts = [snap(cut) for cut in cuts]
         return list(zip(cuts[:-1], cuts[1:]))
 
     @classmethod
     def paint_stack(cls, painter, chip, colors_):
         """The chip as one smooth pill of bands of colors_, the first at
-        the top and the biggest, see MAIN_SHARE, meeting with no gaps."""
+        the top and the biggest, the rest a sliver each, meeting with no
+        gaps. Its sides are on whole pixels of the screen too, so every
+        row's chip lines up with the others."""
         device = painter.device()
         ratio = device.devicePixelRatioF() if device is not None else 1.0
+
+        def snap(value):
+            return round(value * ratio) / ratio
+        chip = QtCore.QRectF(QtCore.QPointF(snap(chip.left()),
+                                            snap(chip.top())),
+                             QtCore.QPointF(snap(chip.right()),
+                                            snap(chip.bottom())))
         pill = QtGui.QPainterPath()
-        pill.addRoundedRect(chip, 2, 2)
+        pill.addRoundedRect(chip, cls.STACK_RADIUS, cls.STACK_RADIUS)
         painter.save()
         painter.setRenderHint(QtGui.QPainter.Antialiasing)
         painter.setPen(QtCore.Qt.NoPen)
