@@ -12,9 +12,10 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 # External
-from Qt import QtCore, QtWidgets
+from Qt import QtCore, QtGui, QtWidgets
 from Qt.QtTest import QTest
 
 # Internal
@@ -482,6 +483,35 @@ class LinePointsShown(GraphWindow):
         menu = self.win.view.node_menu(FIRST)
         self.assertNotIn(self.win.execute_actions.clear_points_action,
                          menu.actions())
+
+    def line_menu(self, row):
+        """The actions of the line number's right click menu on row."""
+        bar = self.editor.number_bar
+        pos = QtCore.QPoint(4, LineBreakpoints.row_y(self, row))
+        shown = []
+        with mock.patch.object(QtWidgets.QMenu, 'exec_',
+                               lambda menu, *args: shown.append(menu)):
+            bar.contextMenuEvent(QtGui.QContextMenuEvent(
+                QtGui.QContextMenuEvent.Mouse, pos, bar.mapToGlobal(pos)))
+        return shown[0].actions()
+
+    def test_the_line_menu_names_the_line_once_with_marks(self):
+        self.ce.update_editor()
+        app.processEvents()
+        actions = self.line_menu(1)
+        header = actions[0]
+        self.assertIsInstance(header, QtWidgets.QWidgetAction)
+        self.assertEqual('Line 2', header.defaultWidget().text())
+        self.assertFalse(header.isEnabled())
+        texts = [action.text() for action in actions[1:3]]
+        # Line 2 has a breakpoint and no skip point.
+        self.assertEqual(['Remove Breakpoint', 'Add Skip Point'], texts)
+        for action in actions[1:3]:
+            self.assertFalse(action.icon().isNull())
+            self.assertNotIn('Line', action.text())
+        actions[2].trigger()
+        self.assertEqual([2, 4], self.model.get_code_points(LINE_SKIPS,
+                                                            FIRST))
 
     def test_a_breakpoint_on_a_blank_line_stops_at_the_next_with_code(self):
         self.model.clear_code_points()

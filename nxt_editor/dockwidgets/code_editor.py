@@ -3427,20 +3427,49 @@ class NumberBar(QtWidgets.QWidget):
             return
         row = block.blockNumber()
         menu = vector_icons.dress_standard_menu(QtWidgets.QMenu(self))
-        for kind, label, rows in (
-                (LINE_BREAKS, 'Breakpoint on Line {}',
-                 self.editor.line_break_rows),
-                (LINE_SKIPS, 'Skip Line {}', self.editor.line_skip_rows)):
-            action = menu.addAction(label.format(row + 1))
-            action.setCheckable(True)
-            action.setChecked(row in rows)
+        # The line once, at the top, and each point with its mark as the
+        # margin draws it.
+        header = QtWidgets.QLabel('Line {}'.format(row + 1), menu)
+        header.setFont(theme.font(theme.SMALL_PX))
+        theme.style(header, 'QLabel { color: {TEXT_DIM}; '
+                            'background: transparent; '
+                            'padding: 3px 10px 3px 10px; }')
+        title = QtWidgets.QWidgetAction(menu)
+        title.setDefaultWidget(header)
+        title.setEnabled(False)
+        menu.addAction(title)
+        for kind, name, rows, paint in (
+                (LINE_BREAKS, 'Breakpoint', self.editor.line_break_rows,
+                 self.paint_break_mark),
+                (LINE_SKIPS, 'Skip Point', self.editor.line_skip_rows,
+                 self.paint_skip_mark)):
+            verb = 'Remove' if row in rows else 'Add'
+            action = menu.addAction(self.mark_icon(paint),
+                                    '{} {}'.format(verb, name))
             action.triggered.connect(
                 partial(self.editor.line_points_toggled.emit, kind, [row]))
         if any(self.editor.line_point_rows.values()):
             menu.addSeparator()
-            clear = menu.addAction('Clear Line Points on This Node')
+            clear = menu.addAction(vector_icons.svg('clear_breakpoints'),
+                                   'Clear Line Points on This Node')
             clear.triggered.connect(self.editor.ce_widget.clear_code_points)
         menu.exec_(event.globalPos())
+
+    def mark_icon(self, paint):
+        """An icon of a mark the margin draws, paint(painter, rect), for
+        a menu.
+
+        :rtype: QtGui.QIcon
+        """
+        size = 16
+        ratio = self.devicePixelRatioF()
+        pixmap = QtGui.QPixmap(int(size * ratio), int(size * ratio))
+        pixmap.setDevicePixelRatio(ratio)
+        pixmap.fill(QtCore.Qt.transparent)
+        painter = QtGui.QPainter(pixmap)
+        paint(painter, QtCore.QRectF(0, 0, size, size))
+        painter.end()
+        return QtGui.QIcon(pixmap)
 
     def get_width(self):
         count = self.editor.blockCount()
