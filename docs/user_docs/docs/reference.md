@@ -1194,6 +1194,12 @@ Double click a value to edit it. What opens depends on the value's
       Duplicates**.
     - An item with a token in it, such as `${side}_arm`, shows what it
       resolves to on the node beside it, as in `${side}_arm  → left_arm`.
+    - An item that is only a token, such as `${count}`, is put in the
+      list as a token, `[${count}, 2]`, so it takes the type of what it
+      resolves to, as a value that is only a token does: an int here,
+      with its type beside it. A token that resolves to a word, such as a
+      name, is put in quotes, `'${side}'`, since a bare word would not
+      read as one in a list. To keep a token as a string, quote it.
     - The line under the items is the whole value as text. Type or paste
       a list there and the items follow. Anything that is not a list,
       such as a token, is set as it is typed.
@@ -1220,6 +1226,15 @@ Double click a value to edit it. What opens depends on the value's
 
 Every other type is typed as before. Whatever the editor, the value is
 set on the target layer.
+
+A value that is a token, such as `${/settings.mirror}`, is edited by the
+type of what it resolves to: True or False gets a check box, a number its
+arrows, and a list opens in the list editor. Clicking the check box,
+stepping the number or applying the list sets the value on this node in
+place of the token, as typing over it would; undo brings the token back.
+Double clicked, the value is typed as its token. A list with tokens in
+it, such as `[${count}, 2]`, opens in the list editor with its tokens
+kept.
 
 To type every value as text, as before, turn off **View > Options > Edit
 Values by Type** (or **Edit Values by Type** in **Preferences > Panels**).

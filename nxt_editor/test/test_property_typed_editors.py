@@ -40,7 +40,11 @@ GRAPH = {'version': '1.17', 'alias': 'typed', 'color': '#0052aa',
                                  'side': {'value': 'left'},
                                  'joints': {'value': "['hip', 'knee']"},
                                  'pair': {'value': '(1, 2)'},
-                                 'made': {'value': '[${count}, 2]'}}}}}
+                                 'made': {'value': '[${count}, 2]'},
+                                 'linked_flag': {'value': '${mirror}'},
+                                 'linked_count': {'value': '${count}'},
+                                 'linked_list': {'value': '${joints}'},
+                                 'linked_side': {'value': '${side}'}}}}}
 
 
 class Texts(unittest.TestCase):
@@ -206,7 +210,7 @@ class Numbers(Base):
         self.assertEqual(self.value('count'), '${weight}')
 
     def test_other_values_are_still_typed(self):
-        for attr_name in ('side', 'mirror', 'made'):
+        for attr_name in ('side', 'mirror'):
             widget = self.open_editor(attr_name)
             self.assertIsInstance(widget, TokenLineEdit, attr_name)
             self.commit(widget)
@@ -438,7 +442,7 @@ class Lists(Base):
     def test_a_list_that_cannot_be_written_back_is_typed(self):
         self.assertTrue(attr_editors.editable_list("['a', (1, 2)]"))
         self.assertFalse(attr_editors.editable_list('[1e999]'))
-        self.assertFalse(attr_editors.editable_list('[${count}, 2]'))
+        self.assertFalse(attr_editors.editable_list('[${count'))
         self.assertFalse(attr_editors.editable_list("'a'"))
 
     def test_a_float_keeps_all_its_digits_when_stepped(self):
@@ -818,6 +822,78 @@ class ListText(Base):
         self.assertFalse(button.isEnabled())
         needed = button.fontMetrics().horizontalAdvance(button.text())
         self.assertGreater(button.width(), needed + 8)
+
+
+class Tokens(Base):
+    """A value from a token is edited by the type of what it resolves to,
+    and a token in a list is kept as a token, not made a string."""
+
+    def test_items_read_tokens_as_they_are(self):
+        value = attr_editors.read_literal("[${a}, '${b}_x', (${c},)]")
+        self.assertIsInstance(value[0], attr_editors.Token)
+        self.assertEqual(repr(value), "[${a}, '${b}_x', (${c},)]")
+        self.assertNotIsInstance(value[1], attr_editors.Token)
+        self.assertTrue(attr_editors.editable_list('[${a}, 2]'))
+        self.assertTrue(attr_editors.editable_list('[${/n.${a}}, "}"]'))
+
+    def test_a_string_of_only_a_token_is_quoted_to_tell_it_apart(self):
+        self.assertEqual(attr_editors.item_text('${a}'), "'${a}'")
+        token = attr_editors.parse_item('${a}')
+        self.assertIsInstance(token, attr_editors.Token)
+        self.assertEqual(attr_editors.item_text(token), '${a}')
+        self.assertNotIsInstance(attr_editors.parse_item('${a}_x'),
+                                 attr_editors.Token)
+
+    def test_a_token_item_is_set_as_a_token(self):
+        dialog = Lists.open_list(self, 'joints')
+        dialog.item_list.add_values([attr_editors.parse_item('${count}')])
+        self.assertEqual(dialog.item_list.item_type('${count}'), 'int')
+        dialog.accept()
+        self.assertEqual(self.value('joints'), "['hip', 'knee', ${count}]")
+
+    def test_a_token_that_is_a_word_is_set_as_a_string(self):
+        dialog = Lists.open_list(self, 'joints')
+        dialog.item_list.add_values([attr_editors.parse_item('${side}')])
+        dialog.accept()
+        self.assertEqual(self.value('joints'),
+                         "['hip', 'knee', '${side}']")
+
+    def test_a_list_with_tokens_opens_again_with_them(self):
+        dialog = Lists.open_list(self, 'made')
+        self.assertEqual(dialog.item_list.texts(), ['${count}', '2'])
+        self.assertEqual(dialog.text_field.text(), '[${count}, 2]')
+        self.assertFalse(dialog.changed())
+
+    def test_a_bool_from_a_token_has_a_check_box(self):
+        index = self.index('linked_flag')
+        self.assertEqual(index.data(QtCore.Qt.CheckStateRole),
+                         QtCore.Qt.Checked)
+        self.editor.proxy_model.setData(index, QtCore.Qt.Unchecked,
+                                        QtCore.Qt.CheckStateRole)
+        app.processEvents()
+        self.assertEqual(self.value('linked_flag'), 'False')
+        self.model.undo()
+        app.processEvents()
+        self.assertEqual(self.value('linked_flag'), '${mirror}')
+
+    def test_a_number_from_a_token_steps(self):
+        self.assertTrue(self.delegate.steps(self.index('linked_count')))
+        # Typed, it is its token.
+        widget = self.open_editor('linked_count')
+        self.assertIsInstance(widget, TokenLineEdit)
+        self.assertEqual(widget.text(), '${count}')
+        self.commit(widget)
+        NumberArrows.click(self, self.index('linked_count'), up=True)
+        self.assertEqual(self.value('linked_count'), '6')
+
+    def test_a_list_from_a_token_opens_its_items(self):
+        dialog = Lists.open_list(self, 'linked_list')
+        self.assertEqual(dialog.item_list.texts(), ['hip', 'knee'])
+
+    def test_a_word_from_a_token_is_still_typed(self):
+        self.assertIsNone(
+            self.index('linked_side').data(QtCore.Qt.CheckStateRole))
+        self.assertFalse(self.delegate.steps(self.index('linked_side')))
 
 
 if __name__ == '__main__':

@@ -22,6 +22,7 @@ from Qt import QtGui
 from Qt import QtCore
 
 # Internal
+from nxt.stage import determine_nxt_type
 from nxt_editor import (colors, theme, typed_keys, user_dir, vector_icons,
                         LOGGER_NAME)
 from nxt_editor.dialogs import NxtConfirmDialog, tool_button
@@ -40,6 +41,7 @@ NOT_LITERAL = (ValueError, SyntaxError, TypeError, MemoryError,
                RecursionError)
 #: What starts a token, which is resolved to see what an item stands for.
 TOKEN_START = '${'
+TOKEN_END = '}'
 
 _by_type = []
 
@@ -145,13 +147,128 @@ class NumberEdit(QtWidgets.QAbstractSpinBox):
         self.selectAll()
 
 
+class Token(str):
+    """A list item that is a token outside of quotes, such as ${count} in
+    [${count}, 1]. Its text is put in the value as it is, so the item
+    resolves to the type of what the token stands for, as the value of
+    an attribute that is only a token does.
+    """
+    def __repr__(self):
+        return str(self)
+
+
+def token_end(text, start):
+    """Where the token starting at start ends, after its closing brace,
+    counting the tokens inside it.
+
+    :return: the index after the token, or None when it is not closed
+    :rtype: int or None
+    """
+    depth = 0
+    i = start
+    while i < len(text):
+        if text.startswith(TOKEN_START, i):
+            depth += 1
+            i += len(TOKEN_START)
+            continue
+        if text[i] == TOKEN_END:
+            depth -= 1
+            if not depth:
+                return i + 1
+        i += 1
+    return None
+
+
+def is_token(text):
+    """Whether text is a single token and nothing else.
+
+    :rtype: bool
+    """
+    text = text.strip()
+    return (text.startswith(TOKEN_START) and
+            token_end(text, 0) == len(text))
+
+
+def read_literal(text):
+    """literal_eval, reading each token outside of quotes as a Token.
+
+    :raises: one of NOT_LITERAL when text is not a literal
+    """
+    if TOKEN_START not in text:
+        return literal_eval(text)
+    tokens = {}
+    out = []
+    quote = None
+    i = 0
+    while i < len(text):
+        char = text[i]
+        if quote:
+            if char == '\\':
+                out.append(text[i:i + 2])
+                i += 2
+            elif text.startswith(quote, i):
+                out.append(quote)
+                i += len(quote)
+                quote = None
+            else:
+                out.append(char)
+                i += 1
+        elif char in '\'"':
+            quote = text[i:i + 3] if text[i:i + 3] in ("'''", '"""') else char
+            out.append(quote)
+            i += len(quote)
+        elif text.startswith(TOKEN_START, i):
+            end = token_end(text, i)
+            if end is None:
+                raise SyntaxError('A token is not closed: ' + text)
+            # Read as a string no value holds, put back after.
+            stand_in = '\0token {}\0'.format(len(tokens))
+            tokens[stand_in] = Token(text[i:end])
+            out.append(repr(stand_in))
+            i = end
+        else:
+            out.append(char)
+            i += 1
+    if not tokens:
+        return literal_eval(text)
+
+    def put_back(value):
+        if isinstance(value, str):
+            return tokens.get(value, value)
+        if isinstance(value, list):
+            return [put_back(item) for item in value]
+        if isinstance(value, tuple):
+            return tuple(put_back(item) for item in value)
+        if isinstance(value, set):
+            return {put_back(item) for item in value}
+        if isinstance(value, dict):
+            return {put_back(k): put_back(v) for k, v in value.items()}
+        return value
+    return put_back(literal_eval(''.join(out)))
+
+
+def value_type(text):
+    """The type a value's text reads as, named as the Property Editor's
+    Type column names them, a list or tuple with tokens in it too.
+
+    :rtype: str
+    """
+    name = determine_nxt_type(text)
+    if name == 'raw' and editable_list(text):
+        return type(read_literal(text)).__name__
+    return name
+
+
 def parse_item(text):
     """The value a list item's text stands for: what it reads as when it
-    is a Python literal, such as 5, 0.5 or 'quoted', and the text itself
-    as a string when it is not, so names need no quotes.
+    is a Python literal, such as 5, 0.5 or 'quoted', a Token when it is
+    a single token, and the text itself as a string otherwise, so names
+    need no quotes.
     """
+    if is_token(text):
+        return Token(text.strip())
     try:
-        return literal_eval(text)
+        return read_literal(text)
     except NOT_LITERAL:
         return text
 
@@ -159,15 +276,16 @@ def parse_item(text):
 def editable_list(text):
     """Whether a value's text is a list or tuple that can be written
     back as it is read: not one holding what has no literal of its own,
-    such as the infinity 1e999 reads as.
+    such as the infinity 1e999 reads as. Tokens outside quotes in it are
+    kept as they are.
 
     :rtype: bool
     """
     try:
-        value = literal_eval(text)
+        value = read_literal(text)
         if not isinstance(value, (list, tuple)):
             return False
-        return repr(literal_eval(repr(value))) == repr(value)
+        return repr(read_literal(repr(value))) == repr(value)
     except NOT_LITERAL:
         return False
 
@@ -175,13 +293,17 @@ def editable_list(text):
 def item_text(value):
     """The text a list item's value is shown and edited as, which
     parse_item reads back as the same value. A string is shown without
-    quotes unless that would read as something else.
+    quotes unless that would read as something else, such as a string
+    that is only a token, which is quoted to tell it from a Token.
 
     :rtype: str
     """
+    if isinstance(value, Token):
+        return str(value)
     if isinstance(value, str) and value.strip():
         parsed = parse_item(value)
-        if isinstance(parsed, str) and parsed == value:
+        if (isinstance(parsed, str) and not isinstance(parsed, Token) and
+                parsed == value):
             return value
     return repr(value)
 
@@ -193,7 +315,7 @@ def text_items(text):
     :rtype: list or None
     """
     try:
-        value = literal_eval(text)
+        value = read_literal(text)
     except NOT_LITERAL:
         return None
     if not isinstance(value, (list, tuple)):
@@ -264,7 +386,7 @@ class ItemDelegate(QtWidgets.QStyledItemDelegate):
         rect = QtCore.QRect(option.rect)
         selected = bool(option.state & QtWidgets.QStyle.State_Selected)
         missing = text in self.item_list.missing
-        kind = item_type(text)
+        kind = self.item_list.item_type(text)
         painter.save()
         painter.setRenderHint(QtGui.QPainter.Antialiasing)
         small = theme.font(theme.SMALL_PX)
@@ -602,6 +724,17 @@ class ItemList(QtWidgets.QListWidget):
         """
         return [parse_item(text) for text in self.texts() if text.strip()]
 
+    def item_type(self, text):
+        """The type an item's text stands for, see item_type. A token's
+        is that of what it resolves to, raw until it is resolved.
+
+        :rtype: str
+        """
+        if not is_token(text):
+            return item_type(text)
+        resolved = self.resolved.get(text)
+        return 'raw' if resolved is None else item_type(resolved)
+
     def resolved_text(self, text):
         """What an item's text resolves to, the text itself when it has
         no tokens or they are not resolved yet.
@@ -754,7 +887,7 @@ class ListEditor(QtWidgets.QDialog):
         # Set while text_field fills the items, see text_edited.
         self.typing = False
         try:
-            parsed = literal_eval(value)
+            parsed = read_literal(value)
         except NOT_LITERAL:
             parsed = []
         if isinstance(parsed, (list, tuple)):
@@ -935,6 +1068,9 @@ class ListEditor(QtWidgets.QDialog):
     def list_changed(self, *args):
         if self.item_list.batching:
             return
+        # What a token stands for decides how it is written, see
+        # written_value.
+        self.resolve_items()
         if not self.typing:
             # The items were changed, so they are the value again.
             self.typed = None
@@ -951,7 +1087,7 @@ class ListEditor(QtWidgets.QDialog):
     def text_edited(self, text):
         """Fill the items from a list typed or pasted in text_field."""
         try:
-            value = literal_eval(text.strip())
+            value = read_literal(text.strip())
         except NOT_LITERAL:
             value = None
         if isinstance(value, (list, tuple)) and editable_list(text.strip()):
@@ -1069,8 +1205,25 @@ class ListEditor(QtWidgets.QDialog):
         """
         if self.typed is not None:
             return self.typed.strip()
-        values = self.item_list.values()
+        values = [self.written_value(value)
+                  for value in self.item_list.values()]
         return repr(tuple(values) if self.is_tuple else values)
+
+    def written_value(self, value):
+        """An item's value as it goes in the attribute's. A Token is put
+        in as it is, to stand for the type of what it resolves to, unless
+        that is a word such as a name, which would not read as one in a
+        list: it is put in quotes then, as a string."""
+        if not isinstance(value, Token):
+            return value
+        resolved = self.item_list.resolved.get(str(value))
+        if resolved is None:
+            return value
+        try:
+            read_literal(resolved)
+        except NOT_LITERAL:
+            return str(value)
+        return value
 
     def changed(self):
         if self.typed is not None:

@@ -1311,6 +1311,8 @@ def refresh_neutral_text(editor):
 
 # The color of the layer a row's value comes from.
 LAYER_COLOR_ROLE = QtCore.Qt.UserRole + 10
+# The text a value is edited as by its type, see PropertyModel.typed_text.
+TYPED_ROLE = QtCore.Qt.UserRole + 11
 
 
 class PropertyModel(QtCore.QAbstractTableModel):
@@ -1321,7 +1323,7 @@ class PropertyModel(QtCore.QAbstractTableModel):
     ROLES = (QtCore.Qt.DisplayRole, QtCore.Qt.EditRole,
              QtCore.Qt.ToolTipRole, QtCore.Qt.BackgroundRole,
              QtCore.Qt.ForegroundRole, QtCore.Qt.FontRole, LAYER_COLOR_ROLE,
-             QtCore.Qt.CheckStateRole)
+             QtCore.Qt.CheckStateRole, TYPED_ROLE)
     SELECT_FLAGS = QtCore.Qt.ItemIsEnabled | QtCore.Qt.ItemIsSelectable
     EDIT_FLAGS = SELECT_FLAGS | QtCore.Qt.ItemIsEditable
     NO_FLAGS = QtCore.Qt.NoItemFlags
@@ -1648,6 +1650,8 @@ class PropertyModel(QtCore.QAbstractTableModel):
         resolved_state = DATA_STATE.RESOLVED
         if role is None:
             return self._data[row][column]
+        if role == TYPED_ROLE:
+            return self.typed_text(row) if column == COLUMNS.value else None
         if role == QtCore.Qt.CheckStateRole:
             state = None
             if column == COLUMNS.value:
@@ -1780,9 +1784,32 @@ class PropertyModel(QtCore.QAbstractTableModel):
             return None
         return self.attr_type_changes.get(attr_name)
 
+    def typed_text(self, row):
+        """The text the row's value is edited as by its type: its raw
+        text, or what that resolves to when it has tokens, so a value
+        taken from another attribute gets the check box, arrows or list
+        of what it stands for. A list with tokens in it, such as
+        [${a}, 1], is a list as it is, and is edited with them kept.
+
+        :rtype: str or None
+        """
+        try:
+            raw = self._data[row][COLUMNS.value]
+        except IndexError:
+            return None
+        if (not isinstance(raw, str) or tokens.TOKEN_PREFIX not in raw or
+                attr_editors.editable_list(raw)):
+            return raw
+        try:
+            resolved = self.attr_data_resolved[row]
+        except IndexError:
+            return raw
+        return raw if resolved is None else str(resolved)
+
     def bool_state(self, row):
-        """Whether the row's raw value is True or False, which gives it a
-        check box to click while values are edited by their type.
+        """Whether the row's value is True or False, raw or resolved,
+        which gives it a check box to click while values are edited by
+        their type.
 
         :return: the value, or None when it is not a bool or values are
             typed, see attr_editors.by_type
@@ -1790,10 +1817,7 @@ class PropertyModel(QtCore.QAbstractTableModel):
         """
         if not attr_editors.by_type():
             return None
-        try:
-            value = self._data[row][COLUMNS.value]
-        except IndexError:
-            return None
+        value = self.typed_text(row)
         if not isinstance(value, str):
             return None
         return {'True': True, 'False': False}.get(value.strip())
@@ -2333,12 +2357,12 @@ class AttrValueDelegate(SteadyHoverDelegate):
 
     @staticmethod
     def value_type(index):
-        """The type of the raw value at index, as the Type column names
-        them.
+        """The type the value at index is edited as, raw or resolved,
+        see PropertyModel.typed_text, as the Type column names them.
 
         :rtype: str
         """
-        return determine_nxt_type(index.data(QtCore.Qt.EditRole))
+        return attr_editors.value_type(index.data(TYPED_ROLE))
 
     def steps(self, index):
         """Whether the value at index is a number its arrows can step.
@@ -2349,7 +2373,7 @@ class AttrValueDelegate(SteadyHoverDelegate):
                 not self.property_editor.locked and
                 self.value_type(index) in attr_editors.NUMBER_TYPES and
                 attr_editors.text_number(
-                    index.data(QtCore.Qt.EditRole) or '') is not None)
+                    index.data(TYPED_ROLE) or '') is not None)
 
     def arrows_rect(self, option):
         rect = QtCore.QRect(option.rect)
@@ -2442,7 +2466,7 @@ class AttrValueDelegate(SteadyHoverDelegate):
         :return: whether it was set
         :rtype: bool
         """
-        text = index.data(QtCore.Qt.EditRole) or ''
+        text = index.data(TYPED_ROLE) or ''
         stepped = attr_editors.stepped_text(text, steps)
         if stepped is None:
             return False
@@ -2475,7 +2499,8 @@ class AttrValueDelegate(SteadyHoverDelegate):
         # dialog opening while tabbing through cells is nobody's wish.
         as_text = as_text or self.tabbing or not attr_editors.by_type()
         nxt_type = 'raw' if as_text else self.value_type(index)
-        value = index.data(QtCore.Qt.EditRole)
+        # A list from a token is edited as what it resolves to.
+        value = index.data(TYPED_ROLE)
         if (nxt_type in attr_editors.LIST_TYPES and
                 not attr_editors.editable_list(value)):
             nxt_type = 'raw'
@@ -2488,7 +2513,10 @@ class AttrValueDelegate(SteadyHoverDelegate):
             return None
         line_edit = TokenLineEdit(editor.stage_model, editor.node_path,
                                   parent)
-        if nxt_type not in attr_editors.NUMBER_TYPES:
+        # A number from a token is typed as its token, which its arrows
+        # in the cell step past.
+        raw_type = determine_nxt_type(index.data(QtCore.Qt.EditRole))
+        if as_text or raw_type not in attr_editors.NUMBER_TYPES:
             return line_edit
         number_edit = attr_editors.NumberEdit(parent)
         number_edit.setLineEdit(line_edit)
