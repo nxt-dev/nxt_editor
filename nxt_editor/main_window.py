@@ -888,7 +888,7 @@ QCheckBox::indicator {
         model.layer_color_changed.connect(self.update_target_color)
         model.wires_changed.connect(self.update_curved_action)
         model.target_layer_changed.connect(self.update_target_color)
-        model.comp_layer_changed.connect(self.update_target_color)
+        model.comp_layer_changed.connect(self.comp_target_color)
         if update:
             self.open_files_tab_widget.setCurrentIndex(tab_index)
             self.layer_manager.set_stage_model(model)
@@ -1375,11 +1375,22 @@ QCheckBox::indicator {
         self.view_actions.implicit_action.setChecked(state)
         self.view_actions.implicit_action.blockSignals(False)
 
+    def comp_target_color(self, *_args):
+        """The target color, after a change to the comp. Most leave the
+        color as it was, and styling the panels again is slow."""
+        if not self.model:
+            return
+        color = self.model.get_layer_color(self.model.display_layer)
+        if (self.model, color) == getattr(self, '_target_color_shown', None):
+            return
+        self.update_target_color()
+
     def update_target_color(self):
         if not self.model:
             return
         disp_layer = self.model.display_layer
         color = self.model.get_layer_color(disp_layer)
+        self._target_color_shown = (self.model, color)
 
         # update widgets
         # The target layer's color, as a line under the file tabs.

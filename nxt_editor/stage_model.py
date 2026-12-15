@@ -204,6 +204,8 @@ class StageModel(QtCore.QObject):
         self._comp_exact = False
         self._comp_builds = 0
         self._comp_patches = 0
+        # Inside exact_patch.
+        self._exact_patches = 0
         self._drawn_layers = None
         self._drawn_specs = None
         # How long the last comp took, see refresh_stale_comp.
@@ -917,10 +919,59 @@ class StageModel(QtCore.QObject):
         # drawn.
         return list(dirty) or [nxt_path.WORLD]
 
+    @contextlib.contextmanager
+    def exact_patch(self):
+        """Edits made in this leave the comp as exact as it was.
+
+        For an edit the stage puts right in the comp everywhere it shows,
+        instances included, such as a child order: the comp is not built
+        again for it, see refresh_stale_comp.
+        """
+        self._exact_patches += 1
+        try:
+            yield
+        finally:
+            self._exact_patches -= 1
+
+    def child_order_stays_exact(self, node_path, child_order):
+        """Whether setting the node's child order in the comp left it
+        exact, see exact_patch.
+
+        It does when the comp has the very order set, as moving a child up
+        or down gives, and no instance is part of it. Otherwise the child
+        orders are merged: with the children the order left out, the other
+        layers' orders, or an instance's, where the node is a proxy, it or
+        a node above it is an instance, or another node instances it. The
+        merge in place can keep a name a fresh comp would not.
+
+        :param node_path: the node whose child order was set
+        :param child_order: the order set
+        :rtype: bool
+        """
+        comp = self._comp_layer
+        if comp is None or self.get_node_is_proxy(node_path):
+            return False
+        node = comp.lookup(node_path)
+        if (node is None or list(child_order or ()) !=
+                list(getattr(node, INTERNAL_ATTRS.CHILD_ORDER, None) or ())):
+            return False
+        for path in [node_path] + nxt_path.all_ancestor_paths(node_path):
+            if path == nxt_path.WORLD:
+                continue
+            if self.get_node_instance_path(path, layer=comp):
+                return False
+        inside = node_path + nxt_path.NODE_SEP
+        for path in comp.get_node_dirties(node_path):
+            if path != node_path and not path.startswith(inside):
+                return False  # instanced elsewhere
+        return True
+
     def mark_comp_patched(self, *_args):
         """The comp was changed in place, see comp_is_exact."""
-        self._comp_exact = False
         self._comp_patches += 1
+        if self._exact_patches:
+            return
+        self._comp_exact = False
         if (self._comp_seconds is not None and
                 self._comp_seconds < QUICK_COMP_SECONDS):
             self.stale_comp_timer.start()
@@ -4554,8 +4605,14 @@ class StageModel(QtCore.QObject):
 
         parent_node_path = parent_node_paths.pop()
 
-        # get current child order
-        child_order = self.get_node_child_order(parent_node_path)
+        # The children as the graph shows them. A child order can name
+        # children that are gone, or no longer in any layer shown, and
+        # moving past one of those changed nothing on screen: it took a
+        # press or two more to get by.
+        stored_order = self.get_node_child_order(parent_node_path)
+        child_order = [nxt_path.node_name_from_node_path(path) for path in
+                       self.get_children(parent_node_path, ordered=True,
+                                         include_implied=True)]
 
         # get ordered node names by the current child order
         node_names = [nxt_path.node_name_from_node_path(n) for n in node_paths]
@@ -4593,6 +4650,9 @@ class StageModel(QtCore.QObject):
                     0 if direction > 0 else 1)
 
         # set child order
+        child_order = keep_unseen_names(stored_order, child_order)
+        if child_order == stored_order:
+            return
         self.set_node_child_order(node_path=parent_node_path,
                                   child_order=child_order)
 
@@ -5601,6 +5661,26 @@ class StageModel(QtCore.QObject):
     @staticmethod
     def process_events():
         QtCore.QCoreApplication.processEvents()
+
+
+def keep_unseen_names(stored_order, shown_order):
+    """The stored child order, with the children shown in the new order.
+
+    The names in it of children not shown stay where they are, so an
+    order kept for them, by a layer muted for now, say, is not lost. Shown
+    children it does not name yet go at the end, in their new order.
+
+    :param stored_order: the child order the node has
+    :param shown_order: the children shown, in their new order
+    :rtype: list
+    """
+    shown = set(shown_order)
+    new_order = iter(shown_order)
+    result = []
+    for name in stored_order:
+        result.append(next(new_order, name) if name in shown else name)
+    result.extend(new_order)
+    return result
 
 
 def _takes_comp(call):

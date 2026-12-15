@@ -288,17 +288,33 @@ class CodeEditor(DockWidgetBase):
             (model.node_focus_changed, self.set_represented_node),
             (model.layer_lock_changed, self.handle_lock_changed),
             (model.nodes_changed, self.update_editor),
-            (model.attrs_changed, self.update_editor),
+            (model.attrs_changed, self.on_attrs_changed),
             (model.data_state_changed, self.update_editor),
             (model.comp_layer_changed, self.update_editor),
             (model.target_layer_changed, self.set_represented_node),
-            (model.attrs_changed, self.set_represented_node),
             (model.about_to_execute, self.accept_edit),
             (model.about_to_rename, self.accept_edit),
             (model.code_points_changed, self.refresh_line_points),
             (model.line_paused, self.on_line_paused)
         ]
         super(CodeEditor, self).set_stage_model_connections(model, connect)
+
+    #: Attributes the code shown never depends on.
+    NOT_IN_CODE = (INTERNAL_ATTRS.CHILD_ORDER,)
+
+    def on_attrs_changed(self, attr_paths=()):
+        """Show the node again after an attribute change, unless it was
+        only to attributes the code never shows, such as a child order: a
+        child moved up or down restyled the whole editor."""
+        try:
+            names = {nxt_path.attr_name_from_attr_path(path)
+                     for path in attr_paths}
+        except Exception:
+            names = set()
+        if names and names.issubset(self.NOT_IN_CODE):
+            return
+        self.update_editor(attr_paths)
+        self.set_represented_node()
 
     def on_stage_model_destroyed(self):
         super(CodeEditor, self).on_stage_model_destroyed()

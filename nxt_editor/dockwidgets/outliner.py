@@ -591,7 +591,7 @@ class Outliner(DockWidgetBase):
 
     def set_stage_model_connections(self, model, connect):
         self.model_signal_connections = [
-            (model.comp_layer_changed, self.request_rebuild),
+            (model.comp_layer_changed, self.on_comp_changed),
             (model.nodes_changed, self.on_nodes_changed),
             (model.starts_changed, self.request_rebuild),
             (model.breaks_changed, self.refresh_points),
@@ -634,6 +634,7 @@ class Outliner(DockWidgetBase):
             # Read once for every row, rather than from the prefs per row.
             self.point_sets = self.read_points()
             self.exec_inputs = {}
+            self.built_starts = list(model.get_start_nodes())
             for start, roots in build_sections(model):
                 heading = self.add_section(start)
                 for root in roots:
@@ -785,6 +786,80 @@ class Outliner(DockWidgetBase):
             if item is not None:
                 self.fill_row(item, path)
         self.tree.viewport().update()
+
+    def on_comp_changed(self, dirty=()):
+        """The comp changed. When it names the nodes it changed, and only
+        their children's order is different, those rows are put in order
+        where they are: moving a child up or down rebuilt every row of a
+        big graph. Anything more and the tree is built again."""
+        if not self.stage_model or not self.isVisible():
+            return
+        if self.rebuild_timer.isActive():
+            return
+        paths = ([path for path in dirty if isinstance(path, str)]
+                 if isinstance(dirty, (list, tuple)) else [])
+        if not paths or not self.reorder_rows(paths):
+            self.request_rebuild()
+            return
+        self.on_nodes_changed(paths)
+
+    def reorder_rows(self, paths):
+        """Put the rows under each node in its children's order, if that
+        is all that is different about them.
+
+        :param paths: node paths an edit changed
+        :return: whether it was, and the rows are now right
+        :rtype: bool
+        """
+        model = self.stage_model
+        if self.search.text().strip():
+            return False
+        if list(model.get_start_nodes()) != getattr(self, 'built_starts',
+                                                    None):
+            return False  # the builds are different
+        comp = model.comp_layer
+        moves = []
+        for path in paths:
+            if path == nxt_path.WORLD:
+                continue
+            item = self.items.get(path)
+            if item is None or comp.lookup(path) is None:
+                return False
+            shown = [item.child(i).data(0, PATH_ROLE)
+                     for i in range(item.childCount())]
+            wanted = list(model.get_children(path, ordered=True))
+            if sorted(shown) != sorted(wanted):
+                return False
+            if (nxt_path.get_path_depth(path) == 1 and
+                    self.exec_inputs.get(path) !=
+                    model.get_node_exec_in(path)):
+                return False
+            if shown != wanted:
+                moves.append((item, wanted))
+        if not moves:
+            return True
+        self._syncing = True
+        try:
+            for item, wanted in moves:
+                # Taken out and put back, the rows forget being open.
+                opened = {}
+                stack = [item.child(i) for i in range(item.childCount())]
+                while stack:
+                    row = stack.pop()
+                    opened[id(row)] = row.isExpanded()
+                    stack.extend(row.child(i) for i in range(row.childCount()))
+                rows = {row.data(0, PATH_ROLE): row
+                        for row in item.takeChildren()}
+                item.addChildren([rows[path] for path in wanted])
+                stack = list(rows.values())
+                while stack:
+                    row = stack.pop()
+                    row.setExpanded(opened.get(id(row), False))
+                    stack.extend(row.child(i) for i in range(row.childCount()))
+            self.select_items(model.selection)
+        finally:
+            self._syncing = False
+        return True
 
     def shape_holds(self, paths):
         """Whether the tree built last still has the shape of the graph
