@@ -2101,6 +2101,33 @@ class LayerRowHeader(QtWidgets.QHeaderView):
         self.row_opinions = opinions
         self.viewport().update()
 
+    def stage_model(self):
+        """The stage model of the table, through its sorting proxy."""
+        model = self.table_model
+        source = getattr(model, 'sourceModel', None)
+        source = source() if source is not None else model
+        return getattr(source, 'stage_model', None)
+
+    def show_opinions(self, row, pos):
+        """Show the layers that set row's attribute, at pos on the screen,
+        each to click to select and frame its node, see OpinionsPopup."""
+        stage_model = self.stage_model()
+        if stage_model is None:
+            return None
+        popup = getattr(self, 'opinions_popup', None)
+        if popup is None:
+            popup = self.opinions_popup = OpinionsPopup(self)
+        popup.show_opinions(stage_model, self.row_opinions[row], pos,
+                            self.row_rect(row))
+        return popup
+
+    def row_rect(self, row):
+        """Where a row's chip is, on the screen."""
+        top = self.sectionViewportPosition(row)
+        rect = QtCore.QRect(0, top, self.width(), self.sectionSize(row))
+        return QtCore.QRect(self.viewport().mapToGlobal(rect.topLeft()),
+                            rect.size())
+
     def stack_colors(self, logical_index):
         """The colors of the layers that set a row's attribute, the one
         its value comes from first, each layer once.
@@ -2119,30 +2146,12 @@ class LayerRowHeader(QtWidgets.QHeaderView):
         return colors_
 
     def viewportEvent(self, event):
-        # A stacked chip names its layers and what each sets.
+        # A stacked chip lists its layers, to click to go to the node.
         if event.type() == QtCore.QEvent.ToolTip and stacked_chips():
             row = self.logicalIndexAt(event.pos())
-            if 0 <= row < len(self.row_opinions):
-                model = self.table_model
-                # The sorting proxy's, the table's own model.
-                source = getattr(model, 'sourceModel', None)
-                source = source() if source is not None else model
-                stage_model = getattr(source, 'stage_model', None)
-                lines = []
-                for opinion in self.row_opinions[row]:
-                    alias = ''
-                    if stage_model is not None:
-                        alias = stage_model.get_layer_alias(
-                            opinion['layer']) or ''
-                    value = opinion['value'] or ''
-                    if len(value) > 60:
-                        value = value[:60] + '...'
-                    lines.append('{}  {}  {}'.format(
-                        alias or opinion['layer'], opinion['node'], value))
-                if lines:
-                    QtWidgets.QToolTip.showText(event.globalPos(),
-                                                '\n'.join(lines), self)
-                    return True
+            if 0 <= row < len(self.row_opinions) and self.row_opinions[row]:
+                self.show_opinions(row, event.globalPos())
+                return True
         return super(LayerRowHeader, self).viewportEvent(event)
 
     def sectionSizeFromContents(self, logical_index):
@@ -2242,6 +2251,164 @@ class LayerRowHeader(QtWidgets.QHeaderView):
             # on a pixel's edge, so neither shows through the other.
             painter.drawPath(pill.intersected(band))
         painter.restore()
+
+
+class OpinionsPopup(QtWidgets.QWidget):
+    """The layers that set an attribute, shown as its stacked chip is
+    hovered: a row for each, top down, in the layer's color as the Set On
+    menu has them, with its layer, node and value in columns that line up.
+    Clicking a row selects and frames its node. It stays while the mouse
+    is on it or on the chip, and goes a moment after it leaves both. It
+    never takes the keyboard."""
+    ROW_HEIGHT = 24
+    PAD_X = 10
+    COLUMN_GAP = 18
+    #: How long after the mouse leaves it goes, in milliseconds.
+    LINGER = 350
+    #: Characters of a value shown, the rest left out.
+    VALUE_CHARS = 60
+
+    def __init__(self, parent=None):
+        super(OpinionsPopup, self).__init__(
+            parent, QtCore.Qt.ToolTip | QtCore.Qt.FramelessWindowHint)
+        self.setAttribute(QtCore.Qt.WA_ShowWithoutActivating)
+        self.setMouseTracking(True)
+        self.setFont(theme.font())
+        self.rows = []
+        self.widths = []
+        self.stage_model = None
+        self.hover_row = -1
+        self.pressed_row = -1
+        # The chip it was shown for, which keeps it open too.
+        self.anchor = QtCore.QRect()
+        self.watch = QtCore.QTimer(self)
+        self.watch.setInterval(100)
+        self.watch.timeout.connect(self.check_mouse)
+        self.away = QtCore.QElapsedTimer()
+
+    def show_opinions(self, stage_model, opinions, pos, anchor):
+        """Fill it with opinions, see StageModel.attr_opinions, and show
+        it beside pos."""
+        self.stage_model = stage_model
+        self.anchor = QtCore.QRect(anchor)
+        rows = []
+        for opinion in opinions:
+            alias = stage_model.get_layer_alias(opinion['layer']) or ''
+            value = opinion['value'] or ''
+            if len(value) > self.VALUE_CHARS:
+                value = value[:self.VALUE_CHARS] + '...'
+            rows.append({'cells': [alias or opinion['layer'],
+                                   opinion['node'], value],
+                         'node': opinion['node'],
+                         'color': QtGui.QColor(opinion['color'])})
+        self.rows = rows
+        # In the font it is drawn in, which its stylesheet gives it.
+        self.ensurePolished()
+        metrics = QtGui.QFontMetrics(self.font())
+        self.widths = [max(metrics.horizontalAdvance(row['cells'][i])
+                           for row in rows) + 2 for i in range(3)]
+        width = (sum(self.widths) + self.COLUMN_GAP * 2 + self.PAD_X * 2)
+        self.resize(width, self.ROW_HEIGHT * len(rows) + 2)
+        self.hover_row = self.pressed_row = -1
+        # Beside the chip, on the screen it is on.
+        point = QtCore.QPoint(pos.x() + 12, pos.y() - self.ROW_HEIGHT // 2)
+        screen = QtWidgets.QApplication.screenAt(pos)
+        if screen is not None:
+            area = screen.availableGeometry()
+            point.setX(min(point.x(), area.right() - self.width()))
+            point.setY(max(area.top(),
+                           min(point.y(), area.bottom() - self.height())))
+        self.move(point)
+        self.away.invalidate()
+        self.show()
+        self.raise_()
+        self.update()
+        self.watch.start()
+
+    def row_at(self, pos):
+        row = (pos.y() - 1) // self.ROW_HEIGHT
+        return row if 0 <= row < len(self.rows) else -1
+
+    def check_mouse(self):
+        """Go once the mouse has been off it and its chip a moment."""
+        pos = QtGui.QCursor.pos()
+        if self.geometry().contains(pos) or self.anchor.contains(pos):
+            self.away.invalidate()
+            return
+        if not self.away.isValid():
+            self.away.start()
+        elif self.away.elapsed() >= self.LINGER:
+            self.hide()
+
+    def hideEvent(self, event):
+        self.watch.stop()
+        super(OpinionsPopup, self).hideEvent(event)
+
+    def mouseMoveEvent(self, event):
+        row = self.row_at(event.pos())
+        if row != self.hover_row:
+            self.hover_row = row
+            self.update()
+        self.setCursor(QtCore.Qt.PointingHandCursor if row >= 0
+                       else QtCore.Qt.ArrowCursor)
+
+    def leaveEvent(self, event):
+        self.hover_row = -1
+        self.update()
+        super(OpinionsPopup, self).leaveEvent(event)
+
+    def mousePressEvent(self, event):
+        if event.button() == QtCore.Qt.LeftButton:
+            self.pressed_row = self.row_at(event.pos())
+            self.update()
+
+    def mouseReleaseEvent(self, event):
+        row = self.row_at(event.pos())
+        pressed, self.pressed_row = self.pressed_row, -1
+        if (event.button() == QtCore.Qt.LeftButton and row >= 0 and
+                row == pressed):
+            self.go_to(row)
+        self.update()
+
+    def go_to(self, row):
+        """Select and frame a row's node, and go."""
+        node = self.rows[row]['node']
+        self.hide()
+        if self.stage_model is not None:
+            self.stage_model.select_and_frame(node)
+
+    def paintEvent(self, event):
+        painter = QtGui.QPainter(self)
+        painter.setFont(self.font())
+        painter.fillRect(self.rect(), theme.color(theme.MENU))
+        metrics = painter.fontMetrics()
+        for i, row in enumerate(self.rows):
+            rect = QtCore.QRect(1, 1 + i * self.ROW_HEIGHT,
+                                self.width() - 2, self.ROW_HEIGHT)
+            color = QtGui.QColor(row['color'])
+            # As the Set On menu's rows: brighter under the mouse.
+            if i == self.pressed_row:
+                color.setAlpha(110)
+            elif i == self.hover_row:
+                color.setAlpha(80)
+            else:
+                color.setAlpha(50)
+            painter.fillRect(rect, color)
+            x = rect.left() + self.PAD_X
+            for column, text in enumerate(row['cells']):
+                painter.setPen(theme.color(theme.TEXT) if column else
+                               theme.color(theme.TEXT_DIM))
+                painter.drawText(
+                    QtCore.QRect(x, rect.top(), self.widths[column],
+                                 rect.height()),
+                    QtCore.Qt.AlignVCenter | QtCore.Qt.AlignLeft,
+                    metrics.elidedText(text, QtCore.Qt.ElideRight,
+                                       self.widths[column]))
+                x += self.widths[column] + self.COLUMN_GAP
+        painter.setPen(theme.color(theme.BORDER_STRONG))
+        painter.setBrush(QtCore.Qt.NoBrush)
+        painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
+        painter.end()
 
 
 class NodePathBtnDelegate(QtWidgets.QStyledItemDelegate):

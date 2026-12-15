@@ -1249,6 +1249,56 @@ class StackedChips(Base):
         for top, bottom in edges:
             self.assertAlmostEqual(top * 1.5, round(top * 1.5))
 
+    def overridden(self):
+        model = self.model
+        model.add_node(name='other', layer=model.target_layer)
+        model.set_node_instance('/other', '/node', model.target_layer)
+        model.set_node_attr_value('/other', 'side', 'right',
+                                  model.target_layer)
+        model.set_selection(['/other'])
+        app.processEvents()
+        self.action.setChecked(True)
+        return self.row('side')
+
+    def test_hovering_a_chip_lists_its_layers_in_columns(self):
+        row = self.overridden()
+        popup = self.header.show_opinions(row, QtCore.QPoint(100, 100))
+        self.addCleanup(popup.hide)
+        self.assertTrue(popup.isVisible())
+        cells = [entry['cells'] for entry in popup.rows]
+        self.assertEqual([cell[1] for cell in cells], ['/other', '/node'])
+        self.assertEqual([cell[2] for cell in cells], ['right', 'left'])
+        # Each column as wide as its widest, so the columns line up.
+        metrics = QtGui.QFontMetrics(popup.font())
+        for column in range(3):
+            self.assertEqual(popup.widths[column], max(
+                metrics.horizontalAdvance(cell[column])
+                for cell in cells) + 2)
+        self.assertFalse(popup.isActiveWindow())
+
+    def test_clicking_a_row_goes_to_its_node(self):
+        row = self.overridden()
+        popup = self.header.show_opinions(row, QtCore.QPoint(100, 100))
+        self.addCleanup(popup.hide)
+        point = QtCore.QPoint(20, 1 + popup.ROW_HEIGHT + 5)
+        QTest.mouseClick(popup, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier,
+                         point)
+        app.processEvents()
+        self.assertEqual(self.model.selection, ['/node'])
+        self.assertFalse(popup.isVisible())
+
+    def test_it_goes_once_the_mouse_leaves(self):
+        row = self.overridden()
+        popup = self.header.show_opinions(row, QtCore.QPoint(100, 100))
+        self.addCleanup(popup.hide)
+        popup.LINGER = 0
+        away = popup.geometry().bottomRight() + QtCore.QPoint(300, 300)
+        popup.anchor = QtCore.QRect()
+        with mock.patch.object(QtGui.QCursor, 'pos', return_value=away):
+            popup.check_mouse()
+            popup.check_mouse()
+        self.assertFalse(popup.isVisible())
+
     def test_it_is_in_view_options_and_preferences(self):
         from nxt_editor import preference_editor
         from nxt_editor.user_dir import USER_PREF

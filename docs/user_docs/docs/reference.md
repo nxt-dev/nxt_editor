@@ -1303,8 +1303,11 @@ under the one the attribute has.
 Panels**, puts a chip in each row's header with a band for every layer
 that sets the attribute, as one pill: the layer its value comes from
 fills it, and each layer under it adds a sliver at the bottom, as a
-node's title bar has a chip for each of its other layers. Hover the chip for each layer, its
-node and its value. With **Neutral Property Text** the chip takes the
+node's title bar has a chip for each of its other layers. Hover the
+chip to list the layers that set the attribute, top down, each in its
+layer's color with its layer, node and value in columns; click one to
+select and frame its node. The list stays while the mouse is on it or
+the chip. With **Neutral Property Text** the chip takes the
 place of the single layer color; with colored text the text keeps its
 color. It is off by default.
 
