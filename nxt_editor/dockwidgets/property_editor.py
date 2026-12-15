@@ -2614,22 +2614,80 @@ class AttrValueDelegate(GrowingTextDelegate):
     def initStyleOption(self, option, index):
         super(AttrValueDelegate, self).initStyleOption(option, index)
         # The text after a check box or a number's arrows is drawn in
-        # paint, further from them.
-        if (option.features &
-                QtWidgets.QStyleOptionViewItem.HasCheckIndicator or
-                self.steps(index)):
+        # paint, further from them, and the check box too: a host's style
+        # drew its own, Maya's with a shadow beside it.
+        checks = QtWidgets.QStyleOptionViewItem.HasCheckIndicator
+        if option.features & checks:
+            option.text = ''
+            option.features &= ~checks
+        elif self.steps(index):
             option.text = ''
 
     def paint(self, painter, option, index):
         hovered = bool(option.state & QtWidgets.QStyle.State_MouseOver)
         super(AttrValueDelegate, self).paint(painter, option, index)
-        if index.data(QtCore.Qt.CheckStateRole) is not None:
-            self.paint_text_after(painter, option, index,
-                                  self.check_rect(option).right())
+        state = index.data(QtCore.Qt.CheckStateRole)
+        if state is not None:
+            check = self.check_rect(option)
+            enabled = bool(index.flags() & QtCore.Qt.ItemIsUserCheckable)
+            self.paint_check(painter, check, state == QtCore.Qt.Checked,
+                             hovered and enabled, enabled)
+            self.paint_text_after(painter, option, index, check.right())
         elif self.steps(index):
             arrows = self.arrows_rect(option)
             self.paint_arrows(painter, option, arrows, hovered)
             self.paint_text_after(painter, option, index, arrows.right())
+
+    #: The check box's side, and its corners.
+    CHECK_SIZE = 14
+    CHECK_RADIUS = 3
+
+    @classmethod
+    def paint_check(cls, painter, rect, checked, hovered=False,
+                    enabled=True):
+        """A check box centered in rect, drawn the same in every host: a
+        field's ground and border, filled with the accent and a check mark
+        when checked."""
+        size = min(cls.CHECK_SIZE, rect.width(), rect.height())
+        box = QtCore.QRectF(0, 0, size, size)
+        box.moveCenter(QtCore.QRectF(rect).center())
+        # On whole pixels, so its border is one crisp line.
+        box.moveTopLeft(QtCore.QPointF(round(box.left()) + 0.5,
+                                       round(box.top()) + 0.5))
+        box.setSize(QtCore.QSizeF(size - 1, size - 1))
+        painter.save()
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        if not enabled:
+            painter.setOpacity(0.45)
+        if checked:
+            fill = theme.color(theme.ACCENT)
+            border = fill
+        else:
+            fill = theme.color(theme.INPUT)
+            border = theme.color(theme.TEXT_FAINT if hovered
+                                 else theme.BORDER_STRONG)
+        painter.setPen(QtGui.QPen(border, 1))
+        painter.setBrush(fill)
+        painter.drawRoundedRect(box, cls.CHECK_RADIUS, cls.CHECK_RADIUS)
+        if checked:
+            mark = QtGui.QPainterPath()
+            mark.moveTo(box.left() + size * 0.24, box.top() + size * 0.52)
+            mark.lineTo(box.left() + size * 0.42, box.top() + size * 0.70)
+            mark.lineTo(box.left() + size * 0.76, box.top() + size * 0.32)
+            pen = QtGui.QPen(theme.color(theme.BASE), max(1.6, size / 8.0))
+            pen.setCapStyle(QtCore.Qt.RoundCap)
+            pen.setJoinStyle(QtCore.Qt.RoundJoin)
+            painter.setPen(pen)
+            painter.setBrush(QtCore.Qt.NoBrush)
+            painter.drawPath(mark)
+        painter.restore()
+
+    def toggle(self, model, index):
+        """Click a row's check box, as the style's would have."""
+        state = index.data(QtCore.Qt.CheckStateRole)
+        new = (QtCore.Qt.Unchecked if state == QtCore.Qt.Checked
+               else QtCore.Qt.Checked)
+        return model.setData(index, new, QtCore.Qt.CheckStateRole)
 
     def paint_text_after(self, painter, option, index, right):
         """Draw the value's text after what is at the cell's left up to
@@ -2697,6 +2755,21 @@ class AttrValueDelegate(GrowingTextDelegate):
                 self.step(model, index, 1 if up else -1)
             # Taken here, so the cell is not edited or selected too.
             return True
+        # The check box drawn here, which the style no longer knows of.
+        if (index.data(QtCore.Qt.CheckStateRole) is not None and
+                index.flags() & QtCore.Qt.ItemIsUserCheckable and
+                index.flags() & QtCore.Qt.ItemIsEnabled):
+            if (event.type() in mouse_types and
+                    self.check_rect(option).contains(event.pos())):
+                if (event.type() == QtCore.QEvent.MouseButtonRelease and
+                        event.button() == QtCore.Qt.LeftButton):
+                    self.toggle(model, index)
+                return True
+            if (event.type() == QtCore.QEvent.KeyPress and
+                    event.key() in (QtCore.Qt.Key_Space,
+                                    QtCore.Qt.Key_Select)):
+                self.toggle(model, index)
+                return True
         return super(AttrValueDelegate, self).editorEvent(
             event, model, option, index)
 

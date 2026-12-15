@@ -246,6 +246,41 @@ class Bools(Base):
         app.processEvents()
         self.assertEqual(self.value('mirror'), 'True')
 
+    def check_rect(self, attr_name):
+        option = QtWidgets.QStyleOptionViewItem()
+        option.rect = self.table.visualRect(self.index(attr_name))
+        option.widget = self.table
+        return self.delegate.check_rect(option)
+
+    def test_its_check_box_is_drawn_here_not_by_the_style(self):
+        option = QtWidgets.QStyleOptionViewItem()
+        self.delegate.initStyleOption(option, self.index('mirror'))
+        self.assertFalse(option.features &
+                         QtWidgets.QStyleOptionViewItem.HasCheckIndicator)
+        self.assertEqual(option.text, '')
+
+    def test_clicking_its_box_switches_it(self):
+        point = self.check_rect('mirror').center()
+        QTest.mouseClick(self.table.viewport(), QtCore.Qt.LeftButton,
+                         QtCore.Qt.NoModifier, point)
+        app.processEvents()
+        self.assertEqual(self.value('mirror'), 'False')
+        # Beside the box it does not.
+        cell = self.table.visualRect(self.index('mirror'))
+        QTest.mouseClick(self.table.viewport(), QtCore.Qt.LeftButton,
+                         QtCore.Qt.NoModifier,
+                         QtCore.QPoint(cell.right() - 6, cell.center().y()))
+        app.processEvents()
+        self.assertEqual(self.value('mirror'), 'False')
+
+    def test_space_switches_it(self):
+        index = self.index('mirror')
+        self.table.setCurrentIndex(index)
+        self.table.setFocus()
+        QTest.keyClick(self.table.viewport(), QtCore.Qt.Key_Space)
+        app.processEvents()
+        self.assertEqual(self.value('mirror'), 'False')
+
     def test_a_locked_editor_has_no_check_box_to_click(self):
         self.editor.locked = True
         self.addCleanup(setattr, self.editor, 'locked', False)
