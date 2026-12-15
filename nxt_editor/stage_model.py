@@ -5011,6 +5011,10 @@ class StageModel(QtCore.QObject):
             else:
                 # DCCs aren't thread safe, we need to get attached working so
                 # we can know we're in a thread safe environment.
+                # The node runs on the thread that draws, so the editor is
+                # drawn first: without it the graph and the log showed the
+                # node before this one as running until this one was done.
+                self.process_events()
                 t._run()
                 self.process_events()
         finally:
