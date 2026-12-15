@@ -26,7 +26,8 @@ from nxt_editor.integration import hosts
 from nxt_editor.dialogs import NxtConfirmDialog
 from nxt_editor.dockwidgets import attr_editors
 from nxt_editor.dockwidgets.property_editor import (COLUMNS, PropertyEditor,
-                                                    TokenLineEdit)
+                                                    TokenLineEdit,
+                                                    TokenTextEdit)
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 
@@ -154,6 +155,8 @@ class Base(unittest.TestCase):
 
     def open_editor(self, attr_name):
         index = self.index(attr_name)
+        self.table.scrollTo(index)
+        app.processEvents()
         self.table.edit(index)
         app.processEvents()
         return self.table.indexWidget(index)
@@ -212,7 +215,7 @@ class Numbers(Base):
     def test_other_values_are_still_typed(self):
         for attr_name in ('side', 'mirror'):
             widget = self.open_editor(attr_name)
-            self.assertIsInstance(widget, TokenLineEdit, attr_name)
+            self.assertIsInstance(widget, TokenTextEdit, attr_name)
             self.commit(widget)
 
 
@@ -458,7 +461,7 @@ class Lists(Base):
         app.processEvents()
         self.assertIsNone(self.delegate.list_editor)
         self.assertIsInstance(self.table.indexWidget(self.index('joints')),
-                              TokenLineEdit)
+                              TokenTextEdit)
 
     def test_edit_as_text_types_the_list(self):
         index = self.index('joints')
@@ -468,7 +471,7 @@ class Lists(Base):
             QtCore.QPersistentModelIndex(index))
         app.processEvents()
         widget = self.table.indexWidget(self.index('joints'))
-        self.assertIsInstance(widget, TokenLineEdit)
+        self.assertIsInstance(widget, TokenTextEdit)
         self.assertFalse(self.delegate.as_text)
         widget.setText("['${side}_hip']")
         self.commit(widget)
@@ -712,7 +715,7 @@ class ByType(Base):
         self.assertFalse(index.flags() & QtCore.Qt.ItemIsUserCheckable)
         self.assertFalse(self.delegate.has_own_editor(self.index('joints')))
         self.assertFalse(self.delegate.steps(self.index('count')))
-        self.assertIsInstance(self.open_editor('joints'), TokenLineEdit)
+        self.assertIsInstance(self.open_editor('joints'), TokenTextEdit)
         self.assertIsNone(self.delegate.list_editor)
         self.win.view_actions.values_by_type_action.setChecked(True)
         self.assertEqual(self.index('mirror').data(QtCore.Qt.CheckStateRole),
@@ -720,11 +723,18 @@ class ByType(Base):
 
 
 class NumberArrows(Base):
-    """A number is stepped by the arrows its cell shows under the mouse."""
+    """A number is stepped by the arrows before it, where a bool has its
+    check box."""
+
+    def arrows(self, index):
+        option = QtWidgets.QStyleOptionViewItem()
+        option.rect = self.table.visualRect(index)
+        option.widget = self.table
+        return self.delegate.arrows_rect(option)
 
     def click(self, index, up):
-        rect = self.table.visualRect(index)
-        x = rect.right() - self.delegate.ARROWS_WIDTH // 2
+        rect = NumberArrows.arrows(self, index)
+        x = rect.center().x()
         y = rect.top() + (rect.height() // 4 if up else
                           rect.height() * 3 // 4)
         QTest.mouseClick(self.table.viewport(), QtCore.Qt.LeftButton,
@@ -745,6 +755,25 @@ class NumberArrows(Base):
         self.assertEqual(self.value('weight'), '0.15')
         self.model.undo()
         self.assertEqual(self.value('weight'), '0.25')
+
+    def test_they_are_at_the_left_where_a_check_box_is(self):
+        arrows = self.arrows(self.index('count'))
+        cell = self.table.visualRect(self.index('count'))
+        self.assertLess(arrows.right(), cell.left() + cell.width() // 4)
+        option = QtWidgets.QStyleOptionViewItem()
+        option.rect = self.table.visualRect(self.index('mirror'))
+        option.widget = self.table
+        check = self.delegate.check_rect(option)
+        self.assertLessEqual(abs(arrows.center().x() - check.center().x()),
+                             1)
+
+    def test_a_click_beside_them_does_not_step(self):
+        rect = self.table.visualRect(self.index('count'))
+        QTest.mouseClick(self.table.viewport(), QtCore.Qt.LeftButton,
+                         QtCore.Qt.NoModifier,
+                         QtCore.QPoint(rect.right() - 8, rect.center().y()))
+        app.processEvents()
+        self.assertEqual(self.value('count'), '5')
 
     def test_a_locked_editor_does_not_step(self):
         self.editor.locked = True
@@ -861,6 +890,9 @@ class Tokens(Base):
     def test_a_list_with_tokens_opens_again_with_them(self):
         dialog = Lists.open_list(self, 'made')
         self.assertEqual(dialog.item_list.texts(), ['${count}', '2'])
+        # Resolved, as the editor shows values, and raw to type in.
+        self.assertEqual(dialog.text_field.text(), '[5, 2]')
+        dialog.show_text(raw=True)
         self.assertEqual(dialog.text_field.text(), '[${count}, 2]')
         self.assertFalse(dialog.changed())
 
@@ -880,7 +912,7 @@ class Tokens(Base):
         self.assertTrue(self.delegate.steps(self.index('linked_count')))
         # Typed, it is its token.
         widget = self.open_editor('linked_count')
-        self.assertIsInstance(widget, TokenLineEdit)
+        self.assertIsInstance(widget, TokenTextEdit)
         self.assertEqual(widget.text(), '${count}')
         self.commit(widget)
         NumberArrows.click(self, self.index('linked_count'), up=True)
@@ -894,6 +926,227 @@ class Tokens(Base):
         self.assertIsNone(
             self.index('linked_side').data(QtCore.Qt.CheckStateRole))
         self.assertFalse(self.delegate.steps(self.index('linked_side')))
+
+
+class LongText(Base):
+    """Text and comments are typed in a field that grows to show all of
+    the text, wider and then wrapped over the rows below, until it is set,
+    as a spreadsheet's cell is."""
+
+    LONG = ' '.join(['a_long_word_{}'.format(n) for n in range(40)])
+
+    def setUp(self):
+        super(LongText, self).setUp()
+        # Room for the field to grow in.
+        self.editor.setFloating(True)
+        self.editor.resize(560, 900)
+        app.processEvents()
+
+    def test_a_short_value_is_typed_in_its_cell(self):
+        widget = self.open_editor('side')
+        self.assertIsInstance(widget, TokenTextEdit)
+        self.assertEqual(widget.geometry(),
+                         self.table.visualRect(self.index('side')))
+        self.commit(widget)
+
+    def test_a_long_one_grows_to_show_it_all(self):
+        self.model.set_node_attr_value('/node', 'side', self.LONG,
+                                       self.model.target_layer)
+        app.processEvents()
+        widget = self.open_editor('side')
+        cell = self.table.visualRect(self.index('side'))
+        viewport = self.table.viewport()
+        rect = widget.geometry()
+        # From the cell, or up from it when the rows below have no room.
+        self.assertEqual(rect.left(), cell.left())
+        self.assertLessEqual(rect.top(), cell.top())
+        self.assertGreaterEqual(rect.bottom(), cell.bottom())
+        self.assertEqual(rect.right(), viewport.width() - 1)
+        self.assertLessEqual(rect.bottom(), viewport.height())
+        self.assertGreater(widget.height(), cell.height() * 2)
+        # The row is as it was.
+        self.assertEqual(self.table.visualRect(self.index('side')), cell)
+        self.commit(widget)
+
+    def test_it_grows_as_it_is_typed(self):
+        widget = self.open_editor('side')
+        width = widget.width()
+        widget.setFocus()
+        QTest.keyClicks(widget, self.LONG[:120])
+        self.assertGreater(widget.width(), width)
+
+    def test_return_sets_it_and_closes(self):
+        widget = self.open_editor('side')
+        widget.setFocus()
+        QTest.keyClicks(widget, 'right')
+        QTest.keyClick(widget, QtCore.Qt.Key_Return)
+        app.processEvents()
+        self.assertEqual(self.value('side'), 'right')
+        self.assertIsNone(self.table.indexWidget(self.index('side')))
+
+    def test_escape_leaves_it(self):
+        widget = self.open_editor('side')
+        widget.setFocus()
+        QTest.keyClicks(widget, 'right')
+        QTest.keyClick(widget, QtCore.Qt.Key_Escape)
+        app.processEvents()
+        self.assertEqual(self.value('side'), 'left')
+
+    def test_pasted_lines_are_one_value(self):
+        widget = self.open_editor('side')
+        mime = QtCore.QMimeData()
+        mime.setText('a' + chr(10) + 'b')
+        widget.insertFromMimeData(mime)
+        self.assertEqual(widget.text(), 'a b')
+        self.commit(widget)
+
+    def test_tokens_complete_in_it(self):
+        widget = self.open_editor('side')
+        widget.setFocus()
+        QTest.keyClicks(widget, '${cou')
+        popup = widget.completer.popup()
+        self.assertTrue(popup.isVisible())
+        widget.insert_completion('${count}')
+        self.assertEqual(widget.text(), '${count}')
+        self.commit(widget)
+
+    def test_a_comment_grows_too(self):
+        index = self.index('side', COLUMNS.comment)
+        self.table.edit(index)
+        app.processEvents()
+        widget = self.table.indexWidget(index)
+        self.assertIsInstance(widget, attr_editors.GrowingTextEdit)
+        widget.setFocus()
+        QTest.keyClicks(widget, 'the side the leg is on')
+        # The last column has no room to its right, so it has room to
+        # wrap in to its left.
+        QTest.keyClicks(widget, ', ' + self.LONG[:200])
+        cell = self.table.visualRect(index)
+        self.assertLess(widget.geometry().left(), cell.left())
+        self.assertGreaterEqual(widget.width(), min(
+            attr_editors.GrowingTextEdit.WRAP_WIDTH,
+            self.table.viewport().width()))
+        widget.setText('the side the leg is on')
+        QTest.keyClick(widget, QtCore.Qt.Key_Return)
+        app.processEvents()
+        self.assertEqual(self.model.get_node_attr_comment(
+            '/node', 'side', self.model.comp_layer),
+            'the side the leg is on')
+
+
+class Views(Base):
+    """The list editor shows values as the editor's view does, with the
+    view's own actions to switch it."""
+
+    def open_list(self):
+        dialog = Lists.open_list(self, 'joints')
+        dialog.item_list.set_values(['hip', attr_editors.parse_item(
+            '${side}_arm')])
+        dialog.check_host()
+        return dialog
+
+    def shown(self, dialog):
+        item_list = dialog.item_list
+        return [item_list.shown_text(row, text)
+                for row, text in enumerate(item_list.texts())]
+
+    def test_it_has_the_editors_view_buttons(self):
+        dialog = self.open_list()
+        actions = self.win.display_actions
+        self.assertEqual([button.defaultAction()
+                          for button in dialog.view_buttons],
+                         [actions.raw_action, actions.resolve_action,
+                          actions.cached_action])
+
+    def test_items_follow_the_view_wherever_it_is_switched(self):
+        dialog = self.open_list()
+        self.assertEqual(self.shown(dialog), ['hip', 'left_arm'])
+        dialog.view_buttons[0].click()
+        app.processEvents()
+        self.assertEqual(self.model.data_state, DATA_STATE.RAW)
+        self.assertEqual(self.shown(dialog), ['hip', '${side}_arm'])
+        self.model.data_state = DATA_STATE.RESOLVED
+        self.assertEqual(self.shown(dialog), ['hip', 'left_arm'])
+        # Typed, an item is as it is written.
+        self.assertEqual(dialog.item_list.texts()[1], '${side}_arm')
+
+    def test_the_text_line_follows_the_view(self):
+        dialog = Lists.open_list(self, 'made')
+        self.assertEqual(dialog.text_field.text(), '[5, 2]')
+        self.model.data_state = DATA_STATE.RAW
+        self.assertEqual(dialog.text_field.text(), '[${count}, 2]')
+
+    def test_cached_items_are_those_of_the_last_build(self):
+        dialog = Lists.open_list(self, 'joints')
+        with mock.patch.object(type(dialog), 'cached_value',
+                               return_value=['hip_jnt', 'knee_jnt']):
+            self.model.data_state = DATA_STATE.CACHED
+            self.assertEqual(self.shown(dialog), ['hip_jnt', 'knee_jnt'])
+            # Changed, it is not what was built.
+            dialog.item_list.add_values(['ankle'])
+            self.assertIsNone(dialog.item_list.cached_texts)
+            self.assertIn('not built as it is', dialog.status.text())
+
+
+class RawItems(Base):
+    """A list with raw text in it opens too, and is not set until the
+    raw items are made values."""
+
+    def setUp(self):
+        super(RawItems, self).setUp()
+        self.model.set_node_attr_value('/node', 'joints', '[hip, 1]',
+                                       self.model.target_layer)
+        app.processEvents()
+
+    def test_raw_items_are_found_in_any_list(self):
+        found = attr_editors.list_value("[foo, 'a, b', ${x}, (1, 2)]")
+        self.assertEqual([type(item).__name__ for item in found[0]],
+                         ['Raw', 'str', 'Token', 'tuple'])
+        self.assertEqual(attr_editors.list_value('(a + b,)')[1], True)
+        for text in ('[foo', '[a] + [b]', 'foo', '[1e999]'):
+            self.assertIsNone(attr_editors.list_value(text), text)
+
+    def test_it_opens_with_them_marked(self):
+        dialog = Lists.open_list(self, 'joints')
+        self.assertEqual(dialog.item_list.texts(), ['hip', '1'])
+        self.assertEqual(dialog.item_list.item_type('hip'), 'raw')
+        self.assertTrue(dialog.raw_banner.isVisibleTo(dialog))
+        self.assertIn('not allowed in a list: hip',
+                      dialog.raw_message.text())
+        self.assertFalse(dialog.changed())
+
+    def test_it_is_not_set_with_them_and_stays_open(self):
+        dialog = Lists.open_list(self, 'joints')
+        dialog.item_list.add_values([2])
+        dialog.accept()
+        self.assertTrue(dialog.isVisible())
+        self.assertEqual(self.value('joints'), '[hip, 1]')
+        self.assertEqual(dialog.item_list.texts(selected=True), ['hip'])
+        dialog.apply_now()
+        self.assertEqual(self.value('joints'), '[hip, 1]')
+
+    def test_make_text_fixes_them(self):
+        dialog = Lists.open_list(self, 'joints')
+        dialog.raw_fix_button.click()
+        self.assertFalse(dialog.raw_banner.isVisibleTo(dialog))
+        dialog.accept()
+        self.assertFalse(dialog.isVisible())
+        self.assertEqual(self.value('joints'), "['hip', 1]")
+
+    def test_one_edited_is_a_value_again(self):
+        dialog = Lists.open_list(self, 'joints')
+        dialog.item_list.item(0).setText("'hip'")
+        self.assertFalse(dialog.raw_banner.isVisibleTo(dialog))
+        dialog.accept()
+        self.assertEqual(self.value('joints'), "['hip', 1]")
+
+    def test_a_typed_list_with_them_fills_the_items(self):
+        dialog = Lists.open_list(self, 'pair')
+        dialog.text_field.setFocus()
+        dialog.text_field.selectAll()
+        QTest.keyClicks(dialog.text_field, '[a, 2]')
+        self.assertEqual(dialog.item_list.texts(), ['a', '2'])
+        self.assertTrue(dialog.raw_banner.isVisibleTo(dialog))
 
 
 if __name__ == '__main__':

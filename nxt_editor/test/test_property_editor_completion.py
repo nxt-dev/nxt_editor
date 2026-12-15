@@ -25,7 +25,8 @@ from nxt import DATA_STATE
 from nxt_editor import stage_model
 from nxt_editor.dockwidgets import code_completion
 from nxt_editor.dockwidgets.property_editor import (COLUMNS, PropertyEditor,
-                                                    TokenLineEdit)
+                                                    TokenLineEdit,
+                                                    TokenTextEdit)
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 
@@ -121,7 +122,7 @@ class TokenValues(Base):
             found.append(model.index(row, 0).data())
         return found
 
-    def test_values_edit_in_a_token_line_edit(self):
+    def test_values_edit_in_a_field_that_completes_tokens(self):
         table = self.editor.table_view
         view_model = table.model()
         index = view_model.index(0, COLUMNS.value)
@@ -130,7 +131,7 @@ class TokenValues(Base):
                                        QtWidgets.QStyleOptionViewItem(),
                                        index)
         self.addCleanup(editor.deleteLater)
-        self.assertIsInstance(editor, TokenLineEdit)
+        self.assertIsInstance(editor, TokenTextEdit)
         self.assertEqual(editor.node_path, '/rig')
 
     def test_completing_in_the_table_and_committing(self):
@@ -142,7 +143,7 @@ class TokenValues(Base):
         table.setFocus()
         table.edit(view_model.index(row, COLUMNS.value))
         app.processEvents()
-        edit = table.findChild(TokenLineEdit)
+        edit = table.findChild(TokenTextEdit)
         self.assertIsNotNone(edit, 'no value editor opened')
         edit.clear()
         self.type_into(edit, '${si')

@@ -22,10 +22,11 @@ from Qt import QtGui
 from Qt import QtCore
 
 # Internal
+from nxt import DATA_STATE
 from nxt.stage import determine_nxt_type
 from nxt_editor import (colors, theme, typed_keys, user_dir, vector_icons,
                         LOGGER_NAME)
-from nxt_editor.dialogs import NxtConfirmDialog, tool_button
+from nxt_editor.dialogs import NxtConfirmDialog, push_button, tool_button
 from nxt_editor.integration import hosts
 
 logger = logging.getLogger(LOGGER_NAME)
@@ -147,6 +148,120 @@ class NumberEdit(QtWidgets.QAbstractSpinBox):
         self.selectAll()
 
 
+class GrowingTextEdit(QtWidgets.QTextEdit):
+    """A table cell's text being typed, in a field that grows to show all
+    of it, as a spreadsheet's does: from the cell, wider as far as the
+    table's right edge, then wrapped and taller, over the rows below,
+    until it is set. Near the right edge it grows left too, for room to
+    wrap in, and near the bottom up. The cell and its row stay as they
+    are.
+
+    Return sets it, as in a line edit, and Escape leaves it. It reads and
+    is read as a QLineEdit is, with text and setText.
+    """
+    #: Inside the field, around the text.
+    MARGIN = 3
+    #: The least width it wraps in, when the text is wider than its cell.
+    WRAP_WIDTH = 360
+
+    #: Text was typed, not set: as QLineEdit's textEdited.
+    textEdited = QtCore.Signal(str)
+    #: Return was pressed: the text is to be set.
+    returnPressed = QtCore.Signal()
+
+    def __init__(self, parent=None):
+        super(GrowingTextEdit, self).__init__(parent)
+        self.setAcceptRichText(False)
+        self.setTabChangesFocus(True)
+        self.setWordWrapMode(QtGui.QTextOption.WrapAtWordBoundaryOrAnywhere)
+        self.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAsNeeded)
+        self.document().setDocumentMargin(self.MARGIN)
+        theme.style(self, 'QTextEdit { padding: 0px; border-radius: 0px; }')
+        #: The cell it was opened on, in its parent, see fit.
+        self.cell = None
+        # Set while the text is set rather than typed.
+        self._setting = False
+        self.textChanged.connect(self._changed)
+
+    def text(self):
+        return self.toPlainText()
+
+    def setText(self, text):
+        self._setting = True
+        try:
+            self.setPlainText(text)
+        finally:
+            self._setting = False
+        self.fit()
+
+    def cursorPosition(self):
+        return self.textCursor().position()
+
+    def setCursorPosition(self, position):
+        cursor = self.textCursor()
+        cursor.setPosition(min(position, len(self.text())))
+        self.setTextCursor(cursor)
+
+    def _changed(self):
+        if not self._setting:
+            self.textEdited.emit(self.text())
+        self.fit()
+
+    def keyPressEvent(self, event):
+        if (event.key() in (QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter) and
+                not event.modifiers() & ~QtCore.Qt.KeypadModifier):
+            event.accept()
+            self.returnPressed.emit()
+            return
+        super(GrowingTextEdit, self).keyPressEvent(event)
+
+    def insertFromMimeData(self, source):
+        # A value is one line: what is pasted on several is joined.
+        if source.hasText():
+            self.insertPlainText(' '.join(source.text().split('\n')))
+            return
+        super(GrowingTextEdit, self).insertFromMimeData(source)
+
+    def place(self, cell):
+        """Open on cell, a QRect in the parent, and fit the text."""
+        self.cell = QtCore.QRect(cell)
+        self.fit()
+
+    def fit(self):
+        """As big as the text needs, from the cell, within the parent."""
+        cell = self.cell
+        parent = self.parentWidget()
+        if cell is None or parent is None:
+            return
+        frame = self.frameWidth() * 2
+        # Measured on a copy: the field lays its own out to its width.
+        document = self.document().clone(self)
+        document.setDefaultFont(self.font())
+        # Its whole width on one line, with room for the cursor at the
+        # end, as far as the parent goes to the right. A cell near the
+        # right edge, the last column's, grows left too, to have room to
+        # wrap in.
+        document.setTextWidth(-1)
+        wanted = int(document.idealWidth()) + frame + 4
+        room = max(cell.width(), parent.width() - cell.left(),
+                   min(self.WRAP_WIDTH, parent.width()))
+        width = min(max(cell.width(), wanted), room)
+        left = max(0, min(cell.left(), parent.width() - width))
+        document.setTextWidth(width - frame)
+        wanted = int(document.size().height()) + frame
+        document.deleteLater()
+        height = min(max(cell.height(), wanted),
+                     max(cell.height(), parent.height()))
+        # Down over the rows below, and up when there is no room below.
+        top = cell.top()
+        if height > cell.height() and top + height > parent.height():
+            top = max(0, parent.height() - height)
+        self.setGeometry(left, top, width, height)
+        self.raise_()
+        self.ensureCursorVisible()
+
+
 class Token(str):
     """A list item that is a token outside of quotes, such as ${count} in
     [${count}, 1]. Its text is put in the value as it is, so the item
@@ -247,15 +362,132 @@ def read_literal(text):
     return put_back(literal_eval(''.join(out)))
 
 
+class Raw(str):
+    """A list item that is no value of its own, such as foo or a + b in
+    [foo, a + b, 1]: what makes the whole list raw text. It is kept as it
+    was typed, and a list holding one is not set, see ListEditor."""
+    def __repr__(self):
+        return str(self)
+
+
+#: Where a list's text opens, how it closes, and whether it is a tuple.
+LIST_ENDS = {'[': (']', False), '(': (')', True)}
+#: What opens a part of an item that its commas are inside of.
+OPENERS = {'[': ']', '(': ')', '{': '}'}
+
+
+def split_list(text):
+    """The text of each item of a list or tuple written as text, split on
+    its commas, whatever is in the items: [foo, 'a, b', ${x}] gives foo,
+    'a, b' and ${x}.
+
+    :return: (item texts, whether it is a tuple), or None when text is not
+        one list or tuple in brackets
+    :rtype: tuple or None
+    """
+    text = text.strip()
+    if len(text) < 2 or text[0] not in LIST_ENDS:
+        return None
+    end, is_tuple = LIST_ENDS[text[0]]
+    items = []
+    closers = [end]
+    quote = None
+    start = 1
+    i = 1
+    while i < len(text):
+        char = text[i]
+        if quote:
+            if char == '\\':
+                i += 2
+                continue
+            if text.startswith(quote, i):
+                i += len(quote)
+                quote = None
+                continue
+        elif char in '\'"':
+            triple = text[i:i + 3]
+            quote = triple if triple in ("'''", '"""') else char
+            i += len(quote)
+            continue
+        elif text.startswith(TOKEN_START, i):
+            token = token_end(text, i)
+            if token is None:
+                return None
+            i = token
+            continue
+        elif char in OPENERS:
+            closers.append(OPENERS[char])
+        elif char in ')]}':
+            if char != closers.pop():
+                return None
+            if not closers:
+                # The list's own end, which must be the text's.
+                if i != len(text) - 1:
+                    return None
+                items.append(text[start:i])
+                break
+        elif char == ',' and len(closers) == 1:
+            items.append(text[start:i])
+            start = i + 1
+        i += 1
+    else:
+        return None
+    items = [item.strip() for item in items]
+    # A comma after the last item, as (1,) has, and the empty [].
+    if items and not items[-1]:
+        items.pop()
+    if any(not item for item in items):
+        return None
+    return items, is_tuple
+
+
+def list_value(text):
+    """The items of a value's text that is a list or tuple, to edit in
+    the list editor: one Python reads, with tokens in it or not, or one
+    with raw text in it, which becomes Raw items.
+
+    :return: (items, whether it is a tuple), or None when it is none, or a
+        list that would not be written back as it is, see editable_list
+    :rtype: tuple or None
+    """
+    if not isinstance(text, str):
+        return None
+    try:
+        value = read_literal(text)
+    except NOT_LITERAL:
+        value = None
+    else:
+        if not isinstance(value, (list, tuple)) or not editable_list(text):
+            return None
+        return list(value), isinstance(value, tuple)
+    split = split_list(text)
+    if split is None:
+        return None
+    texts, is_tuple = split
+    items = []
+    for item in texts:
+        try:
+            value = Token(item) if is_token(item) else read_literal(item)
+            if repr(read_literal(repr(value))) != repr(value):
+                value = Raw(item)
+        except NOT_LITERAL:
+            value = Raw(item)
+        items.append(value)
+    return items, is_tuple
+
+
 def value_type(text):
     """The type a value's text reads as, named as the Property Editor's
-    Type column names them, a list or tuple with tokens in it too.
+    Type column names them, but list or tuple for one with tokens or raw
+    items in it, which opens in the list editor too.
 
     :rtype: str
     """
     name = determine_nxt_type(text)
-    if name == 'raw' and editable_list(text):
-        return type(read_literal(text)).__name__
+    if name == 'raw':
+        found = list_value(text)
+        if found is not None:
+            return 'tuple' if found[1] else 'list'
     return name
 
 
@@ -298,7 +530,7 @@ def item_text(value):
 
     :rtype: str
     """
-    if isinstance(value, Token):
+    if isinstance(value, (Token, Raw)):
         return str(value)
     if isinstance(value, str) and value.strip():
         parsed = parse_item(value)
@@ -350,9 +582,10 @@ def item_type(text):
 
 class ItemDelegate(QtWidgets.QStyledItemDelegate):
     """Draws a list's item as its place in the list, a dot in the color of
-    its type and its text, then what a token in it resolves to, and the
-    type named at the right when it is not a string. Items are typed in
-    the line edit line_edit makes.
+    its type, its text as the editor's view shows values, raw, resolved
+    or cached, and the type named at the right when it is not a string.
+    A raw item, which a list cannot hold, is drawn in the error color.
+    Items are typed in the line edit line_edit makes, raw.
 
     :param line_edit: line_edit(parent) giving a QLineEdit, or None for a
         plain one
@@ -363,8 +596,6 @@ class ItemDelegate(QtWidgets.QStyledItemDelegate):
     DOT_RADIUS = 3.5
     TEXT_X = 19      # where the text starts, from the gutter
     PAD = 8
-    #: Before what an item's tokens resolve to.
-    RESOLVED_MARK = '→ '
 
     def __init__(self, item_list, line_edit=None):
         super(ItemDelegate, self).__init__(item_list)
@@ -411,28 +642,14 @@ class ItemDelegate(QtWidgets.QStyledItemDelegate):
         note = self.item_list.missing_note if missing else (
             '' if kind == 'str' else kind)
         right = rect.right() - self.PAD
+        raw = kind == 'raw' and not missing
         if note:
             width = QtGui.QFontMetrics(small).horizontalAdvance(note)
-            painter.setPen(faint)
+            painter.setPen(theme.color(theme.ERROR) if raw and not selected
+                           else faint)
             painter.drawText(
                 QtCore.QRect(right - width, rect.top(), width, rect.height()),
                 QtCore.Qt.AlignVCenter | QtCore.Qt.AlignRight, note)
-            right -= width + self.PAD
-        # What it resolves to, beside it and never more than half the row.
-        resolved = self.item_list.resolved.get(text)
-        if resolved is not None:
-            shown = self.RESOLVED_MARK + resolved
-            painter.setFont(option.font)
-            # As drawn: the arrow can come from another font than the text.
-            metrics = painter.fontMetrics()
-            room = max(0, right - left - self.TEXT_X)
-            width = min(metrics.boundingRect(shown).width() + 2,
-                        room // 2)
-            painter.setPen(theme.color(theme.TEXT_DIM))
-            painter.drawText(
-                QtCore.QRect(right - width, rect.top(), width, rect.height()),
-                QtCore.Qt.AlignVCenter | QtCore.Qt.AlignLeft,
-                metrics.elidedText(shown, QtCore.Qt.ElideRight, width))
             right -= width + self.PAD
         font = QtGui.QFont(option.font)
         font.setItalic(missing)
@@ -441,16 +658,20 @@ class ItemDelegate(QtWidgets.QStyledItemDelegate):
             color = theme.color(theme.TEXT_DIM)
         elif selected:
             color = QtGui.QColor(QtCore.Qt.white)
+        elif raw:
+            color = theme.color(theme.ERROR)
         else:
             color = theme.color(theme.TEXT)
         painter.setPen(color)
         text_rect = QtCore.QRect(left + self.TEXT_X, rect.top(),
                                  max(0, right - left - self.TEXT_X),
                                  rect.height())
+        # As the editor's view shows values: raw, resolved or cached.
+        shown = self.item_list.shown_text(index.row(), text)
         painter.drawText(
             text_rect, QtCore.Qt.AlignVCenter | QtCore.Qt.AlignLeft,
             QtGui.QFontMetrics(font).elidedText(
-                text, QtCore.Qt.ElideMiddle, text_rect.width()))
+                shown, QtCore.Qt.ElideMiddle, text_rect.width()))
         painter.restore()
 
     def createEditor(self, parent, option, index):
@@ -491,6 +712,13 @@ class ItemList(QtWidgets.QListWidget):
         self.missing_note = 'not in the scene'
         #: What the texts of the items with tokens resolve to, by text.
         self.resolved = {}
+        #: The texts of the items that are raw, see Raw.
+        self.raw_texts = set()
+        #: How values are shown, as the editor's view: a DATA_STATE.
+        self.view = DATA_STATE.RAW
+        #: The text of each item as the last build left it, by row, in the
+        #: cached view, or None when there is none for these items.
+        self.cached_texts = None
         #: Above 0 while several items change as one, see batch.
         self.batching = 0
         # The blank item being typed, see edit_new.
@@ -647,6 +875,8 @@ class ItemList(QtWidgets.QListWidget):
 
         :rtype: QtWidgets.QListWidgetItem
         """
+        if isinstance(value, Raw):
+            self.raw_texts.add(str(value))
         item = QtWidgets.QListWidgetItem(item_text(value))
         # Not a drop target itself, so a drag lands between items.
         item.setFlags(QtCore.Qt.ItemIsEnabled | QtCore.Qt.ItemIsSelectable |
@@ -695,6 +925,8 @@ class ItemList(QtWidgets.QListWidget):
         self.scrollToItem(items[-1])
 
     def set_values(self, values):
+        self.raw_texts = set(str(value) for value in values
+                             if isinstance(value, Raw))
         with self.batch():
             self.clear()
             for value in values:
@@ -722,18 +954,72 @@ class ItemList(QtWidgets.QListWidget):
 
         :rtype: list
         """
-        return [parse_item(text) for text in self.texts() if text.strip()]
+        return [Raw(text) if text in self.raw_texts else parse_item(text)
+                for text in self.texts() if text.strip()]
+
+    def raw_items(self):
+        """The items that are raw, which a list cannot hold, see Raw.
+
+        :rtype: list
+        """
+        items = [self.item(row) for row in range(self.count())]
+        return [item for item in items if item.text() in self.raw_texts]
+
+    def make_raw_strings(self):
+        """Make every raw item the string its text is, as a name typed in
+        an item is."""
+        if self.raw_texts:
+            self.raw_texts = set()
+            self.viewport().update()
 
     def item_type(self, text):
-        """The type an item's text stands for, see item_type. A token's
-        is that of what it resolves to, raw until it is resolved.
+        """The type an item's text stands for, see item_type: raw for a
+        raw item, and for a token that of what it resolves to.
 
         :rtype: str
         """
+        if text in self.raw_texts:
+            return 'raw'
         if not is_token(text):
             return item_type(text)
         resolved = self.resolved.get(text)
-        return 'raw' if resolved is None else item_type(resolved)
+        return 'token' if resolved is None else item_type(resolved)
+
+    def shown_text(self, row, text):
+        """An item's text as the view shows values: as typed in the raw
+        view, resolved in the resolved view, and as the last build left
+        it in the cached view, resolved when it has not been built.
+
+        :rtype: str
+        """
+        if self.view == DATA_STATE.RAW:
+            return text
+        cached = self.cached_texts
+        if (self.view == DATA_STATE.CACHED and cached is not None and
+                row < len(cached)):
+            return cached[row]
+        return self.resolved_text(text)
+
+    def viewportEvent(self, event):
+        # An item shown other than as it is typed says how it is typed.
+        if event.type() == QtCore.QEvent.ToolTip:
+            item = self.itemAt(event.pos())
+            if item is not None:
+                row = self.row(item)
+                text = item.text()
+                tip = None
+                if text in self.raw_texts:
+                    tip = ('Raw: a list cannot hold this as it is. Quote '
+                           'it to make it text, or edit it.')
+                elif self.shown_text(row, text) != text:
+                    tip = 'As typed: ' + text
+                elif self.resolved_text(text) != text:
+                    tip = 'Resolves to: ' + self.resolved_text(text)
+                if tip:
+                    QtWidgets.QToolTip.showText(event.globalPos(), tip,
+                                                self.viewport())
+                    return True
+        return super(ItemList, self).viewportEvent(event)
 
     def resolved_text(self, text):
         """What an item's text resolves to, the text itself when it has
@@ -864,7 +1150,7 @@ class ListEditor(QtWidgets.QDialog):
     """
 
     def __init__(self, stage_model, node_path, attr_name, value,
-                 parent=None, line_edit=None):
+                 parent=None, line_edit=None, view_actions=()):
         """
         :param stage_model: StageModel of the graph
         :param node_path: path of the node the attribute is on
@@ -872,6 +1158,8 @@ class ListEditor(QtWidgets.QDialog):
         :param value: the attribute's value, as raw text
         :param line_edit: line_edit(parent) giving the QLineEdit an item
             is typed in, to complete tokens in it for one
+        :param view_actions: the editor's actions that show values raw,
+            resolved or cached, given a button each here
         """
         super(ListEditor, self).__init__(parent)
         self.stage_model = stage_model
@@ -886,13 +1174,9 @@ class ListEditor(QtWidgets.QDialog):
         self.typed = None
         # Set while text_field fills the items, see text_edited.
         self.typing = False
-        try:
-            parsed = read_literal(value)
-        except NOT_LITERAL:
-            parsed = []
-        if isinstance(parsed, (list, tuple)):
-            self.is_tuple = isinstance(parsed, tuple)
-            self.original = list(parsed)
+        found = list_value(value)
+        if found is not None:
+            self.original, self.is_tuple = found
         kind = 'tuple' if self.is_tuple else 'list'
         host = hosts.current()
         #: The host to add the selection of, None when there is none.
@@ -926,6 +1210,16 @@ class ListEditor(QtWidgets.QDialog):
         self.kind.setFont(theme.font(theme.SMALL_PX))
         theme.style(self.kind, 'color: {TEXT_DIM};')
         title_row.addWidget(self.kind)
+        # The editor's own view actions, so switching here switches the
+        # editor too, and either way the items follow.
+        self.view_buttons = []
+        if view_actions:
+            title_row.addSpacing(8)
+        for action in view_actions:
+            button = tool_button(self, action.icon(), action.toolTip())
+            button.setDefaultAction(action)
+            title_row.addWidget(button)
+            self.view_buttons.append(button)
         self.node = QtWidgets.QLabel(node_path, self)
         self.node.setTextFormat(QtCore.Qt.PlainText)
         self.node.setFont(theme.font(theme.SMALL_PX))
@@ -1007,6 +1301,30 @@ class ListEditor(QtWidgets.QDialog):
         layout.addLayout(tools)
         layout.addWidget(self.item_list, 1)
 
+        # Shown while there are raw items, which the list cannot be set
+        # with, and the one click that makes them text.
+        self.raw_banner = QtWidgets.QFrame(self)
+        self.raw_banner.setObjectName('RawItems')
+        theme.style(self.raw_banner,
+                    'QFrame#RawItems { border: 1px solid {ERROR}; '
+                    'border-radius: 4px; }')
+        banner = QtWidgets.QHBoxLayout(self.raw_banner)
+        banner.setContentsMargins(8, 6, 6, 6)
+        banner.setSpacing(8)
+        self.raw_message = QtWidgets.QLabel(self.raw_banner)
+        self.raw_message.setTextFormat(QtCore.Qt.PlainText)
+        self.raw_message.setWordWrap(True)
+        self.raw_message.setFont(theme.font(theme.SMALL_PX))
+        theme.style(self.raw_message, 'color: {ERROR}; border: none;')
+        banner.addWidget(self.raw_message, 1)
+        self.raw_fix_button = push_button(
+            self.raw_banner, 'Make Text',
+            'Quote the raw items, so each is the text it shows',
+            self.make_raw_text)
+        banner.addWidget(self.raw_fix_button)
+        self.raw_banner.setVisible(False)
+        layout.addWidget(self.raw_banner)
+
         # The whole value as text, typed or pasted as in any other field.
         if line_edit is None:
             self.text_field = QtWidgets.QLineEdit(self)
@@ -1020,6 +1338,8 @@ class ListEditor(QtWidgets.QDialog):
             'is typed.')
         self.text_field.textEdited.connect(self.text_edited)
         self.text_field.editingFinished.connect(self.show_text)
+        # Typed raw, shown as the view shows values while not typed in.
+        self.text_field.installEventFilter(self)
         layout.addWidget(self.text_field)
 
         self.buttons = QtWidgets.QDialogButtonBox(
@@ -1053,11 +1373,92 @@ class ListEditor(QtWidgets.QDialog):
             signal.connect(self.list_changed)
         self.item_list.itemSelectionChanged.connect(self.selection_changed)
         self.item_list.batch_done.connect(self.list_changed)
-        self.show_text()
+        stage_model.data_state_changed.connect(self.view_changed)
+        self.view_changed()
         self.check_host()
 
     def tool(self, icon, tip, slot):
         return tool_button(self, icon, tip, slot)
+
+    def eventFilter(self, watched, event):
+        if watched is self.text_field:
+            if event.type() == QtCore.QEvent.FocusIn:
+                self.show_text(raw=True)
+            elif event.type() == QtCore.QEvent.FocusOut:
+                QtCore.QTimer.singleShot(0, self.show_text)
+        return super(ListEditor, self).eventFilter(watched, event)
+
+    def view_changed(self, *args):
+        """Show the values as the editor's view does, raw, resolved or
+        cached, as it is switched here or anywhere else."""
+        try:
+            view = self.stage_model.data_state
+        except RuntimeError:
+            # Closed and deleted.
+            return
+        self.item_list.view = view
+        self.update_cached()
+        self.item_list.viewport().update()
+        self.show_text()
+        self.refresh()
+
+    def cached_value(self):
+        """The attribute's value as the last build left it, None when
+        there is none.
+        """
+        try:
+            return self.stage_model.get_node_attr_value(
+                self.node_path, self.attr_name,
+                data_state=DATA_STATE.CACHED)
+        except Exception:
+            logger.debug('No cached ' + self.attr_name, exc_info=True)
+            return None
+
+    def cached_matches(self):
+        """Whether the items are those the cached value was built from,
+        so the cached value is theirs: the list as last applied.
+
+        :rtype: bool
+        """
+        return (self.typed is None and
+                repr(self.item_list.values()) == repr(self.original))
+
+    def update_cached(self):
+        """Fill in each item's cached text, in the cached view, when the
+        build left a list for these items, one for each."""
+        item_list = self.item_list
+        item_list.cached_texts = None
+        if item_list.view != DATA_STATE.CACHED or not self.cached_matches():
+            return
+        cached = self.cached_value()
+        if (isinstance(cached, (list, tuple)) and
+                len(cached) == item_list.count()):
+            item_list.cached_texts = [item_text(value) for value in cached]
+
+    def raw_items(self):
+        """The items the list cannot be set with, blank ones aside."""
+        return [item for item in self.item_list.raw_items()
+                if item.text().strip()]
+
+    def make_raw_text(self):
+        """Make the raw items text, the one fix for them."""
+        self.item_list.make_raw_strings()
+        self.list_changed()
+
+    def blocked(self):
+        """Whether the list cannot be set as it is, for raw items in it,
+        which are then selected and shown. The dialog stays open.
+
+        :rtype: bool
+        """
+        raw = self.raw_items()
+        if not raw or self.typed is not None:
+            return False
+        self.item_list.select_items(raw)
+        self.item_list.setFocus()
+        self.refresh()
+        QtWidgets.QApplication.beep()
+        return True
 
     def event(self, event):
         # Back from the host, where what there is may have changed.
@@ -1074,28 +1475,46 @@ class ListEditor(QtWidgets.QDialog):
         if not self.typing:
             # The items were changed, so they are the value again.
             self.typed = None
-            self.show_text()
+        self.update_cached()
+        self.item_list.viewport().update()
+        self.show_text()
         self.host_timer.start()
         self.refresh()
 
-    def show_text(self):
-        """Put the value as it is now in text_field, unless what is typed
-        there is not a list, which stays as it was typed."""
-        if self.typed is None and not self.typing:
-            self.text_field.setText(self.value_text())
+    def show_text(self, raw=False):
+        """Put the value as it is now in text_field, as the view shows
+        values, or as it is typed while it is typed in, unless what is
+        typed there is not a list, which stays as it was typed.
+
+        :param raw: as it is typed, whatever the view
+        """
+        if self.typed is not None or self.typing:
+            return
+        text = self.value_text()
+        view = self.item_list.view
+        if raw or self.text_field.hasFocus() or view == DATA_STATE.RAW:
+            pass
+        elif (view == DATA_STATE.CACHED and self.cached_matches() and
+                self.cached_value() is not None):
+            text = repr(self.cached_value())
+        elif TOKEN_START in text:
+            try:
+                text = str(self.stage_model.resolve(self.node_path, text))
+            except Exception:
+                logger.debug('Could not resolve ' + text, exc_info=True)
+        if self.text_field.text() != text:
+            self.text_field.setText(text)
 
     def text_edited(self, text):
-        """Fill the items from a list typed or pasted in text_field."""
-        try:
-            value = read_literal(text.strip())
-        except NOT_LITERAL:
-            value = None
-        if isinstance(value, (list, tuple)) and editable_list(text.strip()):
+        """Fill the items from a list typed or pasted in text_field: one
+        with raw items too, which are shown to be fixed."""
+        found = list_value(text.strip())
+        if found is not None:
             self.typed = None
-            self.is_tuple = isinstance(value, tuple)
+            values, self.is_tuple = found
             self.typing = True
             try:
-                self.item_list.set_values(value)
+                self.item_list.set_values(values)
             finally:
                 self.typing = False
         else:
@@ -1164,7 +1583,21 @@ class ListEditor(QtWidgets.QDialog):
                     if text in item_list.missing])
         if gone:
             parts.append('{} {}'.format(gone, item_list.missing_note))
+        if (item_list.view == DATA_STATE.CACHED and
+                item_list.cached_texts is None and count):
+            parts.append('not built as it is' if self.cached_value()
+                         is not None else 'not built yet')
         self.status.setText(', '.join(parts))
+        raw = [] if self.typed is not None else self.raw_items()
+        if raw:
+            names = ', '.join(item.text() for item in raw[:3])
+            if len(raw) > 3:
+                names += ' and {} more'.format(len(raw) - 3)
+            self.raw_message.setText(
+                'Raw values are not allowed in a list: {}. Make them '
+                'text, or edit each into a value, such as a quoted name, '
+                'a number or a token.'.format(names))
+        self.raw_banner.setVisible(bool(raw))
         self.remove_button.setEnabled(bool(rows))
         self.up_button.setEnabled(bool(rows) and rows[0] > 0)
         self.down_button.setEnabled(
@@ -1234,6 +1667,8 @@ class ListEditor(QtWidgets.QDialog):
     def accept(self):
         # An item still being typed is taken as it is.
         self.item_list.setFocus()
+        if self.changed() and self.blocked():
+            return
         if self.changed() and not self.apply():
             # Nothing to set it on: the list is not thrown away unasked.
             if not self.confirm_discard(
@@ -1267,6 +1702,8 @@ class ListEditor(QtWidgets.QDialog):
     def apply_now(self):
         """Set the attribute and stay open on the list as it is."""
         self.item_list.setFocus()
+        if self.changed() and self.blocked():
+            return
         if self.apply():
             self.applied_text = self.value_text()
             if self.typed is None:

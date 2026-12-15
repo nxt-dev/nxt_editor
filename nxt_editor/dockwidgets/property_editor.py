@@ -1798,7 +1798,7 @@ class PropertyModel(QtCore.QAbstractTableModel):
         except IndexError:
             return None
         if (not isinstance(raw, str) or tokens.TOKEN_PREFIX not in raw or
-                attr_editors.editable_list(raw)):
+                attr_editors.list_value(raw) is not None):
             return raw
         try:
             resolved = self.attr_data_resolved[row]
@@ -1960,6 +1960,9 @@ class AttrsTableView(QtWidgets.QTableView):
         self.setItemDelegateForColumn(COLUMNS.value, self.value_delegate)
         self.steady_delegate = SteadyHoverDelegate(self)
         self.setItemDelegate(self.steady_delegate)
+        # A comment, however long, is typed where all of it shows.
+        self.comment_delegate = GrowingTextDelegate(self)
+        self.setItemDelegateForColumn(COLUMNS.comment, self.comment_delegate)
         self.type_delegate = TypeDelegate(self)
         self.setItemDelegateForColumn(COLUMNS.nxt_type, self.type_delegate)
         # The layer each row's value comes from, as a color in the row
@@ -2178,19 +2181,20 @@ def node_path_completer(model, parent=None):
     return completer
 
 
-class TokenLineEdit(QtWidgets.QLineEdit):
-    """An attribute value being typed, completing ${ tokens the way the
-    code editor does: ${ offers the node's attributes and the token
+class TokenCompletion(object):
+    """Completes ${ tokens in a field with a QLineEdit's text, setText,
+    cursorPosition, setCursorPosition, cursorRect and textEdited, the way
+    the code editor does: ${ offers the node's attributes and the token
     prefixes, ${/ every node path, and ${/some/node. that node's
     attributes as whole tokens. Choosing one swaps it in for what was
-    typed of it, wherever it is in the value.
+    typed of it, wherever it is in the value. See TokenLineEdit and
+    TokenTextEdit.
     """
 
     # The token being typed, up to the cursor.
     PREFIX_RE = re.compile(r'\$\{[^{}\s]*$')
 
-    def __init__(self, stage_model, node_path, parent=None):
-        super(TokenLineEdit, self).__init__(parent)
+    def setup_completion(self, stage_model, node_path):
         self.stage_model = stage_model
         self.node_path = node_path
         self.completer = QtWidgets.QCompleter(self)
@@ -2260,6 +2264,36 @@ class TokenLineEdit(QtWidgets.QLineEdit):
             after = after[len(tokens.TOKEN_SUFFIX):]
         self.setText(text[:start] + completion + after)
         self.setCursorPosition(start + len(completion))
+        # Chosen, so the keys are the field's again.
+        self.completer.popup().hide()
+
+
+class TokenLineEdit(TokenCompletion, QtWidgets.QLineEdit):
+    """An attribute value typed on one line, completing tokens, see
+    TokenCompletion."""
+
+    def __init__(self, stage_model, node_path, parent=None):
+        QtWidgets.QLineEdit.__init__(self, parent)
+        self.setup_completion(stage_model, node_path)
+
+
+class TokenTextEdit(TokenCompletion, attr_editors.GrowingTextEdit):
+    """An attribute value typed in a field that grows to show all of it,
+    see GrowingTextEdit, completing tokens, see TokenCompletion."""
+
+    def __init__(self, stage_model, node_path, parent=None):
+        attr_editors.GrowingTextEdit.__init__(self, parent)
+        self.setup_completion(stage_model, node_path)
+
+    def keyPressEvent(self, event):
+        # What picks a completion is the completer's while it shows them.
+        if (self.completer.popup().isVisible() and event.key() in (
+                QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter,
+                QtCore.Qt.Key_Escape, QtCore.Qt.Key_Tab,
+                QtCore.Qt.Key_Backtab)):
+            event.ignore()
+            return
+        attr_editors.GrowingTextEdit.keyPressEvent(self, event)
 
 
 class SteadyHoverDelegate(QtWidgets.QStyledItemDelegate):
@@ -2275,6 +2309,43 @@ class SteadyHoverDelegate(QtWidgets.QStyledItemDelegate):
             option = QtWidgets.QStyleOptionViewItem(option)
             option.state &= ~QtWidgets.QStyle.State_MouseOver
         super(SteadyHoverDelegate, self).paint(painter, option, index)
+
+
+class GrowingTextDelegate(SteadyHoverDelegate):
+    """Text is typed in a field that grows to show all of it, see
+    attr_editors.GrowingTextEdit, which Return sets."""
+
+    def createEditor(self, parent, option, index):
+        return self.growing(attr_editors.GrowingTextEdit(parent))
+
+    def growing(self, editor):
+        """Set editor, a GrowingTextEdit, as Return is pressed in it."""
+        def finished():
+            self.commitData.emit(editor)
+            self.closeEditor.emit(
+                editor, QtWidgets.QAbstractItemDelegate.SubmitModelCache)
+        editor.returnPressed.connect(finished)
+        return editor
+
+    def updateEditorGeometry(self, editor, option, index):
+        if isinstance(editor, attr_editors.GrowingTextEdit):
+            editor.place(option.rect)
+            return
+        super(GrowingTextDelegate, self).updateEditorGeometry(
+            editor, option, index)
+
+    def setEditorData(self, editor, index):
+        if isinstance(editor, attr_editors.GrowingTextEdit):
+            editor.setText(index.data(QtCore.Qt.EditRole) or '')
+            editor.selectAll()
+            return
+        super(GrowingTextDelegate, self).setEditorData(editor, index)
+
+    def setModelData(self, editor, model, index):
+        if isinstance(editor, attr_editors.GrowingTextEdit):
+            model.setData(index, editor.text(), QtCore.Qt.EditRole)
+            return
+        super(GrowingTextDelegate, self).setModelData(editor, model, index)
 
 
 class TypeDelegate(SteadyHoverDelegate):
@@ -2326,18 +2397,18 @@ class TypeDelegate(SteadyHoverDelegate):
         return QtCore.QSize(max(size.width(), width), size.height())
 
 
-class AttrValueDelegate(SteadyHoverDelegate):
+class AttrValueDelegate(GrowingTextDelegate):
     """Edits attribute values by their type, see attr_editors: a number
     in a field with arrows to step it and a list or a tuple in a dialog of
     its items. Anything else is typed in a TokenLineEdit, which the number
     field types in too, so tokens and node paths complete in both.
 
-    A number shows arrows under the mouse that step it with a click, as a
-    True or False has a check box to click, and a check box has room
-    between it and its text. With attr_editors.by_type off, every value
-    is typed as text.
+    A number has arrows before it that step it with a click, where a
+    True or False has its check box to click, with the same room between
+    them and the value's text, so the two line up. With
+    attr_editors.by_type off, every value is typed as text.
     """
-    #: Between a check box and the value's text.
+    #: Between a check box or a number's arrows and the value's text.
     CHECK_GAP = 12
     #: The width of the arrows a number is stepped with.
     ARROWS_WIDTH = 16
@@ -2375,34 +2446,51 @@ class AttrValueDelegate(SteadyHoverDelegate):
                 attr_editors.text_number(
                     index.data(TYPED_ROLE) or '') is not None)
 
+    @staticmethod
+    def check_rect(option):
+        """Where a check box is drawn in a cell, whether it has one."""
+        opt = QtWidgets.QStyleOptionViewItem(option)
+        opt.features |= QtWidgets.QStyleOptionViewItem.HasCheckIndicator
+        widget = opt.widget
+        style = widget.style() if widget else QtWidgets.QApplication.style()
+        return style.subElementRect(
+            QtWidgets.QStyle.SE_ItemViewItemCheckIndicator, opt, widget)
+
     def arrows_rect(self, option):
-        rect = QtCore.QRect(option.rect)
-        rect.setLeft(rect.right() - self.ARROWS_WIDTH + 1)
-        return rect
+        """Where a number's arrows are: in the cell's whole height, at
+        the left, centered where a check box is."""
+        check = self.check_rect(option)
+        width = max(check.width(), self.ARROWS_WIDTH)
+        return QtCore.QRect(check.center().x() - width // 2 + 1,
+                            option.rect.top(), width, option.rect.height())
 
     def initStyleOption(self, option, index):
         super(AttrValueDelegate, self).initStyleOption(option, index)
-        # A check box's text is drawn in paint, further from it.
-        if option.features & QtWidgets.QStyleOptionViewItem.HasCheckIndicator:
+        # The text after a check box or a number's arrows is drawn in
+        # paint, further from them.
+        if (option.features &
+                QtWidgets.QStyleOptionViewItem.HasCheckIndicator or
+                self.steps(index)):
             option.text = ''
 
     def paint(self, painter, option, index):
         hovered = bool(option.state & QtWidgets.QStyle.State_MouseOver)
         super(AttrValueDelegate, self).paint(painter, option, index)
         if index.data(QtCore.Qt.CheckStateRole) is not None:
-            self.paint_check_text(painter, option, index)
-        if hovered and self.steps(index):
-            self.paint_arrows(painter, option)
+            self.paint_text_after(painter, option, index,
+                                  self.check_rect(option).right())
+        elif self.steps(index):
+            arrows = self.arrows_rect(option)
+            self.paint_arrows(painter, option, arrows, hovered)
+            self.paint_text_after(painter, option, index, arrows.right())
 
-    def paint_check_text(self, painter, option, index):
+    def paint_text_after(self, painter, option, index, right):
+        """Draw the value's text after what is at the cell's left up to
+        right, a check box or a number's arrows."""
         opt = QtWidgets.QStyleOptionViewItem(option)
         QtWidgets.QStyledItemDelegate.initStyleOption(self, opt, index)
-        widget = opt.widget
-        style = widget.style() if widget else QtWidgets.QApplication.style()
-        check = style.subElementRect(
-            QtWidgets.QStyle.SE_ItemViewItemCheckIndicator, opt, widget)
         rect = QtCore.QRect(opt.rect)
-        rect.setLeft(check.right() + 1 + self.CHECK_GAP)
+        rect.setLeft(right + 1 + self.CHECK_GAP)
         rect.setRight(rect.right() - 3)
         if opt.state & QtWidgets.QStyle.State_Selected:
             color = opt.palette.color(QtGui.QPalette.HighlightedText)
@@ -2417,12 +2505,17 @@ class AttrValueDelegate(SteadyHoverDelegate):
                 opt.text, QtCore.Qt.ElideRight, rect.width()))
         painter.restore()
 
-    def paint_arrows(self, painter, option):
-        """Up and down arrows at the cell's right, on a ground of their
-        own so they read over the value's text."""
-        rect = self.arrows_rect(option)
+    def paint_arrows(self, painter, option, rect, hovered):
+        """Up and down arrows in rect, the one under the mouse lit, on a
+        ground of their own while the row is."""
         painter.save()
-        painter.fillRect(rect, theme.color(theme.RAISED))
+        if hovered:
+            ground = QtCore.QRect(rect.left(), rect.top() + 2, rect.width(),
+                                  rect.height() - 4)
+            painter.setRenderHint(QtGui.QPainter.Antialiasing)
+            painter.setPen(QtCore.Qt.NoPen)
+            painter.setBrush(theme.color(theme.RAISED))
+            painter.drawRoundedRect(ground, 3, 3)
         mouse = option.widget.mapFromGlobal(QtGui.QCursor.pos()) if (
             option.widget) else QtCore.QPoint(-1, -1)
         half = rect.height() // 2
@@ -2502,7 +2595,7 @@ class AttrValueDelegate(SteadyHoverDelegate):
         # A list from a token is edited as what it resolves to.
         value = index.data(TYPED_ROLE)
         if (nxt_type in attr_editors.LIST_TYPES and
-                not attr_editors.editable_list(value)):
+                attr_editors.list_value(value) is None):
             nxt_type = 'raw'
         if nxt_type in attr_editors.LIST_TYPES:
             attr_name = index.sibling(index.row(), COLUMNS.name).data(
@@ -2511,13 +2604,15 @@ class AttrValueDelegate(SteadyHoverDelegate):
             QtCore.QTimer.singleShot(0, partial(self.edit_list, attr_name,
                                                 value))
             return None
-        line_edit = TokenLineEdit(editor.stage_model, editor.node_path,
-                                  parent)
         # A number from a token is typed as its token, which its arrows
-        # in the cell step past.
+        # in the cell step past. Text, however long, is typed in a field
+        # that grows to show all of it.
         raw_type = determine_nxt_type(index.data(QtCore.Qt.EditRole))
         if as_text or raw_type not in attr_editors.NUMBER_TYPES:
-            return line_edit
+            return self.growing(TokenTextEdit(
+                editor.stage_model, editor.node_path, parent))
+        line_edit = TokenLineEdit(editor.stage_model, editor.node_path,
+                                  parent)
         number_edit = attr_editors.NumberEdit(parent)
         number_edit.setLineEdit(line_edit)
         return number_edit
@@ -2534,6 +2629,19 @@ class AttrValueDelegate(SteadyHoverDelegate):
             model.setData(index, editor.text(), QtCore.Qt.EditRole)
             return
         super(AttrValueDelegate, self).setModelData(editor, model, index)
+
+    def view_actions(self):
+        """The editor's actions that show values raw, resolved or
+        cached, for the list editor to switch the view with too.
+
+        :rtype: list
+        """
+        display = getattr(self.property_editor.main_window,
+                          'display_actions', None)
+        if display is None:
+            return []
+        return [display.raw_action, display.resolve_action,
+                display.cached_action]
 
     def edit_list(self, attr_name, value):
         """Open the list editor on one of the node's attributes, in place
@@ -2557,7 +2665,8 @@ class AttrValueDelegate(SteadyHoverDelegate):
             editor.stage_model, editor.node_path, attr_name, value,
             parent=editor,
             line_edit=partial(TokenLineEdit, editor.stage_model,
-                              editor.node_path))
+                              editor.node_path),
+            view_actions=self.view_actions())
         self.list_editor.show()
         self.list_editor.raise_()
         self.list_editor.activateWindow()

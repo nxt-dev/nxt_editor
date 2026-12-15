@@ -1539,7 +1539,8 @@ class DisplayActions(NxtActionContainer):
         self.raw_action = NxtAction(text='Raw View', parent=self)
         self.raw_action.setShortcut('Q')
         self.raw_action.setShortcutContext(QtCore.Qt.WindowShortcut)
-        self.raw_action.setToolTip('Toggle editor view')
+        self.raw_action.setToolTip(
+            'Raw View (Q): values as they are typed, tokens and all')
         self.raw_action.setWhatsThis('Displays raw editor values for this tab.')
         self.raw_action.setCheckable(True)
         self.ag_data_state.addAction(self.raw_action)
@@ -1554,7 +1555,8 @@ class DisplayActions(NxtActionContainer):
                                         parent=self)
         self.resolve_action.setShortcut('W')
         self.resolve_action.setShortcutContext(QtCore.Qt.WindowShortcut)
-        self.resolve_action.setToolTip('Toggle resolved view')
+        self.resolve_action.setToolTip(
+            'Resolved View (W): values with their tokens resolved')
         self.resolve_action.setWhatsThis('Displays resolved values for this '
                                          'tab.')
         self.resolve_action.setCheckable(True)
@@ -1570,7 +1572,8 @@ class DisplayActions(NxtActionContainer):
                                        parent=self)
         self.cached_action.setShortcut('E')
         self.cached_action.setShortcutContext(QtCore.Qt.WindowShortcut)
-        self.cached_action.setToolTip('Toggle cached view')
+        self.cached_action.setToolTip(
+            'Cached View (E): values as the last build left them')
         self.cached_action.setWhatsThis('Displays cached values for this '
                                         'tab.')
         self.cached_action.setCheckable(True)

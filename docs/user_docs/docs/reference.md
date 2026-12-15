@@ -1163,8 +1163,9 @@ default and remembered with your preferences.
 Double click a value to edit it. What opens depends on the value's
 **Type**, which is what its text reads as:
 
-- **int** and **float** show small arrows at the right of the value while
-  the mouse is over it. Click them to step the value without opening it.
+- **int** and **float** have small arrows before the value, where True
+  and False have their check box. Click them to step the value without
+  opening it.
   Double clicked, a number opens in a field with arrows. The arrows, the
   arrow keys and the mouse wheel step an int by 1 and a float by 0.1, and
   `Page Up` and `Page Down` by ten times that. Anything can still be typed
@@ -1192,8 +1193,15 @@ Double click a value to edit it. What opens depends on the value's
     - Right click for the rest: **Duplicate** (`Ctrl+D`), **Sort A to Z**,
       which keeps `arm_2` before `arm_10`, **Reverse** and **Remove
       Duplicates**.
-    - An item with a token in it, such as `${side}_arm`, shows what it
-      resolves to on the node beside it, as in `${side}_arm  → left_arm`.
+    - Items show as the editor's view shows values. The three buttons
+      at the top right are the editor's own **Raw**, **Resolved** and
+      **Cached View**, so switching there or here (or with `Q`, `W` and
+      `E` in the editor) switches both. In the Resolved View an item
+      such as `${side}_arm` shows `left_arm`, and hovering it shows how
+      it is typed. In the Cached View the items are as the last build
+      left them, while the list is as it was built. Editing an item
+      always edits it as it is typed, tokens and all. The line under the
+      items follows the view too, and is as typed while you type in it.
     - An item that is only a token, such as `${count}`, is put in the
       list as a token, `[${count}, 2]`, so it takes the type of what it
       resolves to, as a value that is only a token does: an int here,
@@ -1203,6 +1211,12 @@ Double click a value to edit it. What opens depends on the value's
     - The line under the items is the whole value as text. Type or paste
       a list there and the items follow. Anything that is not a list,
       such as a token, is set as it is typed.
+    - A list with raw text in it, such as `[hip, 2]`, where `hip` has no
+      quotes and is no value, still opens. The raw items are shown in
+      red, and a note under the items says raw values are not allowed
+      in a list. **Make Text** quotes them, so `hip` becomes `'hip'`, or
+      edit each one. Until then, OK and Apply leave the dialog open and
+      select the raw items, and nothing is set.
     - **Apply** sets the attribute and leaves the dialog open, **OK** sets
       it and closes, each as one undo. The round arrow puts the list back
       as the attribute has it. Closing the dialog with changes that were
@@ -1224,8 +1238,15 @@ Double click a value to edit it. What opens depends on the value's
     To type a list in the table instead, right click the value and choose
     **Edit as Text**.
 
-Every other type is typed as before. Whatever the editor, the value is
+Every other type is typed as text. Whatever the editor, the value is
 set on the target layer.
+
+A value or comment longer than its cell is typed in a field that grows
+to show all of it, as a spreadsheet cell does: wider as far as the
+table's right edge, then wrapped and taller over the rows below. In the
+last column it grows left too, and near the bottom of the table, up. The
+rows and columns stay as they are. `Return` sets it and `Escape` leaves
+it as it was. Text pasted on several lines is joined into one.
 
 A value that is a token, such as `${/settings.mirror}`, is edited by the
 type of what it resolves to: True or False gets a check box, a number its
