@@ -1147,8 +1147,7 @@ class ListEditor(QtWidgets.QDialog):
     line of text below the items, to type or paste a value into as it is:
     a list there becomes the items, and anything else, such as a token, is
     set as it was typed. OK sets the attribute on the target layer as one
-    undo; nothing is set until then, and closing it any other way with
-    changes asks first.
+    undo; nothing is set until then, and Cancel leaves it as it was.
     """
 
     def __init__(self, stage_model, node_path, attr_name, value,
@@ -1706,11 +1705,8 @@ class ListEditor(QtWidgets.QDialog):
         super(ListEditor, self).accept()
 
     def reject(self):
-        # Cancel, Escape, the window's close button, and another list
-        # opening in its place.
-        self.item_list.setFocus()
-        if self.changed() and not self.confirm_discard():
-            return
+        # Cancel, Escape and the window's close button leave the
+        # attribute as it was, whatever was changed here, without asking.
         super(ListEditor, self).reject()
 
     def confirm_discard(self, text=None):

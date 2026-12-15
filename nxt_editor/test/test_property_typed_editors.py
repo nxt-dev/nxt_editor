@@ -658,20 +658,28 @@ class Lists(Base):
             dialog.check_host()
         self.assertEqual(items.missing, frozenset())
 
-    def test_closing_a_changed_list_asks_first(self):
-        dialog = self.open_list('joints')
-        dialog.reject()
-        self.confirm.assert_not_called()
+    def test_cancel_drops_any_changes_without_asking(self):
+        # Typed in the line under the items, as well as in the items.
         dialog = self.open_list('joints')
         dialog.item_list.add_values(['ankle'])
-        self.confirm.return_value = False
-        dialog.reject()
-        self.confirm.assert_called_once()
-        self.assertTrue(dialog.isVisible())
-        # Another list does not take its place either.
+        dialog.text_field.setFocus()
+        dialog.text_field.selectAll()
+        QTest.keyClicks(dialog.text_field, "['a', 'b', 'c']")
+        self.assertTrue(dialog.changed())
+        dialog.buttons.button(QtWidgets.QDialogButtonBox.Cancel).click()
+        app.processEvents()
+        self.confirm.assert_not_called()
+        self.assertFalse(dialog.isVisible())
+        self.assertEqual(self.value('joints'), "['hip', 'knee']")
+
+    def test_another_list_brings_a_changed_one_forward(self):
+        dialog = self.open_list('joints')
+        dialog.item_list.add_values(['ankle'])
+        # Its changes are not thrown away unseen.
         self.assertIs(self.delegate.edit_list('pair', '(1, 2)'), dialog)
         self.assertEqual(dialog.attr_name, 'joints')
-        self.confirm.return_value = True
+        self.assertTrue(dialog.isVisible())
+        self.confirm.assert_not_called()
         dialog.reject()
         self.assertFalse(dialog.isVisible())
         self.assertEqual(self.value('joints'), "['hip', 'knee']")

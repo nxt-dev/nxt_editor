@@ -1243,10 +1243,11 @@ Double click a value to edit it. What opens depends on the value's
       in a list. **Make Text** quotes them, so `hip` becomes `'hip'`, or
       edit each one. Until then, OK leaves the dialog open, selects the
       raw items, and sets nothing.
-    - **OK** sets the attribute and closes, as one undo, and **Cancel**
-      closes without setting it. The round arrow puts the list back as
-      the attribute has it. Closing the dialog with changes any way but
-      OK asks first.
+    - **OK** sets the attribute and closes, as one undo. **Cancel**,
+      `Escape` or the window's close button close it and leave the
+      attribute as it was, whatever you changed. The round arrow puts the
+      list back as the attribute has it. Opening another list while this
+      one has changes brings this one to the front instead.
 
     Inside Maya, Blender or Unreal three more buttons follow the arrows:
     **Add Selected**, which adds the objects selected in the host that are

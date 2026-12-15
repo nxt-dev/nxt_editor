@@ -2654,7 +2654,8 @@ class AttrValueDelegate(GrowingTextDelegate):
 
     def edit_list(self, attr_name, value, link=None):
         """Open the list editor on one of the node's attributes, in place
-        of the one that was open, unless that one has changes to keep.
+        of the one that was open, unless that one has changes, which is
+        brought to the front instead, for its OK or Cancel.
 
         :param attr_name: the attribute's name
         :param value: its value, as raw text, or what its token resolves
@@ -2664,13 +2665,13 @@ class AttrValueDelegate(GrowingTextDelegate):
         """
         editor = self.property_editor
         if self.list_editor is not None:
-            if self.list_editor.isVisible():
-                self.list_editor.reject()
-            if self.list_editor.isVisible():
-                # It has changes its user chose to keep editing.
+            if self.list_editor.isVisible() and self.list_editor.changed():
+                # Its changes are not thrown away unseen.
                 self.list_editor.raise_()
                 self.list_editor.activateWindow()
                 return self.list_editor
+            if self.list_editor.isVisible():
+                self.list_editor.reject()
             self.list_editor.deleteLater()
         self.list_editor = attr_editors.ListEditor(
             editor.stage_model, editor.node_path, attr_name, value,
