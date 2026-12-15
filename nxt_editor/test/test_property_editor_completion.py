@@ -17,7 +17,7 @@ import unittest
 from unittest import mock
 
 # External
-from Qt import QtCore, QtWidgets
+from Qt import QtCore, QtGui, QtWidgets
 from Qt.QtTest import QTest
 
 # Internal
@@ -165,6 +165,25 @@ class TokenValues(Base):
                                                self.model.comp_layer,
                                                data_state=DATA_STATE.RAW)
         self.assertEqual(value, '${size}')
+
+    def test_its_window_going_inactive_leaves_the_editor_open(self):
+        # As a completion list showing or closing does on macOS.
+        table = self.editor.table_view
+        view_model = table.model()
+        table.setFocus()
+        table.edit(view_model.index(0, COLUMNS.value))
+        app.processEvents()
+        edit = table.findChild(TokenTextEdit)
+        self.assertIsNotNone(edit, 'no value editor opened')
+        edit.setFocus()
+        focus_out = QtGui.QFocusEvent(QtCore.QEvent.FocusOut,
+                                      QtCore.Qt.ActiveWindowFocusReason)
+        delegate = table.itemDelegateForColumn(COLUMNS.value) or             table.itemDelegate()
+        if QtWidgets.QApplication.focusWidget() is not edit:
+            self.skipTest('the field could not take focus here')
+        self.assertFalse(delegate.eventFilter(edit, focus_out))
+        app.processEvents()
+        self.assertTrue(edit.isVisible())
 
     def test_dollar_brace_offers_the_nodes_attributes(self):
         edit = self.make_edit()

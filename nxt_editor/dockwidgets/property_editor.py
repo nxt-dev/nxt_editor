@@ -2791,6 +2791,22 @@ class AttrValueDelegate(GrowingTextDelegate):
         self.tabbing = False
         self.closeEditor.connect(self.editor_closing)
 
+    #: Focus leaving a value's field only because its window stopped being
+    #: the active one, as a completion list showing or closing does on
+    #: macOS, which does not mean the editing is done.
+    WINDOW_FOCUS_REASONS = (QtCore.Qt.ActiveWindowFocusReason,
+                            QtCore.Qt.PopupFocusReason)
+
+    def eventFilter(self, editor, event):
+        completer = getattr(editor, 'completer', None)
+        if (completer is not None and
+                event.type() == QtCore.QEvent.FocusOut and
+                (completer.popup().isVisible() or
+                 (event.reason() in self.WINDOW_FOCUS_REASONS and
+                  QtWidgets.QApplication.focusWidget() is editor))):
+            return False
+        return super(AttrValueDelegate, self).eventFilter(editor, event)
+
     @staticmethod
     def value_type(index):
         """The type the value at index is edited as, raw or resolved,
