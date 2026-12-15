@@ -208,14 +208,32 @@ class Blender(Host):
     scene_extension = '.blend'
     has_selection = True
 
+    def _view_layer(self):
+        """The view layer of the window, which is what its selection is
+        of. The editor runs from a timer of Blender's, whose context no
+        longer has one once a file is loaded, a new scene by a batch
+        build say, so it is asked of the window then.
+        """
+        bpy = self.module
+        view_layer = getattr(bpy.context, 'view_layer', None)
+        if view_layer is not None:
+            return view_layer
+        for window in bpy.context.window_manager.windows:
+            if window.view_layer is not None:
+                return window.view_layer
+        return bpy.data.scenes[0].view_layers[0]
+
     def _selected(self):
-        return [obj.name for obj in self.module.context.selected_objects]
+        view_layer = self._view_layer()
+        return [obj.name for obj in view_layer.objects
+                if obj.select_get(view_layer=view_layer)]
 
     def _select(self, names):
         wanted = set(names)
         found = []
-        for obj in self.module.context.view_layer.objects:
-            obj.select_set(obj.name in wanted)
+        view_layer = self._view_layer()
+        for obj in view_layer.objects:
+            obj.select_set(obj.name in wanted, view_layer=view_layer)
             if obj.name in wanted:
                 found.append(obj.name)
         return found

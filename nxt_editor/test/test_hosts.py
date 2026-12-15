@@ -113,16 +113,29 @@ class Blender(unittest.TestCase):
             obj.name = name
             self.objects.append(obj)
         self.bpy.data.objects = self.objects
-        self.bpy.context.view_layer.objects = self.objects
-        self.bpy.context.selected_objects = self.objects[1:]
+        self.objects[0].select_get.return_value = False
+        self.objects[1].select_get.return_value = True
+        self.view_layer = mock.Mock(objects=self.objects)
+        self.bpy.context.view_layer = self.view_layer
         self.host = hosts.Blender(self.bpy)
 
     def test_selection(self):
         self.assertEqual(['knee'], self.host.selected_names())
         self.assertEqual(['hip'], self.host.existing_names(['hip', 'gone']))
         self.assertEqual(['hip'], self.host.select_names(['hip']))
-        self.objects[0].select_set.assert_called_with(True)
-        self.objects[1].select_set.assert_called_with(False)
+        self.objects[0].select_set.assert_called_with(
+            True, view_layer=self.view_layer)
+        self.objects[1].select_set.assert_called_with(
+            False, view_layer=self.view_layer)
+
+    def test_selection_after_a_file_is_loaded(self):
+        # The context of Blender's timers has no view layer then, so it
+        # is the window's.
+        self.bpy.context.view_layer = None
+        self.bpy.context.window_manager.windows = [
+            mock.Mock(view_layer=self.view_layer)]
+        self.assertEqual(['knee'], self.host.selected_names())
+        self.assertEqual(['hip'], self.host.select_names(['hip']))
 
     def test_scenes_are_blend_files(self):
         self.bpy.data.is_dirty = False
