@@ -1215,9 +1215,8 @@ class PropertyEditor(DockWidgetBase):
             # The attribute's history, as its source's menu has it and the
             # instance field's menu has the instance's.
             if index.row() != -1 and index.column() == COLUMNS.name:
-                menu.addMenu(HistoricalContextMenu(
-                    menu, self.node_path, name, self.stage_model,
-                    title='Set On', other_nodes=True))
+                menu.addMenu(opinions_menu(menu, self.stage_model,
+                                           self.node_path, name))
             menu.addSeparator()
             if index.row() != -1:
                 menu.addAction(self.copy_attrs_action)
@@ -2253,25 +2252,26 @@ class LayerRowHeader(QtWidgets.QHeaderView):
         painter.restore()
 
 
-class OpinionsPopup(QtWidgets.QWidget):
-    """The layers that set an attribute, shown as its stacked chip is
-    hovered: a row for each, top down, in the layer's color as the Set On
-    menu has them, with its layer, node and value in columns that line up.
-    Clicking a row selects and frames its node. It stays while the mouse
-    is on it or on the chip, and goes a moment after it leaves both. It
-    never takes the keyboard."""
+class OpinionRows(QtWidgets.QWidget):
+    """The layers that set an attribute: a row for each, top down, in the
+    layer's color, with its layer, node and value in columns as wide as
+    their widest entry, so they line up. Clicking a row selects and frames
+    its node. The stacked chip's hover list, see OpinionsPopup, and the
+    name menu's Set On, see opinions_menu, are both these rows."""
     ROW_HEIGHT = 24
     PAD_X = 10
     COLUMN_GAP = 18
-    #: How long after the mouse leaves it goes, in milliseconds.
-    LINGER = 350
     #: Characters of a value shown, the rest left out.
     VALUE_CHARS = 60
+    #: Whether it draws a border of its own, as a window of its own does;
+    #: in a menu the menu's is enough.
+    FRAMED = False
 
-    def __init__(self, parent=None):
-        super(OpinionsPopup, self).__init__(
-            parent, QtCore.Qt.ToolTip | QtCore.Qt.FramelessWindowHint)
-        self.setAttribute(QtCore.Qt.WA_ShowWithoutActivating)
+    #: A row was clicked: its node, after it was selected and framed.
+    chosen = QtCore.Signal(str)
+
+    def __init__(self, parent=None, flags=QtCore.Qt.Widget):
+        super(OpinionRows, self).__init__(parent, flags)
         self.setMouseTracking(True)
         self.setFont(theme.font())
         self.rows = []
@@ -2279,18 +2279,11 @@ class OpinionsPopup(QtWidgets.QWidget):
         self.stage_model = None
         self.hover_row = -1
         self.pressed_row = -1
-        # The chip it was shown for, which keeps it open too.
-        self.anchor = QtCore.QRect()
-        self.watch = QtCore.QTimer(self)
-        self.watch.setInterval(100)
-        self.watch.timeout.connect(self.check_mouse)
-        self.away = QtCore.QElapsedTimer()
 
-    def show_opinions(self, stage_model, opinions, pos, anchor):
-        """Fill it with opinions, see StageModel.attr_opinions, and show
-        it beside pos."""
+    def set_opinions(self, stage_model, opinions):
+        """Fill it with opinions, see StageModel.attr_opinions, and size
+        it to them."""
         self.stage_model = stage_model
-        self.anchor = QtCore.QRect(anchor)
         rows = []
         for opinion in opinions:
             alias = stage_model.get_layer_alias(opinion['layer']) or ''
@@ -2308,41 +2301,16 @@ class OpinionsPopup(QtWidgets.QWidget):
         self.widths = [max(metrics.horizontalAdvance(row['cells'][i])
                            for row in rows) + 2 for i in range(3)]
         width = (sum(self.widths) + self.COLUMN_GAP * 2 + self.PAD_X * 2)
-        self.resize(width, self.ROW_HEIGHT * len(rows) + 2)
+        self.setFixedSize(width, self.ROW_HEIGHT * len(rows) + 2)
         self.hover_row = self.pressed_row = -1
-        # Beside the chip, on the screen it is on.
-        point = QtCore.QPoint(pos.x() + 12, pos.y() - self.ROW_HEIGHT // 2)
-        screen = QtWidgets.QApplication.screenAt(pos)
-        if screen is not None:
-            area = screen.availableGeometry()
-            point.setX(min(point.x(), area.right() - self.width()))
-            point.setY(max(area.top(),
-                           min(point.y(), area.bottom() - self.height())))
-        self.move(point)
-        self.away.invalidate()
-        self.show()
-        self.raise_()
         self.update()
-        self.watch.start()
+
+    def sizeHint(self):
+        return self.size()
 
     def row_at(self, pos):
         row = (pos.y() - 1) // self.ROW_HEIGHT
         return row if 0 <= row < len(self.rows) else -1
-
-    def check_mouse(self):
-        """Go once the mouse has been off it and its chip a moment."""
-        pos = QtGui.QCursor.pos()
-        if self.geometry().contains(pos) or self.anchor.contains(pos):
-            self.away.invalidate()
-            return
-        if not self.away.isValid():
-            self.away.start()
-        elif self.away.elapsed() >= self.LINGER:
-            self.hide()
-
-    def hideEvent(self, event):
-        self.watch.stop()
-        super(OpinionsPopup, self).hideEvent(event)
 
     def mouseMoveEvent(self, event):
         row = self.row_at(event.pos())
@@ -2355,7 +2323,7 @@ class OpinionsPopup(QtWidgets.QWidget):
     def leaveEvent(self, event):
         self.hover_row = -1
         self.update()
-        super(OpinionsPopup, self).leaveEvent(event)
+        super(OpinionRows, self).leaveEvent(event)
 
     def mousePressEvent(self, event):
         if event.button() == QtCore.Qt.LeftButton:
@@ -2371,9 +2339,9 @@ class OpinionsPopup(QtWidgets.QWidget):
         self.update()
 
     def go_to(self, row):
-        """Select and frame a row's node, and go."""
+        """Select and frame a row's node."""
         node = self.rows[row]['node']
-        self.hide()
+        self.chosen.emit(node)
         if self.stage_model is not None:
             self.stage_model.select_and_frame(node)
 
@@ -2405,10 +2373,92 @@ class OpinionsPopup(QtWidgets.QWidget):
                     metrics.elidedText(text, QtCore.Qt.ElideRight,
                                        self.widths[column]))
                 x += self.widths[column] + self.COLUMN_GAP
-        painter.setPen(theme.color(theme.BORDER_STRONG))
-        painter.setBrush(QtCore.Qt.NoBrush)
-        painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
+        if self.FRAMED:
+            painter.setPen(theme.color(theme.BORDER_STRONG))
+            painter.setBrush(QtCore.Qt.NoBrush)
+            painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
         painter.end()
+
+
+class OpinionsPopup(OpinionRows):
+    """The layers that set an attribute, shown as its stacked chip is
+    hovered, see OpinionRows. It stays while the mouse is on it or on the
+    chip, goes a moment after it leaves both or a row is clicked, and
+    never takes the keyboard."""
+    #: How long after the mouse leaves it goes, in milliseconds.
+    LINGER = 350
+    FRAMED = True
+
+    def __init__(self, parent=None):
+        super(OpinionsPopup, self).__init__(
+            parent, QtCore.Qt.ToolTip | QtCore.Qt.FramelessWindowHint)
+        self.setAttribute(QtCore.Qt.WA_ShowWithoutActivating)
+        # The chip it was shown for, which keeps it open too.
+        self.anchor = QtCore.QRect()
+        self.watch = QtCore.QTimer(self)
+        self.watch.setInterval(100)
+        self.watch.timeout.connect(self.check_mouse)
+        self.away = QtCore.QElapsedTimer()
+        self.chosen.connect(self.hide)
+
+    def show_opinions(self, stage_model, opinions, pos, anchor):
+        """Fill it with opinions and show it beside pos, for the chip at
+        anchor, on the screen."""
+        self.set_opinions(stage_model, opinions)
+        self.anchor = QtCore.QRect(anchor)
+        # Beside the chip, on the screen it is on.
+        point = QtCore.QPoint(pos.x() + 12, pos.y() - self.ROW_HEIGHT // 2)
+        screen = QtWidgets.QApplication.screenAt(pos)
+        if screen is not None:
+            area = screen.availableGeometry()
+            point.setX(min(point.x(), area.right() - self.width()))
+            point.setY(max(area.top(),
+                           min(point.y(), area.bottom() - self.height())))
+        self.move(point)
+        self.away.invalidate()
+        self.show()
+        self.raise_()
+        self.update()
+        self.watch.start()
+
+    def check_mouse(self):
+        """Go once the mouse has been off it and its chip a moment."""
+        pos = QtGui.QCursor.pos()
+        if self.geometry().contains(pos) or self.anchor.contains(pos):
+            self.away.invalidate()
+            return
+        if not self.away.isValid():
+            self.away.start()
+        elif self.away.elapsed() >= self.LINGER:
+            self.hide()
+
+    def hideEvent(self, event):
+        self.watch.stop()
+        super(OpinionsPopup, self).hideEvent(event)
+
+
+def opinions_menu(parent, stage_model, node_path, attr_name):
+    """The name menu's Set On: the layers that set an attribute as the
+    stacked chip's hover list shows them, see OpinionRows, every layer and
+    value with this node's own. Clicking a row closes the menus.
+
+    :rtype: QtWidgets.QMenu
+    """
+    menu = QtWidgets.QMenu('Set On', parent)
+    rows = OpinionRows(menu)
+    rows.set_opinions(stage_model,
+                      stage_model.attr_opinions(node_path, attr_name))
+    action = QtWidgets.QWidgetAction(menu)
+    action.setDefaultWidget(rows)
+    menu.addAction(action)
+
+    def close_menus(*args):
+        popup = QtWidgets.QApplication.activePopupWidget()
+        while popup is not None:
+            popup.close()
+            popup = QtWidgets.QApplication.activePopupWidget()
+    rows.chosen.connect(close_menus)
+    return menu
 
 
 class NodePathBtnDelegate(QtWidgets.QStyledItemDelegate):
@@ -3074,45 +3124,13 @@ class HistoricalContextMenu(QtWidgets.QMenu):
 
     def __init__(self, parent, node_path, attr_name, stage_model,
                  title='Historical Values', label_fmt=None,
-                 link_to=LINKS.SOURCE, truncate_left=False,
-                 other_nodes=False):
-        """
-        :param other_nodes: list the nodes that set the attribute, each in
-            its layer's color, the one its value is from too, but not
-            this node's own value: see add_setting_nodes
-        """
+                 link_to=LINKS.SOURCE, truncate_left=False):
         self.colors = []
         self.mouse_pos = QtCore.QPoint(0, 0)
         self.mouse_pressed = False
         super(HistoricalContextMenu, self).__init__(title=title, parent=parent)
-        if other_nodes:
-            self.add_setting_nodes(node_path, attr_name, stage_model)
-            return
         self.add_historcal_value_actions(node_path, attr_name, stage_model,
                                          truncate_left, link_to, label_fmt)
-
-    def add_setting_nodes(self, node_path, attr_name, stage_model):
-        """An item for each node and layer that sets the attribute, top
-        down, in the layer's color: from where the value comes, then what
-        it overrides. The node's own value, when it has it, is where the
-        menu is opened, so it is left out; with nothing else, the menu
-        says so. Clicking one selects and frames its node."""
-        opinions = stage_model.attr_opinions(node_path, attr_name)
-        if opinions and opinions[0]['node'] == node_path:
-            opinions = opinions[1:]
-        if not opinions:
-            action = self.addAction('Set only on this node')
-            action.setEnabled(False)
-            return
-        for opinion in opinions:
-            layer = opinion['layer']
-            alias = stage_model.get_layer_alias(layer) or ''
-            text = opinion['node']
-            if alias:
-                text = '{}    {}'.format(text, alias)
-            action = self.addAction(
-                text, partial(stage_model.select_and_frame, opinion['node']))
-            action.color = opinion['color']
 
     def mouseMoveEvent(self, event):
         super(HistoricalContextMenu, self).mouseMoveEvent(event)

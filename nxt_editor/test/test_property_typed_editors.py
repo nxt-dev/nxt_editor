@@ -1098,8 +1098,8 @@ class FileListToken(Base):
 
 
 class NameHistory(Base):
-    """The name's right click menu lists the other nodes that set the
-    attribute, each in its layer's color, until the node is its source."""
+    """The name's right click menu has Set On: every layer and value that
+    sets the attribute, as the stacked chip's hover list shows them."""
 
     def menu_at(self, attr_name, column):
         shown = []
@@ -1110,30 +1110,19 @@ class NameHistory(Base):
         return shown[0]
 
     def set_on(self, attr_name):
+        from nxt_editor.dockwidgets.property_editor import OpinionRows
         menu = self.menu_at(attr_name, COLUMNS.name)
         found = [action.menu() for action in menu.actions()
                  if action.menu() is not None]
         self.assertEqual(len(found), 1)
         self.assertEqual(found[0].title(), 'Set On')
-        return found[0].actions()
-
-    def test_an_inherited_value_shows_the_node_it_is_set_on(self):
-        model = self.model
-        model.add_node(name='child', parent_path='/node',
-                       layer=model.target_layer)
-        model.set_selection(['/node/child'])
-        app.processEvents()
-        actions = self.set_on('side')
+        actions = found[0].actions()
         self.assertEqual(len(actions), 1)
-        self.assertTrue(actions[0].text().startswith('/node'))
-        self.assertTrue(actions[0].isEnabled())
-        color = model.get_layer_color(model.target_layer.real_path)
-        self.assertEqual(QtGui.QColor(actions[0].color),
-                         QtGui.QColor(color))
-        actions[0].trigger()
-        self.assertEqual(model.selection, ['/node'])
+        rows = actions[0].defaultWidget()
+        self.assertIsInstance(rows, OpinionRows)
+        return rows
 
-    def test_an_override_shows_what_it_overrides(self):
+    def test_it_lists_every_layer_and_value_in_columns(self):
         model = self.model
         model.add_node(name='other', layer=model.target_layer)
         model.set_node_instance('/other', '/node', model.target_layer)
@@ -1141,15 +1130,32 @@ class NameHistory(Base):
                                   model.target_layer)
         model.set_selection(['/other'])
         app.processEvents()
-        texts = [action.text() for action in self.set_on('side')]
-        self.assertEqual(len(texts), 1)
-        self.assertTrue(texts[0].startswith('/node'), texts)
+        rows = self.set_on('side')
+        cells = [row['cells'] for row in rows.rows]
+        # This node's own value too, then what it overrides.
+        self.assertEqual([cell[1:] for cell in cells],
+                         [['/other', 'right'], ['/node', 'left']])
+        color = model.get_layer_color(model.target_layer.real_path)
+        self.assertEqual(rows.rows[1]['color'], QtGui.QColor(color))
 
-    def test_at_its_source_it_says_so(self):
-        actions = self.set_on('side')
-        self.assertEqual([action.text() for action in actions],
-                         ['Set only on this node'])
-        self.assertFalse(actions[0].isEnabled())
+    def test_an_inherited_value_shows_where_it_is_set(self):
+        model = self.model
+        model.add_node(name='child', parent_path='/node',
+                       layer=model.target_layer)
+        model.set_selection(['/node/child'])
+        app.processEvents()
+        rows = self.set_on('side')
+        self.assertEqual([row['node'] for row in rows.rows], ['/node'])
+
+    def test_clicking_a_row_goes_to_its_node(self):
+        model = self.model
+        model.add_node(name='child', parent_path='/node',
+                       layer=model.target_layer)
+        model.set_selection(['/node/child'])
+        app.processEvents()
+        rows = self.set_on('side')
+        rows.go_to(0)
+        self.assertEqual(model.selection, ['/node'])
 
     def test_the_value_menu_has_none(self):
         menu = self.menu_at('side', COLUMNS.value)
