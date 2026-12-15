@@ -1789,6 +1789,29 @@ class StageModel(QtCore.QObject):
             return get_historical_opinions(comp_node=node, attr=attr_name,
                                            comp_layer=self.comp_layer)
 
+    def attr_opinions(self, node_path, attr_name):
+        """Every node and layer that sets an attribute the node has, the one
+        whose value it has first, then the ones under it: its own, its
+        parents' and what it instances, on every layer.
+
+        :return: [{'layer': layer path, 'node': node path, 'value': raw
+            text, 'color': the layer's color}]
+        :rtype: list
+        """
+        node = self.comp_layer.lookup(node_path)
+        if node is None:
+            return []
+        historicals = get_historical_opinions(
+            comp_node=node, attr=attr_name, comp_layer=self.comp_layer,
+            include_local=True)
+        opinions = []
+        for historical in historicals:
+            layer, source = historical.get(META_ATTRS.SOURCE)
+            opinions.append({'layer': layer, 'node': source,
+                             'value': historical.get(META_ATTRS.VALUE),
+                             'color': self.get_layer_color(layer)})
+        return opinions
+
     def get_instance_trace(self, node_path):
         """Get the instance trace of a node a return it as a list of source
         and value where source is the instance node path and value is that

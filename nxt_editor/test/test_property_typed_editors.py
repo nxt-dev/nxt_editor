@@ -1063,8 +1063,8 @@ class FileListToken(Base):
 
 
 class NameHistory(Base):
-    """The name's right click menu has the attribute's history, as the
-    source's menu is."""
+    """The name's right click menu lists the other nodes that set the
+    attribute, each in its layer's color, until the node is its source."""
 
     def menu_at(self, attr_name, column):
         shown = []
@@ -1074,9 +1074,31 @@ class NameHistory(Base):
             self.editor.custom_context_menu(rect.center())
         return shown[0]
 
-    def test_it_has_the_values_from_where_they_come(self):
-        # A node that instances /node and sets its own side over the one
-        # from there, which is its history.
+    def set_on(self, attr_name):
+        menu = self.menu_at(attr_name, COLUMNS.name)
+        found = [action.menu() for action in menu.actions()
+                 if action.menu() is not None]
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0].title(), 'Set On')
+        return found[0].actions()
+
+    def test_an_inherited_value_shows_the_node_it_is_set_on(self):
+        model = self.model
+        model.add_node(name='child', parent_path='/node',
+                       layer=model.target_layer)
+        model.set_selection(['/node/child'])
+        app.processEvents()
+        actions = self.set_on('side')
+        self.assertEqual(len(actions), 1)
+        self.assertTrue(actions[0].text().startswith('/node'))
+        self.assertTrue(actions[0].isEnabled())
+        color = model.get_layer_color(model.target_layer.real_path)
+        self.assertEqual(QtGui.QColor(actions[0].color),
+                         QtGui.QColor(color))
+        actions[0].trigger()
+        self.assertEqual(model.selection, ['/node'])
+
+    def test_an_override_shows_what_it_overrides(self):
         model = self.model
         model.add_node(name='other', layer=model.target_layer)
         model.set_node_instance('/other', '/node', model.target_layer)
@@ -1084,19 +1106,82 @@ class NameHistory(Base):
                                   model.target_layer)
         model.set_selection(['/other'])
         app.processEvents()
-        menu = self.menu_at('side', COLUMNS.name)
-        history = [action.menu() for action in menu.actions()
-                   if action.menu() is not None]
-        self.assertEqual(len(history), 1)
-        self.assertEqual(history[0].title(), 'Historical Values')
-        texts = [action.text() for action in history[0].actions()]
-        self.assertTrue(any('/node' in text and 'left' in text
-                            for text in texts), texts)
+        texts = [action.text() for action in self.set_on('side')]
+        self.assertEqual(len(texts), 1)
+        self.assertTrue(texts[0].startswith('/node'), texts)
+
+    def test_at_its_source_it_says_so(self):
+        actions = self.set_on('side')
+        self.assertEqual([action.text() for action in actions],
+                         ['Set only on this node'])
+        self.assertFalse(actions[0].isEnabled())
 
     def test_the_value_menu_has_none(self):
         menu = self.menu_at('side', COLUMNS.value)
         self.assertFalse([action for action in menu.actions()
                           if action.menu() is not None])
+
+
+class StackedChips(Base):
+    """A preference, off by default, for a chip at each row with a band
+    for every layer that sets its attribute, top down."""
+
+    def setUp(self):
+        super(StackedChips, self).setUp()
+        self.action = self.win.view_actions.stacked_layer_chips_action
+        self.addCleanup(self.action.setChecked, False)
+        self.header = self.table.verticalHeader()
+
+    def row(self, attr_name):
+        return self.index(attr_name).row()
+
+    def test_it_is_off_by_default(self):
+        from nxt_editor.dockwidgets import property_editor
+        self.assertFalse(self.action.isChecked())
+        self.assertFalse(property_editor.stacked_chips())
+        self.assertEqual(self.header.row_opinions, [])
+
+    def test_on_each_row_has_its_layers_live(self):
+        model = self.model
+        model.add_node(name='other', layer=model.target_layer)
+        model.set_node_instance('/other', '/node', model.target_layer)
+        model.set_node_attr_value('/other', 'side', 'right',
+                                  model.target_layer)
+        model.set_selection(['/other'])
+        app.processEvents()
+        self.action.setChecked(True)
+        opinions = self.header.row_opinions[self.row('side')]
+        self.assertEqual([opinion['node'] for opinion in opinions],
+                         ['/other', '/node'])
+        # One layer sets both, so one band.
+        self.assertEqual(len(self.header.stack_colors(self.row('side'))), 1)
+        self.action.setChecked(False)
+        self.assertEqual(self.header.row_opinions, [])
+
+    def test_bands_go_top_down_each_layer_once(self):
+        self.action.setChecked(True)
+        row = self.row('side')
+        red, blue = QtGui.QColor('#c03030'), QtGui.QColor('#3050c0')
+        self.header.row_opinions[row] = [
+            {'layer': 'top', 'node': '/node', 'value': '1', 'color': red},
+            {'layer': 'top', 'node': '/up', 'value': '2', 'color': red},
+            {'layer': 'base', 'node': '/node', 'value': '3', 'color': blue}]
+        self.assertEqual(self.header.stack_colors(row), [red, blue])
+        image = QtGui.QImage(20, 40, QtGui.QImage.Format_ARGB32)
+        image.fill(QtCore.Qt.black)
+        painter = QtGui.QPainter(image)
+        self.header.paint_stack(painter, QtCore.QRectF(0, 0, 20, 40),
+                                [red, blue])
+        painter.end()
+        self.assertEqual(image.pixelColor(10, 5), red)
+        self.assertEqual(image.pixelColor(10, 35), blue)
+
+    def test_it_is_in_view_options_and_preferences(self):
+        from nxt_editor import preference_editor
+        from nxt_editor.user_dir import USER_PREF
+        self.assertIn(self.action, self.win.menuBar().view_opt_menu.actions())
+        keys = [pref.key for pref in preference_editor.PREFERENCES]
+        self.assertIn(USER_PREF.STACKED_LAYER_CHIPS, keys)
 
 
 class Views(Base):

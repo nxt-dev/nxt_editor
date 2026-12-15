@@ -1216,7 +1216,8 @@ class PropertyEditor(DockWidgetBase):
             # instance field's menu has the instance's.
             if index.row() != -1 and index.column() == COLUMNS.name:
                 menu.addMenu(HistoricalContextMenu(
-                    menu, self.node_path, name, self.stage_model))
+                    menu, self.node_path, name, self.stage_model,
+                    title='Set On', other_nodes=True))
             menu.addSeparator()
             if index.row() != -1:
                 menu.addAction(self.copy_attrs_action)
@@ -1311,13 +1312,19 @@ def refresh_neutral_text(editor):
     editor.update_styles()
     table = editor.table_view
     table.viewport().update()
-    table.verticalHeader().viewport().update()
+    header = table.verticalHeader()
+    if hasattr(header, 'refresh_colors'):
+        header.refresh_colors()
+    header.viewport().update()
 
 
 # The color of the layer a row's value comes from.
 LAYER_COLOR_ROLE = QtCore.Qt.UserRole + 10
 # The text a value is edited as by its type, see PropertyModel.typed_text.
 TYPED_ROLE = QtCore.Qt.UserRole + 11
+# Every node and layer that sets a row's attribute, see
+# StageModel.attr_opinions.
+OPINIONS_ROLE = QtCore.Qt.UserRole + 12
 
 
 class PropertyModel(QtCore.QAbstractTableModel):
@@ -1328,7 +1335,7 @@ class PropertyModel(QtCore.QAbstractTableModel):
     ROLES = (QtCore.Qt.DisplayRole, QtCore.Qt.EditRole,
              QtCore.Qt.ToolTipRole, QtCore.Qt.BackgroundRole,
              QtCore.Qt.ForegroundRole, QtCore.Qt.FontRole, LAYER_COLOR_ROLE,
-             QtCore.Qt.CheckStateRole, TYPED_ROLE)
+             QtCore.Qt.CheckStateRole, TYPED_ROLE, OPINIONS_ROLE)
     SELECT_FLAGS = QtCore.Qt.ItemIsEnabled | QtCore.Qt.ItemIsSelectable
     EDIT_FLAGS = SELECT_FLAGS | QtCore.Qt.ItemIsEditable
     NO_FLAGS = QtCore.Qt.NoItemFlags
@@ -1731,6 +1738,15 @@ class PropertyModel(QtCore.QAbstractTableModel):
                     lines = ['No Historical Opinions']
                 return '\n'.join(lines)
 
+        if role == OPINIONS_ROLE:
+            attr_name = self._data[row][COLUMNS.name]
+            try:
+                return self.stage_model.attr_opinions(self.node_path,
+                                                      attr_name)
+            except Exception:
+                logger.debug('No opinions of ' + str(attr_name),
+                             exc_info=True)
+                return []
         if role == LAYER_COLOR_ROLE:
             attr_name = self._data[row][COLUMNS.name]
             return QtGui.QColor(
@@ -2048,6 +2064,9 @@ class LayerRowHeader(QtWidgets.QHeaderView):
         # the model while painting crashed: the header can paint while
         # the table's sorting proxy is part way through being reset.
         self.row_colors = []
+        # With stacked_chips, the opinions of each row's attribute, read
+        # with its color.
+        self.row_opinions = []
 
         self.table_model = None
 
@@ -2065,15 +2084,66 @@ class LayerRowHeader(QtWidgets.QHeaderView):
     def refresh_colors(self, *args):
         model = self.table_model
         colors_ = []
+        opinions = []
+        stacked = stacked_chips()
         if model is not None:
             for row in range(model.rowCount()):
                 index = model.index(row, COLUMNS.name)
                 # A table with no columns yet has rows but no indexes, and
                 # asking for an invalid index's data crashed.
+                valid = index.isValid()
                 colors_.append(model.data(index, LAYER_COLOR_ROLE)
-                               if index.isValid() else None)
+                               if valid else None)
+                if stacked:
+                    opinions.append((model.data(index, OPINIONS_ROLE)
+                                     if valid else None) or [])
         self.row_colors = colors_
+        self.row_opinions = opinions
         self.viewport().update()
+
+    def stack_colors(self, logical_index):
+        """The colors of the layers that set a row's attribute, the one
+        its value comes from first, each layer once.
+
+        :rtype: list
+        """
+        if not 0 <= logical_index < len(self.row_opinions):
+            return []
+        colors_ = []
+        layers = []
+        for opinion in self.row_opinions[logical_index]:
+            if opinion['layer'] in layers:
+                continue
+            layers.append(opinion['layer'])
+            colors_.append(QtGui.QColor(opinion['color']))
+        return colors_
+
+    def viewportEvent(self, event):
+        # A stacked chip names its layers and what each sets.
+        if event.type() == QtCore.QEvent.ToolTip and stacked_chips():
+            row = self.logicalIndexAt(event.pos())
+            if 0 <= row < len(self.row_opinions):
+                model = self.table_model
+                # The sorting proxy's, the table's own model.
+                source = getattr(model, 'sourceModel', None)
+                source = source() if source is not None else model
+                stage_model = getattr(source, 'stage_model', None)
+                lines = []
+                for opinion in self.row_opinions[row]:
+                    alias = ''
+                    if stage_model is not None:
+                        alias = stage_model.get_layer_alias(
+                            opinion['layer']) or ''
+                    value = opinion['value'] or ''
+                    if len(value) > 60:
+                        value = value[:60] + '...'
+                    lines.append('{}  {}  {}'.format(
+                        alias or opinion['layer'], opinion['node'], value))
+                if lines:
+                    QtWidgets.QToolTip.showText(event.globalPos(),
+                                                '\n'.join(lines), self)
+                    return True
+        return super(LayerRowHeader, self).viewportEvent(event)
 
     def sectionSizeFromContents(self, logical_index):
         size = super(LayerRowHeader, self).sectionSizeFromContents(
@@ -2086,6 +2156,13 @@ class LayerRowHeader(QtWidgets.QHeaderView):
         super(LayerRowHeader, self).paintSection(painter, rect,
                                                  logical_index)
         painter.restore()
+        chip = QtCore.QRectF(rect).adjusted(2, 1, -2, -1)
+        if stacked_chips():
+            # A band for each layer, top down, whatever the text is.
+            stack = self.stack_colors(logical_index)
+            if stack:
+                self.paint_stack(painter, chip, stack)
+            return
         if not neutral_text():
             return
         if not 0 <= logical_index < len(self.row_colors):
@@ -2095,10 +2172,27 @@ class LayerRowHeader(QtWidgets.QHeaderView):
             return
         painter.save()
         painter.setRenderHint(QtGui.QPainter.Antialiasing)
-        chip = QtCore.QRectF(rect).adjusted(2, 1, -2, -1)
         painter.setPen(QtCore.Qt.NoPen)
         painter.setBrush(color)
         painter.drawRoundedRect(chip, 2, 2)
+        painter.restore()
+
+    @staticmethod
+    def paint_stack(painter, chip, colors_):
+        """The chip as bands of colors_, the first at the top, with a
+        hair of the header between them."""
+        painter.save()
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        path = QtGui.QPainterPath()
+        path.addRoundedRect(chip, 2, 2)
+        painter.setClipPath(path)
+        height = chip.height() / len(colors_)
+        gap = 1.0 if height >= 4 else 0.0
+        for i, color in enumerate(colors_):
+            band = QtCore.QRectF(chip.left(), chip.top() + i * height,
+                                 chip.width(), height - (gap if i < len(
+                                     colors_) - 1 else 0))
+            painter.fillRect(band, color)
         painter.restore()
 
 
@@ -2692,13 +2786,45 @@ class HistoricalContextMenu(QtWidgets.QMenu):
 
     def __init__(self, parent, node_path, attr_name, stage_model,
                  title='Historical Values', label_fmt=None,
-                 link_to=LINKS.SOURCE, truncate_left=False):
+                 link_to=LINKS.SOURCE, truncate_left=False,
+                 other_nodes=False):
+        """
+        :param other_nodes: list the nodes that set the attribute, each in
+            its layer's color, the one its value is from too, but not
+            this node's own value: see add_setting_nodes
+        """
         self.colors = []
         self.mouse_pos = QtCore.QPoint(0, 0)
         self.mouse_pressed = False
         super(HistoricalContextMenu, self).__init__(title=title, parent=parent)
+        if other_nodes:
+            self.add_setting_nodes(node_path, attr_name, stage_model)
+            return
         self.add_historcal_value_actions(node_path, attr_name, stage_model,
                                          truncate_left, link_to, label_fmt)
+
+    def add_setting_nodes(self, node_path, attr_name, stage_model):
+        """An item for each node and layer that sets the attribute, top
+        down, in the layer's color: from where the value comes, then what
+        it overrides. The node's own value, when it has it, is where the
+        menu is opened, so it is left out; with nothing else, the menu
+        says so. Clicking one selects and frames its node."""
+        opinions = stage_model.attr_opinions(node_path, attr_name)
+        if opinions and opinions[0]['node'] == node_path:
+            opinions = opinions[1:]
+        if not opinions:
+            action = self.addAction('Set only on this node')
+            action.setEnabled(False)
+            return
+        for opinion in opinions:
+            layer = opinion['layer']
+            alias = stage_model.get_layer_alias(layer) or ''
+            text = opinion['node']
+            if alias:
+                text = '{}    {}'.format(text, alias)
+            action = self.addAction(
+                text, partial(stage_model.select_and_frame, opinion['node']))
+            action.color = opinion['color']
 
     def mouseMoveEvent(self, event):
         super(HistoricalContextMenu, self).mouseMoveEvent(event)
@@ -2950,6 +3076,29 @@ def neutral_text():
         _neutral_text.append(bool(user_dir.user_prefs.get(
             user_dir.USER_PREF.NEUTRAL_PROPERTY_TEXT, False)))
     return _neutral_text[0]
+
+
+_stacked_chips = []
+
+
+def stacked_chips():
+    """Whether each row has a chip with a band for every layer that sets
+    its attribute, the one its value comes from at the top, in the row
+    header, with the text as neutral_text has it. Off by default, see View
+    > Options > Stacked Layer Chips, or Preferences > Panels.
+    """
+    if not _stacked_chips:
+        _stacked_chips.append(bool(user_dir.user_prefs.get(
+            user_dir.USER_PREF.STACKED_LAYER_CHIPS, False)))
+    return _stacked_chips[0]
+
+
+def set_stacked_chips(state):
+    """Turn stacked_chips on or off, and remember it."""
+    state = bool(state)
+    del _stacked_chips[:]
+    _stacked_chips.append(state)
+    user_dir.user_prefs[user_dir.USER_PREF.STACKED_LAYER_CHIPS] = state
 
 
 def set_neutral_text(state):

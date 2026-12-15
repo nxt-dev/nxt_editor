@@ -2000,8 +2000,30 @@ class StageViewActions(NxtActionContainer):
             user_dir.user_prefs.get(
                 user_dir.USER_PREF.EDIT_VALUES_BY_TYPE, True)))
         self.values_by_type_action.toggled.connect(toggle_values_by_type)
+
+        def toggle_stacked_layer_chips(state):
+            from nxt_editor.dockwidgets import property_editor
+            property_editor.set_stacked_chips(state)
+            editor = getattr(self.main_window, 'property_editor', None)
+            if editor is not None:
+                property_editor.refresh_neutral_text(editor)
+        self.stacked_layer_chips_action = NxtAction(
+            text='Stacked Layer Chips', parent=self)
+        self.stacked_layer_chips_action.setWhatsThis(
+            "Show a chip at each of the Property Editor's attributes with "
+            'a band of color for every layer that sets or overrides it, '
+            'the layer its value comes from at the top. Hover it for the '
+            'layers and their values. Off, the chip and the text are as '
+            'Neutral Property Text has them.')
+        self.stacked_layer_chips_action.setCheckable(True)
+        self.stacked_layer_chips_action.setChecked(bool(
+            user_dir.user_prefs.get(
+                user_dir.USER_PREF.STACKED_LAYER_CHIPS, False)))
+        self.stacked_layer_chips_action.toggled.connect(
+            toggle_stacked_layer_chips)
         self.action_display_order = [self.tooltip_action,
                                      self.neutral_property_text_action,
+                                     self.stacked_layer_chips_action,
                                      self.values_by_type_action,
                                      self.frame_all_action,
                                      self.frame_selection_action,

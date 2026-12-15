@@ -1290,11 +1290,22 @@ It is on by default and takes effect right away.
 
 ### Where a value comes from
 
-Right click an attribute's **Name** and open **Historical Values** to
-see the opinions under the one it has: the value each instance, parent
-or layer below gives it, each in its layer's color. Click one to select
-the node it comes from. Right clicking the **Source** cell shows the same
-list on its own. A value given in one place only has no history.
+Right click an attribute's **Name** and open **Set On** to see the nodes
+that set or override it, each in the color of its layer, with the
+layer's name: first the node its value comes from, then the ones it
+overrides, through parents, instances and lower layers. Click one to
+select and frame it. The node's own value is where you are, so it is
+left out, and on the node that is the only source the menu says **Set
+only on this node**. Right clicking the **Source** cell lists the values
+under the one the attribute has.
+
+**Stacked Layer Chips**, in **View > Options** or **Preferences >
+Panels**, puts a chip in each row's header with a band for every layer
+that sets the attribute, the one its value comes from at the top, as a
+node's layer chips read in the graph. Hover the chip for each layer, its
+node and its value. With **Neutral Property Text** the chip takes the
+place of the single layer color; with colored text the text keeps its
+color. It is off by default.
 
 ### Types changed by running
 

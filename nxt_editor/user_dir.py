@@ -215,6 +215,9 @@ class USER_PREF():
     # Values edited by their type in the Property Editor: check boxes,
     # number fields and the list editor. Off, every value is typed.
     EDIT_VALUES_BY_TYPE = 'edit_values_by_type'
+    # A layer chip at each Property Editor row, a band for every layer
+    # that sets the attribute, stacked top down. Off by default.
+    STACKED_LAYER_CHIPS = 'stacked_layer_chips'
     # The Instance View's toggles.
     INSTANCE_VIEW_FOLLOW = 'instance_view_follow'
     INSTANCE_VIEW_SYNC = 'instance_view_sync'

@@ -132,6 +132,13 @@ PREFERENCES = (
                'Property Editor rows in plain text with their layer\'s '
                'color beside them, rather than in that color.',
                action='view_actions.neutral_property_text_action'),
+    preference(PREF.STACKED_LAYER_CHIPS, 'Panels', 'Stacked Layer Chips',
+               BOOL, False,
+               'A chip at each Property Editor row with a band for every '
+               'layer that sets or overrides the attribute, the one its '
+               'value comes from at the top. With colored text the text '
+               'keeps its color.',
+               action='view_actions.stacked_layer_chips_action'),
     preference(PREF.EDIT_VALUES_BY_TYPE, 'Panels', 'Edit Values by Type',
                BOOL, True,
                'Property Editor values edited by their type: a check box '
