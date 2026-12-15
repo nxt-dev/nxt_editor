@@ -1116,6 +1116,7 @@ class NameHistory(Base):
                  if action.menu() is not None]
         self.assertEqual(len(found), 1)
         self.assertEqual(found[0].title(), 'Layer Overrides')
+        self.assertFalse(found[0].icon().isNull())
         actions = found[0].actions()
         self.assertEqual(len(actions), 1)
         rows = actions[0].defaultWidget()

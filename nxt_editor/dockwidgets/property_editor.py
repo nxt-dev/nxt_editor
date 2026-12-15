@@ -2445,6 +2445,7 @@ def opinions_menu(parent, stage_model, node_path, attr_name):
     :rtype: QtWidgets.QMenu
     """
     menu = QtWidgets.QMenu('Layer Overrides', parent)
+    menu.setIcon(vector_icons.svg('layer_overrides'))
     rows = OpinionRows(menu)
     rows.set_opinions(stage_model,
                       stage_model.attr_opinions(node_path, attr_name))
