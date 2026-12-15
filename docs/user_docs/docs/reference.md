@@ -1175,8 +1175,9 @@ Double click a value to edit it. What opens depends on the value's
   `True` and `False`. Clicking it is one undo, as stepping a number is.
 - **list** and **tuple** open in a dialog listing their items, each with
   its place in the list, counted from 0, and a dot in the color of its
-  type. An item that is not text has its type written beside it, so the
-  number `5` and the text `'5'` are told apart. Names need no quotes; a
+  type, and its type written beside it, as the **Type** column names
+  types, so the number `5` (int) and the text `'5'` (str) are told
+  apart. Names need no quotes; a
   number is a number unless you quote it.
 
     ![The list editor](images/list_editor.png)

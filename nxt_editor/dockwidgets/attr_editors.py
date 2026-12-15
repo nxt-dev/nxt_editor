@@ -583,7 +583,7 @@ def item_type(text):
 class ItemDelegate(QtWidgets.QStyledItemDelegate):
     """Draws a list's item as its place in the list, a dot in the color of
     its type, its text as the editor's view shows values, raw, resolved
-    or cached, and the type named at the right when it is not a string.
+    or cached, and its type named at the right.
     A raw item, which a list cannot hold, is drawn in the error color.
     Items are typed in the line edit line_edit makes, raw.
 
@@ -638,9 +638,8 @@ class ItemDelegate(QtWidgets.QStyledItemDelegate):
         painter.drawEllipse(QtCore.QPointF(left + self.DOT_X,
                                            rect.center().y() + 0.5),
                             self.DOT_RADIUS, self.DOT_RADIUS)
-        # What it is, when its text alone does not say.
-        note = self.item_list.missing_note if missing else (
-            '' if kind == 'str' else kind)
+        # What it is, every type named as the Type column names them.
+        note = self.item_list.missing_note if missing else kind
         right = rect.right() - self.PAD
         raw = kind == 'raw' and not missing
         if note:
@@ -654,7 +653,7 @@ class ItemDelegate(QtWidgets.QStyledItemDelegate):
         font = QtGui.QFont(option.font)
         font.setItalic(missing)
         painter.setFont(font)
-        if missing:
+        if missing or self.item_list.dim:
             color = theme.color(theme.TEXT_DIM)
         elif selected:
             color = QtGui.QColor(QtCore.Qt.white)
@@ -714,6 +713,9 @@ class ItemList(QtWidgets.QListWidget):
         self.resolved = {}
         #: The texts of the items that are raw, see Raw.
         self.raw_texts = set()
+        #: Whether the items are drawn dimmed, as not typed but what a
+        #: token gives, see ListEditor.link.
+        self.dim = False
         #: How values are shown, as the editor's view: a DATA_STATE.
         self.view = DATA_STATE.RAW
         #: The text of each item as the last build left it, by row, in the
@@ -1150,7 +1152,7 @@ class ListEditor(QtWidgets.QDialog):
     """
 
     def __init__(self, stage_model, node_path, attr_name, value,
-                 parent=None, line_edit=None, view_actions=()):
+                 parent=None, line_edit=None, view_actions=(), link=None):
         """
         :param stage_model: StageModel of the graph
         :param node_path: path of the node the attribute is on
@@ -1159,7 +1161,10 @@ class ListEditor(QtWidgets.QDialog):
         :param line_edit: line_edit(parent) giving the QLineEdit an item
             is typed in, to complete tokens in it for one
         :param view_actions: the editor's actions that show values raw,
-            resolved or cached, given a button each here
+            resolved or cached, given a button each here, and their keys
+        :param link: the token value is what this one resolves to, for a
+            value that is only a token, such as ${filelist::*.py}, whose
+            items are those it gives
         """
         super(ListEditor, self).__init__(parent)
         self.stage_model = stage_model
@@ -1167,8 +1172,10 @@ class ListEditor(QtWidgets.QDialog):
         self.attr_name = attr_name
         self.is_tuple = False
         self.original = []
+        #: The token the value is, when it is only one, see link above.
+        self.link = link
         #: The value as it was last set, as text.
-        self.applied_text = value
+        self.applied_text = link or value
         #: The text typed in text_field when it is not a list, which is
         #: what is set then, or None.
         self.typed = None
@@ -1232,6 +1239,17 @@ class ListEditor(QtWidgets.QDialog):
         header.addLayout(title_row)
         header.addWidget(self.node)
         layout.addLayout(header)
+        # Their keys too, Q, W and E, where nothing is being typed.
+        self.addActions(list(view_actions))
+
+        # Where the items come from, for a value that is only a token.
+        self.link_note = QtWidgets.QLabel(self)
+        self.link_note.setTextFormat(QtCore.Qt.PlainText)
+        self.link_note.setWordWrap(True)
+        self.link_note.setFont(theme.font(theme.SMALL_PX))
+        theme.style(self.link_note, 'color: {TEXT_DIM};')
+        self.link_note.setVisible(bool(link))
+        layout.addWidget(self.link_note)
 
         self.item_list = ItemList(self, line_edit)
         self.item_list.setObjectName('List Items')
@@ -1423,6 +1441,14 @@ class ListEditor(QtWidgets.QDialog):
         return (self.typed is None and
                 repr(self.item_list.values()) == repr(self.original))
 
+    def linked(self):
+        """Whether the items are still those the value's token gives, see
+        link.
+
+        :rtype: bool
+        """
+        return bool(self.link) and self.cached_matches()
+
     def update_cached(self):
         """Fill in each item's cached text, in the cached view, when the
         build left a list for these items, one for each."""
@@ -1493,7 +1519,9 @@ class ListEditor(QtWidgets.QDialog):
         text = self.value_text()
         view = self.item_list.view
         if raw or self.text_field.hasFocus() or view == DATA_STATE.RAW:
-            pass
+            # A list that is a token is that token as typed.
+            if self.linked():
+                text = self.link
         elif (view == DATA_STATE.CACHED and self.cached_matches() and
                 self.cached_value() is not None):
             text = repr(self.cached_value())
@@ -1598,6 +1626,19 @@ class ListEditor(QtWidgets.QDialog):
                 'text, or edit each into a value, such as a quoted name, '
                 'a number or a token.'.format(names))
         self.raw_banner.setVisible(bool(raw))
+        if self.link:
+            if self.linked():
+                note = ('From {}: these are its items. Changed, they are '
+                        'set here in place of it.'.format(self.link))
+            else:
+                note = ('Set here in place of {}, which these were the '
+                        'items of.'.format(self.link))
+            self.link_note.setText(note)
+        # Typed, a token's items are not: as the view shows them, dimmed.
+        dim = self.linked() and item_list.view == DATA_STATE.RAW
+        if dim != item_list.dim:
+            item_list.dim = dim
+            item_list.viewport().update()
         self.remove_button.setEnabled(bool(rows))
         self.up_button.setEnabled(bool(rows) and rows[0] > 0)
         self.down_button.setEnabled(

@@ -2601,8 +2601,12 @@ class AttrValueDelegate(GrowingTextDelegate):
             attr_name = index.sibling(index.row(), COLUMNS.name).data(
                 QtCore.Qt.EditRole)
             # Once the table is done with the double click.
+            # A value that is only a token is linked to what it gives.
+            raw = index.data(QtCore.Qt.EditRole) or ''
+            link = raw.strip() if (attr_editors.is_token(raw) and
+                                   raw.strip() != value.strip()) else None
             QtCore.QTimer.singleShot(0, partial(self.edit_list, attr_name,
-                                                value))
+                                                value, link))
             return None
         # A number from a token is typed as its token, which its arrows
         # in the cell step past. Text, however long, is typed in a field
@@ -2643,12 +2647,14 @@ class AttrValueDelegate(GrowingTextDelegate):
         return [display.raw_action, display.resolve_action,
                 display.cached_action]
 
-    def edit_list(self, attr_name, value):
+    def edit_list(self, attr_name, value, link=None):
         """Open the list editor on one of the node's attributes, in place
         of the one that was open, unless that one has changes to keep.
 
         :param attr_name: the attribute's name
-        :param value: its value, as raw text
+        :param value: its value, as raw text, or what its token resolves
+            to when it is only one
+        :param link: that token, see ListEditor
         :rtype: attr_editors.ListEditor
         """
         editor = self.property_editor
@@ -2666,7 +2672,7 @@ class AttrValueDelegate(GrowingTextDelegate):
             parent=editor,
             line_edit=partial(TokenLineEdit, editor.stage_model,
                               editor.node_path),
-            view_actions=self.view_actions())
+            view_actions=self.view_actions(), link=link)
         self.list_editor.show()
         self.list_editor.raise_()
         self.list_editor.activateWindow()

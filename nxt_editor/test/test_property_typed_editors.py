@@ -1034,6 +1034,38 @@ class LongText(Base):
             'the side the leg is on')
 
 
+class FileListToken(Base):
+    """A list from a resolver token such as ${filelist::}, inherited from
+    the node's parent, opens on the files it finds, and shows its token in
+    the raw view."""
+
+    def setUp(self):
+        super(FileListToken, self).setUp()
+        open(os.path.join(self.tmp, 'a.txt'), 'w').close()
+        model = self.model
+        model.set_node_attr_value('/node', 'files', '${filelist::a.txt}',
+                                  model.target_layer)
+        model.add_node(name='child', parent_path='/node',
+                       layer=model.target_layer)
+        model.set_selection(['/node/child'])
+        app.processEvents()
+
+    def test_it_opens_on_the_files_with_its_token_raw(self):
+        dialog = Lists.open_list(self, 'files')
+        self.assertEqual(dialog.node_path, '/node/child')
+        self.assertEqual(dialog.link, '${filelist::a.txt}')
+        texts = dialog.item_list.texts()
+        self.assertEqual(len(texts), 1)
+        self.assertTrue(texts[0].replace(chr(92), '/').endswith('/a.txt'),
+                        texts)
+        self.model.data_state = DATA_STATE.RAW
+        self.assertEqual(dialog.text_field.text(), '${filelist::a.txt}')
+        self.assertTrue(dialog.item_list.dim)
+        self.model.data_state = DATA_STATE.RESOLVED
+        self.assertFalse(dialog.item_list.dim)
+        self.assertNotIn('filelist', dialog.text_field.text())
+
+
 class Views(Base):
     """The list editor shows values as the editor's view does, with the
     view's own actions to switch it."""
@@ -1075,6 +1107,39 @@ class Views(Base):
         self.assertEqual(dialog.text_field.text(), '[5, 2]')
         self.model.data_state = DATA_STATE.RAW
         self.assertEqual(dialog.text_field.text(), '[${count}, 2]')
+
+    def test_its_keys_switch_the_view_in_the_dialog_too(self):
+        dialog = self.open_list()
+        actions = self.win.display_actions
+        for action in (actions.raw_action, actions.resolve_action,
+                       actions.cached_action):
+            self.assertIn(action, dialog.actions())
+
+    def test_a_list_that_is_a_token_shows_its_token_raw(self):
+        dialog = Lists.open_list(self, 'linked_list')
+        self.assertEqual(dialog.link, '${joints}')
+        self.assertEqual(dialog.item_list.texts(), ['hip', 'knee'])
+        self.assertIn('From ${joints}', dialog.link_note.text())
+        self.assertTrue(dialog.link_note.isVisibleTo(dialog))
+        self.assertEqual(dialog.text_field.text(), "['hip', 'knee']")
+        self.assertFalse(dialog.item_list.dim)
+        self.model.data_state = DATA_STATE.RAW
+        self.assertEqual(dialog.text_field.text(), '${joints}')
+        self.assertTrue(dialog.item_list.dim)
+        # Changed, the items are its own, set in place of the token.
+        dialog.item_list.add_values(['ankle'])
+        self.assertIn('in place of ${joints}', dialog.link_note.text())
+        self.assertFalse(dialog.item_list.dim)
+        self.assertEqual(dialog.text_field.text(),
+                         "['hip', 'knee', 'ankle']")
+        dialog.accept()
+        self.assertEqual(self.value('linked_list'),
+                         "['hip', 'knee', 'ankle']")
+
+    def test_a_list_of_its_own_has_no_link(self):
+        dialog = Lists.open_list(self, 'joints')
+        self.assertIsNone(dialog.link)
+        self.assertFalse(dialog.link_note.isVisibleTo(dialog))
 
     def test_cached_items_are_those_of_the_last_build(self):
         dialog = Lists.open_list(self, 'joints')
