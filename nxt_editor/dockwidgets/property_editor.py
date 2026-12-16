@@ -16,7 +16,7 @@ except AttributeError:
     from PySide6 import QtCore
 
 # Internal
-from nxt_editor import sub_graphs, user_dir
+from nxt_editor import property_columns, sub_graphs, user_dir
 from nxt_editor.constants import FONTS
 from nxt_editor.dockwidgets.dock_widget_base import DockWidgetBase
 from nxt_editor.dockwidgets import attr_editors, code_completion
@@ -26,12 +26,11 @@ from nxt_editor.label_edit import LabelEdit
 from nxt_editor import colors, theme, typed_keys, LOGGER_NAME
 from nxt_editor.decorator_widgets import OpinionDots
 from nxt import DATA_STATE, NODE_ERRORS, nxt_path
-from nxt.nxt_node import INTERNAL_ATTRS, META_ATTRS
+from nxt.nxt_node import INTERNAL_ATTRS
 from nxt import tokens
 from nxt.stage import determine_nxt_type
 
 # Fixme: Should this be a pref?
-HISTORICAL_MAX_CHARS = 50
 # How much of a cached value is shown. A node can leave a value millions of
 # characters long, and laying that out in a cell, or wrapping it for the
 # tooltip, held up the editor for seconds after every build.
@@ -441,12 +440,14 @@ class PropertyEditor(DockWidgetBase):
         horizontal_header = self.table_view.horizontalHeader()
         horizontal_header.setSectionsMovable(True)
         horizontal_header.setStretchLastSection(True)
-        header_dict = {COLUMNS.name: 'Name',
-                       COLUMNS.value: 'Value',
-                       COLUMNS.nxt_type: 'Type',
-                       COLUMNS.source: 'Source',
-                       COLUMNS.locality: 'Locality',
-                       COLUMNS.comment: 'Comment'}
+        # Which columns show, see property_columns: a right click on the
+        # header, or the preference.
+        horizontal_header.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+        horizontal_header.customContextMenuRequested.connect(
+            self.header_context_menu)
+        user_dir.user_prefs.signals.changed.connect(self.pref_changed)
+        header_dict = dict((getattr(COLUMNS, key), label) for key, label in
+                           property_columns.COLUMNS)
         self.header_names = COLUMNS.column_dict_to_list(header_dict)
         self.model = PropertyModel(graph_model=self.stage_model,
                                    node_path=self.node_path,
@@ -1235,9 +1236,21 @@ class PropertyEditor(DockWidgetBase):
                 menu.addAction(self.copy_resolved_action)
                 menu.addAction(self.copy_cached_action)
         else:
-            menu = HistoricalContextMenu(self, self.node_path, name,
-                                         self.stage_model)
+            menu = opinions_menu(self, self.stage_model, self.node_path,
+                                 name)
         menu.popup(QtGui.QCursor.pos())
+
+    def header_context_menu(self, pos):
+        """Show and hide columns, see property_columns.columns_menu."""
+        header = self.table_view.horizontalHeader()
+        menu = property_columns.columns_menu(self)
+        menu.aboutToHide.connect(menu.deleteLater)
+        menu.popup(header.mapToGlobal(pos))
+        return menu
+
+    def pref_changed(self, key):
+        if key == property_columns.PREF_KEY:
+            show_columns(self.table_view.horizontalHeader())
 
     def edit_value_as_text(self, index):
         """Edit the value at index, of the table's own model, in a field
@@ -1267,13 +1280,8 @@ class PropertyEditor(DockWidgetBase):
         menu.addAction(self._actions.revert_inst_path_action)
         if not l_inst.text():
             self.localize_inst_path_action.setEnabled(False)
-        link_to = HistoricalContextMenu.LINKS.SOURCE
-        historical_menu = HistoricalContextMenu(self, self.node_path,
-                                                INTERNAL_ATTRS.INSTANCE_PATH,
-                                                self.stage_model,
-                                                truncate_left=True,
-                                                link_to=link_to)
-        menu.addMenu(historical_menu)
+        menu.addMenu(opinions_menu(menu, self.stage_model, self.node_path,
+                                   INTERNAL_ATTRS.INSTANCE_PATH))
 
         menu.popup(QtGui.QCursor.pos())
         menu.aboutToHide.connect(partial(self.reset_action_enabled,
@@ -1293,16 +1301,21 @@ class PropertyEditor(DockWidgetBase):
         exec_is_path_local = (src_path == self.node_path) and (layer == tgt_path)
         self.localize_exec_path_action.setEnabled(not exec_is_path_local and not self.locked)
         self.revert_exec_path_action.setEnabled(exec_is_path_local and not self.locked)
-        link_to = HistoricalContextMenu.LINKS.SOURCE
-        historical_menu = HistoricalContextMenu(self, self.node_path,
-                                                INTERNAL_ATTRS.EXECUTE_IN,
-                                                self.stage_model,
-                                                truncate_left=True,
-                                                link_to=link_to)
-        menu.addMenu(historical_menu)
+        menu.addMenu(opinions_menu(menu, self.stage_model, self.node_path,
+                                   INTERNAL_ATTRS.EXECUTE_IN))
         menu.popup(QtGui.QCursor.pos())
         menu.aboutToHide.connect(partial(self.reset_action_enabled,
                                          menu.actions()))
+
+
+def show_columns(header):
+    """Show the columns the preference does not hide, see
+    property_columns. A column hidden keeps its place and its width."""
+    hidden = property_columns.hidden_columns()
+    for key, _label in property_columns.COLUMNS:
+        column = getattr(COLUMNS, key)
+        if column < header.count():
+            header.setSectionHidden(column, key in hidden)
 
 
 def refresh_neutral_text(editor):
@@ -1532,6 +1545,8 @@ class PropertyModel(QtCore.QAbstractTableModel):
                 except TypeError:
                     logger.error('Corrupted property editor pref!')
                     self.state = ''
+            # The saved state has the columns hidden when it was saved.
+            show_columns(self.horizontal_header)
             self.view.resizeColumnToContents(COLUMNS.nxt_type)
 
     def get_data(self):
@@ -1721,21 +1736,20 @@ class PropertyModel(QtCore.QAbstractTableModel):
                 if change:
                     return 'was {}, now {}'.format(*change)
             elif column == COLUMNS.source:
-                path = self.node_path
+                # The Layer Overrides, as the column's menu has them.
+                stage_model = self.stage_model
                 name = index.sibling(index.row(), COLUMNS.name).data()
-                historicals = self.stage_model.get_historical_opinions(path,
-                                                                       name)
                 lines = []
-                for historical in historicals:
-                    _, source = historical.get(META_ATTRS.SOURCE)
-                    val = historical.get(META_ATTRS.VALUE)
-                    if len(val) > 50:
-                        val = val[:50] + '...'
-                    text = source + '.' + name + '\t' + val
-                    lines += [text]
-                if not historicals:
-                    lines = ['No Historical Opinions']
-                return '\n'.join(lines)
+                for opinion in stage_model.attr_opinions(self.node_path,
+                                                         name):
+                    value = stage_model.opinion_text(opinion)
+                    if len(value) > OpinionRows.VALUE_CHARS:
+                        value = value[:OpinionRows.VALUE_CHARS] + '...'
+                    alias = (stage_model.get_layer_alias(opinion['layer'])
+                             or opinion['layer'])
+                    lines.append('{}  {}  {}'.format(alias, opinion['node'],
+                                                     value))
+                return '\n'.join(lines or [NO_OVERRIDES])
 
         if role == OPINIONS_ROLE:
             attr_name = self._data[row][COLUMNS.name]
@@ -2287,7 +2301,8 @@ class OpinionRows(QtWidgets.QWidget):
         rows = []
         for opinion in opinions:
             alias = stage_model.get_layer_alias(opinion['layer']) or ''
-            value = opinion['value'] or ''
+            # Raw or resolved, as the editor shows values.
+            value = stage_model.opinion_text(opinion)
             if len(value) > self.VALUE_CHARS:
                 value = value[:self.VALUE_CHARS] + '...'
             rows.append({'cells': [alias or opinion['layer'],
@@ -2298,8 +2313,8 @@ class OpinionRows(QtWidgets.QWidget):
         # In the font it is drawn in, which its stylesheet gives it.
         self.ensurePolished()
         metrics = QtGui.QFontMetrics(self.font())
-        self.widths = [max(metrics.horizontalAdvance(row['cells'][i])
-                           for row in rows) + 2 for i in range(3)]
+        self.widths = [max([metrics.horizontalAdvance(row['cells'][i])
+                            for row in rows] or [0]) + 2 for i in range(3)]
         width = (sum(self.widths) + self.COLUMN_GAP * 2 + self.PAD_X * 2)
         self.setFixedSize(width, self.ROW_HEIGHT * len(rows) + 2)
         self.hover_row = self.pressed_row = -1
@@ -2437,18 +2452,31 @@ class OpinionsPopup(OpinionRows):
         super(OpinionsPopup, self).hideEvent(event)
 
 
-def opinions_menu(parent, stage_model, node_path, attr_name):
-    """The name menu's Layer Overrides: the layers that set an attribute as the
-    stacked chip's hover list shows them, see OpinionRows, every layer and
-    value with this node's own. Clicking a row closes the menus.
+#: A Layer Overrides menu with nothing in it.
+NO_OVERRIDES = 'No Layer Overrides'
 
+
+def opinions_menu(parent, stage_model, node_path, attr_name=None,
+                  opinions=None):
+    """Layer Overrides: the layers that set an attribute as the stacked
+    chip's hover list shows them, see OpinionRows, every layer and value
+    with this node's own, raw or resolved as values are shown. The name
+    and Source menus have it for an attribute, the instance and execute
+    fields' menus for theirs. Clicking a row closes the menus.
+
+    :param opinions: the rows, see StageModel.attr_opinions, rather than
+        attr_name's
     :rtype: QtWidgets.QMenu
     """
     menu = QtWidgets.QMenu('Layer Overrides', parent)
     menu.setIcon(vector_icons.svg('layer_overrides'))
+    if opinions is None:
+        opinions = stage_model.attr_opinions(node_path, attr_name)
+    if not opinions:
+        menu.addAction(NO_OVERRIDES).setEnabled(False)
+        return menu
     rows = OpinionRows(menu)
-    rows.set_opinions(stage_model,
-                      stage_model.attr_opinions(node_path, attr_name))
+    rows.set_opinions(stage_model, opinions)
     action = QtWidgets.QWidgetAction(menu)
     action.setDefaultWidget(rows)
     menu.addAction(action)
@@ -3132,135 +3160,6 @@ class AttrValueDelegate(GrowingTextDelegate):
         self.list_editor.raise_()
         self.list_editor.activateWindow()
         return self.list_editor
-
-
-class HistoricalContextMenu(QtWidgets.QMenu):
-    class LINKS(object):
-        SOURCE = 'source'
-        VALUE = 'value'
-
-    def __init__(self, parent, node_path, attr_name, stage_model,
-                 title='Historical Values', label_fmt=None,
-                 link_to=LINKS.SOURCE, truncate_left=False):
-        self.colors = []
-        self.mouse_pos = QtCore.QPoint(0, 0)
-        self.mouse_pressed = False
-        super(HistoricalContextMenu, self).__init__(title=title, parent=parent)
-        self.add_historcal_value_actions(node_path, attr_name, stage_model,
-                                         truncate_left, link_to, label_fmt)
-
-    def mouseMoveEvent(self, event):
-        super(HistoricalContextMenu, self).mouseMoveEvent(event)
-        self.mouse_pos = event.pos()
-
-    def mousePressEvent(self, event):
-        super(HistoricalContextMenu, self).mousePressEvent(event)
-        self.mouse_pressed = True
-
-    def mouseReleaseEvent(self, event):
-        super(HistoricalContextMenu, self).mouseReleaseEvent(event)
-        self.mouse_pressed = False
-
-    def paintEvent(self, event):
-        painter = QtGui.QPainter()
-        fm = QtGui.QFontMetrics(self.font())
-        painter.begin(self)
-        y = 0
-        y_txt = fm.height() * .5
-
-        self.rect().setHeight(self.rect().height() + y)
-        step = self.rect().height() / len(self.actions())
-        painter.setRenderHint(QtGui.QPainter.Antialiasing)
-        data = []
-        x_offset = self.rect().width()
-        option = QtWidgets.QStyleOptionButton()
-        option.initFrom(self)
-        for action in self.actions():
-            color = getattr(action, 'color', theme.BASE)
-            rect = QtCore.QRect(0, y, self.rect().width(), step)
-            x = fm.boundingRect(action.text()).width()
-            x_pos = (rect.width() - x) * .5
-            if x_pos < x_offset:
-                x_offset = x_pos
-            item_data = {'rect': rect, 'color': color, 'text': action.text(),
-                         'y': y}
-            data += [item_data]
-            y += step
-
-        for item_data in data:
-            color = QtGui.QColor(item_data['color'])
-            rect = item_data['rect']
-            if rect.contains(self.mouse_pos):
-                if self.mouse_pressed:
-                    mult = 110
-                else:
-                    mult = 80
-                color.setAlpha(mult)
-            else:
-                color.setAlpha(50)
-            painter.fillRect(rect, color)
-            color = QtCore.Qt.white
-            painter.setPen(color)
-            painter.drawText(x_offset, rect.height() - y_txt +
-                             item_data['y'], item_data['text'])
-
-        painter.end()
-
-    def add_historcal_value_actions(self, node_path, attr_name,
-                                    stage_model, truncate_left=False,
-                                    link_to=LINKS.SOURCE, label_fmt=None):
-        """Adds menu actions representing each historical value for the given
-        node_path and attr_name. If truncate_left is True the any characters
-        over the HISTORICAL_MAX_CHARS limit will be removed from the left of the
-        string. Otherwise they will be removed from the right.
-        Default text_mode will result in: "/node.attr  123"
-        :param node_path: String of node path
-        :param attr_name: String of attr name
-        :param stage_model: StageModel
-        :param link_to: LINKS.SOURCE or LINKS.VALUE tells the stage model
-        what data to try and select and focus to
-        :param label_fmt: String ready for formatting
-            i.e.: '{source}.{attr_name}  {value}'
-        Valid format keys are:
-                source
-                attr_name
-                value
-        :param truncate_left: bool
-        :return: None
-        """
-        if attr_name != INTERNAL_ATTRS.INSTANCE_PATH:
-            historicals = stage_model.get_historical_opinions(node_path,
-                                                              attr_name)
-        else:
-            historicals = stage_model.get_instance_trace(node_path)
-        if not historicals:
-            action = self.addAction('No Historical Opinions')
-            action.setEnabled(False)
-        if attr_name in INTERNAL_ATTRS.SAVED:
-            attr_name = INTERNAL_ATTRS.as_save_key(attr_name)
-        for historical in historicals:
-            layer, source = historical.get(META_ATTRS.SOURCE)
-            color = stage_model.get_layer_color(layer)
-            val = historical.get(META_ATTRS.VALUE) or ''
-            char_count = len(val)
-            if link_to == self.LINKS.SOURCE:
-                link = source
-            else:
-                link = val
-            if char_count > HISTORICAL_MAX_CHARS:
-                if truncate_left:
-                    val = '...' + val[char_count - HISTORICAL_MAX_CHARS:]
-                else:
-                    val = val[:HISTORICAL_MAX_CHARS] + '...'
-            if label_fmt is None:
-                pref_key = user_dir.USER_PREF.HISTORICAL_LABEL_FORMAT
-                default_fmt = '{source}.{attr_name}  {value}'
-                label_fmt = user_dir.user_prefs.get(pref_key, default_fmt)
-            text = label_fmt.format(source=source, attr_name=attr_name,
-                                    value=val)
-            func = partial(stage_model.select_and_frame, link)
-            action = self.addAction(text, func)
-            action.color = color
 
 
 class NodePositionSpinbox(QtWidgets.QSpinBox):

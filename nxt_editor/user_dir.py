@@ -177,7 +177,8 @@ class USER_PREF():
     SKIP_INITIAL_BREAK = 'skip_initial_breakpoint'
     # Runs go straight through every breakpoint, which are kept as they are.
     IGNORE_BREAKS = 'ignore_breakpoints'
-    HISTORICAL_LABEL_FORMAT = 'historical_label_format'
+    # The Property Editor's columns hidden, see property_columns.
+    PROPERTY_HIDDEN_COLUMNS = 'property_editor_hidden_columns'
     NODE_TOOLTIPS = 'node_tooltips'
     GRID_SNAP = 'snap_to_grid'
     RECOMP_PREF = 'recomp_wt_exec'

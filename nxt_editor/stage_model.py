@@ -1846,7 +1846,8 @@ class StageModel(QtCore.QObject):
         parents' and what it instances, on every layer.
 
         :return: [{'layer': layer path, 'node': node path, 'value': raw
-            text, 'color': the layer's color}]
+            text, 'color': the layer's color, 'for': node_path}], see
+            opinion_text for a value as the editor shows values
         :rtype: list
         """
         node = self.comp_layer.lookup(node_path)
@@ -1855,36 +1856,34 @@ class StageModel(QtCore.QObject):
         historicals = get_historical_opinions(
             comp_node=node, attr=attr_name, comp_layer=self.comp_layer,
             include_local=True)
-        opinions = []
-        for historical in historicals:
-            layer, source = historical.get(META_ATTRS.SOURCE)
-            opinions.append({'layer': layer, 'node': source,
-                             'value': historical.get(META_ATTRS.VALUE),
-                             'color': self.get_layer_color(layer)})
-        return opinions
+        return [self._opinion(historical, node_path)
+                for historical in historicals]
 
-    def get_instance_trace(self, node_path):
-        """Get the instance trace of a node a return it as a list of source
-        and value where source is the instance node path and value is that
-        nodes INTERNAL_ATTRS.INSTANCE_PATH value.
-        :param node_path: String of node path
-        :return: [{META_ATTRS.SOURCE: source, META_ATTRS.VALUE: val}]
+    def _opinion(self, historical, node_path):
+        layer, source = historical.get(META_ATTRS.SOURCE)
+        return {'layer': layer, 'node': source,
+                'value': historical.get(META_ATTRS.VALUE), 'for': node_path,
+                'color': self.get_layer_color(layer)}
+
+    def opinion_text(self, opinion):
+        """An opinion's value, see attr_opinions, raw in the Raw view and
+        resolved for its node in the others, as the Property Editor shows
+        the value it has.
+
+        :rtype: str
         """
-        node = self.comp_layer.lookup(node_path)
-        node_trace = []
-        if node:
-            self.stage.get_instance_sources(node, node_trace, self.comp_layer)
-        historicals = []
-        for inst_node in node_trace:
-            path = self.comp_layer.get_node_path(inst_node)
-            source = self.get_node_attr_source(path,
-                                               INTERNAL_ATTRS.INSTANCE_PATH,
-                                               self.comp_layer)
-            val = get_node_attr(inst_node, INTERNAL_ATTRS.INSTANCE_PATH)
-            historical = {META_ATTRS.SOURCE: source, META_ATTRS.VALUE: val}
-            if historical not in historicals:
-                historicals += [historical]
-        return historicals
+        value = opinion.get('value')
+        value = '' if value is None else str(value)
+        if self.data_state == DATA_STATE.RAW or not value:
+            return value
+        node = self.comp_layer.lookup(opinion.get('for') or '')
+        if node is None:
+            return value
+        try:
+            return self.stage.resolve(node, value, self.comp_layer)
+        except Exception:
+            logger.debug('Could not resolve ' + value, exc_info=True)
+            return value
 
     def add_node(self, name='node', data=None, parent_path=None, pos=None,
                  layer=None):

@@ -1296,7 +1296,9 @@ then the ones under it, through parents, instances and lower layers.
 Each row is in its layer's color, with the layer, the node and the value
 in columns that line up, the same list a stacked layer chip shows. Click
 a row to select and frame its node. Right clicking the **Source** cell
-lists the values under the one the attribute has.
+opens the same list, and so do the **Instance** and **Exec Input**
+fields' right click menus for theirs. The values are raw
+in the Raw view and resolved in the others, as the table shows them.
 
 **Stacked Layer Chips**, in **View > Options** or **Preferences >
 Panels**, puts a chip in each row's header with a band for every layer
@@ -1315,6 +1317,16 @@ it, a string where it was a list say. In the Cached view (`E`) the
 Property Editor highlights that attribute's **Type** in orange, and its
 tooltip says what changed, such as "was list, now raw". Attributes a
 compute made itself, and the Raw and Resolved views, are not marked.
+
+### Choosing the columns
+
+Right click the attribute table's header to show or hide its columns:
+**Type**, **Source**, **Locality** and **Comment**. The menu stays open
+while you tick them, and **Show All Columns** brings every one back.
+**Name** and **Value** always show. The same choice is **Property Editor
+Columns** in **Edit > Preferences > Panels**, and either one updates the
+other. A hidden column keeps its place and width for when it is shown
+again. Every column shows by default.
 
 ### Filtering attributes
 
