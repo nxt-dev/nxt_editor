@@ -23,12 +23,13 @@ import time
 # Internal
 import nxt_editor
 from nxt_editor import user_dir
-from nxt_editor.ai import mcp_server
+from nxt_editor.ai import apps, mcp_server
 # codex exec takes one prompt, so earlier turns go in front of it.
 from nxt_editor.ai.images import as_prompt, in_chat
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
 
+APP_NAME = 'Codex'
 INSTALL_URL = 'https://developers.openai.com/codex/cli'
 STATUS_LIFE = 30
 # The editor's MCP key goes to Codex in this variable, not on the command
@@ -278,10 +279,12 @@ class Login(object):
         self.url = None
         self.output = []
         self.got_url = threading.Event()
-        self.process = popen([cli, 'login'], stdin=subprocess.DEVNULL,
-                             stdout=subprocess.PIPE,
-                             stderr=subprocess.STDOUT, env=_child_env(),
-                             creationflags=_NO_WINDOW)
+        self.process = apps.start(popen, [cli, 'login'], CodexError,
+                                  APP_NAME, stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT,
+                                  env=_child_env(),
+                                  creationflags=_NO_WINDOW)
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
 
@@ -418,10 +421,11 @@ def stream_chat(messages, system, model=None, cli=None, tools=None,
     errors = []
     try:
         with tempfile.TemporaryFile() as stderr:
-            process = popen(args, stdin=subprocess.PIPE,
-                            stdout=subprocess.PIPE, stderr=stderr,
-                            cwd=_work_dir(), env=_child_env(token),
-                            creationflags=_NO_WINDOW)
+            process = apps.start(popen, args, CodexError, APP_NAME,
+                                 stdin=subprocess.PIPE,
+                                 stdout=subprocess.PIPE, stderr=stderr,
+                                 cwd=_work_dir(), env=_child_env(token),
+                                 creationflags=_NO_WINDOW)
             process.stdin.write(as_prompt(messages).encode('utf-8'))
             process.stdin.close()
             said = False
