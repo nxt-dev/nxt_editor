@@ -462,12 +462,15 @@ class MakingNodesOnAHiddenLayer(_SameGraph):
     def setUp(self):
         super(MakingNodesOnAHiddenLayer, self).setUp()
         self.messages = []
-        self.model.status_message.connect(self.messages.append)
+        # Kept, as a bound method of a list is a new object every time, and
+        # older PySide6, Maya 2025's, can not disconnect one it has not seen.
+        self.on_message = self.messages.append
+        self.model.status_message.connect(self.on_message)
         self.model.clipboard = Pasteboard()
         self.model.set_target_layer(self.library_layer.real_path)
 
     def tearDown(self):
-        self.model.status_message.disconnect(self.messages.append)
+        self.model.status_message.disconnect(self.on_message)
         # Undone on the layer it was done on: undoing a parent looks the
         # nodes up on the target layer.
         while self.model.undo_stack.canUndo():
