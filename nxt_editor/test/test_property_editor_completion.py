@@ -17,7 +17,7 @@ import unittest
 from unittest import mock
 
 # External
-from Qt import QtCore, QtWidgets
+from Qt import QtCore, QtGui, QtWidgets
 from Qt.QtTest import QTest
 
 # Internal
@@ -25,7 +25,8 @@ from nxt import DATA_STATE
 from nxt_editor import stage_model
 from nxt_editor.dockwidgets import code_completion
 from nxt_editor.dockwidgets.property_editor import (COLUMNS, PropertyEditor,
-                                                    TokenLineEdit)
+                                                    TokenLineEdit,
+                                                    TokenTextEdit)
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 
@@ -121,7 +122,7 @@ class TokenValues(Base):
             found.append(model.index(row, 0).data())
         return found
 
-    def test_values_edit_in_a_token_line_edit(self):
+    def test_values_edit_in_a_field_that_completes_tokens(self):
         table = self.editor.table_view
         view_model = table.model()
         index = view_model.index(0, COLUMNS.value)
@@ -130,7 +131,7 @@ class TokenValues(Base):
                                        QtWidgets.QStyleOptionViewItem(),
                                        index)
         self.addCleanup(editor.deleteLater)
-        self.assertIsInstance(editor, TokenLineEdit)
+        self.assertIsInstance(editor, TokenTextEdit)
         self.assertEqual(editor.node_path, '/rig')
 
     def test_completing_in_the_table_and_committing(self):
@@ -142,7 +143,7 @@ class TokenValues(Base):
         table.setFocus()
         table.edit(view_model.index(row, COLUMNS.value))
         app.processEvents()
-        edit = table.findChild(TokenLineEdit)
+        edit = table.findChild(TokenTextEdit)
         self.assertIsNotNone(edit, 'no value editor opened')
         edit.clear()
         self.type_into(edit, '${si')
@@ -164,6 +165,25 @@ class TokenValues(Base):
                                                self.model.comp_layer,
                                                data_state=DATA_STATE.RAW)
         self.assertEqual(value, '${size}')
+
+    def test_its_window_going_inactive_leaves_the_editor_open(self):
+        # As a completion list showing or closing does on macOS.
+        table = self.editor.table_view
+        view_model = table.model()
+        table.setFocus()
+        table.edit(view_model.index(0, COLUMNS.value))
+        app.processEvents()
+        edit = table.findChild(TokenTextEdit)
+        self.assertIsNotNone(edit, 'no value editor opened')
+        edit.setFocus()
+        focus_out = QtGui.QFocusEvent(QtCore.QEvent.FocusOut,
+                                      QtCore.Qt.ActiveWindowFocusReason)
+        delegate = table.itemDelegateForColumn(COLUMNS.value) or             table.itemDelegate()
+        if QtWidgets.QApplication.focusWidget() is not edit:
+            self.skipTest('the field could not take focus here')
+        self.assertFalse(delegate.eventFilter(edit, focus_out))
+        app.processEvents()
+        self.assertTrue(edit.isVisible())
 
     def test_dollar_brace_offers_the_nodes_attributes(self):
         edit = self.make_edit()

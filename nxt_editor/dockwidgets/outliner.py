@@ -12,6 +12,7 @@ from nxt.nxt_layer import LayerReturnTypes
 from nxt_editor import colors, node_search, theme, user_dir, vector_icons
 from nxt_editor.dockwidgets.dock_widget_base import DockWidgetBase
 from nxt_editor.label_edit import NameEditDialog
+from nxt_editor.stage_model import LINE_BREAKS, LINE_SKIPS
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
 
@@ -30,11 +31,15 @@ POINTS_ROLE = QtCore.Qt.UserRole + 5
 START = 'start'
 SKIP = 'skip'
 BREAK = 'break'
+# Points on lines of the node's code, see the Code Editor.
+LINE_SKIP = 'line skip'
+LINE_BREAK = 'line break'
 # True on a proxy node's row: one made by an instance, with nothing of its
 # own.
 INSTANCED_ROLE = QtCore.Qt.UserRole + 6
 POINT_NAMES = {START: 'Start point', SKIP: 'Skip point',
-               BREAK: 'Breakpoint'}
+               BREAK: 'Breakpoint', LINE_SKIP: 'Line skip points',
+               LINE_BREAK: 'Line breakpoints'}
 
 NOT_IN_A_BUILD = 'Not in a build'
 # What a row dragged in the tree carries: the paths of the nodes dragged.
@@ -235,7 +240,7 @@ class NodeTree(QtWidgets.QTreeWidget):
         # Qt scrolls the tree near its edges.
         super(NodeTree, self).dragMoveEvent(event)
         paths = self.mime_paths(event.mimeData())
-        target = self.drop_parent(paths, event.position().toPoint())
+        target = self.drop_parent(paths, nxt_editor.drop_point(event))
         self.set_drop_target(target)
         if target is None:
             event.ignore()
@@ -249,7 +254,7 @@ class NodeTree(QtWidgets.QTreeWidget):
 
     def dropEvent(self, event):
         paths = self.mime_paths(event.mimeData())
-        target = self.drop_parent(paths, event.position().toPoint())
+        target = self.drop_parent(paths, nxt_editor.drop_point(event))
         self.set_drop_target(None)
         if target is None:
             event.ignore()
@@ -487,6 +492,15 @@ class NodeRowDelegate(QtWidgets.QStyledItemDelegate):
             painter.setBrush(colors.BREAK_COLOR)
             painter.drawRoundedRect(QtCore.QRectF(x - 4.5, y - 4.5, 9, 9),
                                     1.5, 1.5)
+        elif point == LINE_SKIP:
+            # Smaller than the node's own, as in the Code Editor's line
+            # numbers.
+            painter.setBrush(colors.SKIP_COLOR)
+            painter.drawRoundedRect(QtCore.QRectF(x - 4, y - 1.5, 8, 3),
+                                    1.5, 1.5)
+        elif point == LINE_BREAK:
+            painter.setBrush(colors.BREAK_COLOR)
+            painter.drawEllipse(QtCore.QPointF(x, y), 3.5, 3.5)
         painter.restore()
 
 
@@ -559,7 +573,7 @@ class Outliner(DockWidgetBase):
         self.items = {}
         self.sections = {}
         self.matches = []
-        self.point_sets = (set(), set(), set())
+        self.point_sets = (set(), set(), set(), {}, {})
         # What the rows were built from, to tell an edit that changes the
         # tree's shape from one that only changes rows. {root: exec in}
         self.exec_inputs = {}
@@ -577,11 +591,12 @@ class Outliner(DockWidgetBase):
 
     def set_stage_model_connections(self, model, connect):
         self.model_signal_connections = [
-            (model.comp_layer_changed, self.request_rebuild),
+            (model.comp_layer_changed, self.on_comp_changed),
             (model.nodes_changed, self.on_nodes_changed),
             (model.starts_changed, self.request_rebuild),
             (model.breaks_changed, self.refresh_points),
             (model.skips_changed, self.refresh_points),
+            (model.code_points_changed, self.refresh_points),
             (model.layer_color_changed, self.request_rebuild),
             (model.selection_changed, self.on_model_selection),
             (model.collapse_changed, self.on_collapse_changed),
@@ -619,6 +634,7 @@ class Outliner(DockWidgetBase):
             # Read once for every row, rather than from the prefs per row.
             self.point_sets = self.read_points()
             self.exec_inputs = {}
+            self.built_starts = list(model.get_start_nodes())
             for start, roots in build_sections(model):
                 heading = self.add_section(start)
                 for root in roots:
@@ -713,21 +729,31 @@ class Outliner(DockWidgetBase):
         item.setFont(0, font)
 
     def read_points(self):
-        """The paths of the graph's start, skip and break points.
+        """The paths of the graph's start, skip and break points, and the
+        nodes with line skip points and line breakpoints, by their lines.
 
-        :rtype: (set, set, set)
+        :rtype: (set, set, set, dict, dict)
         """
         model = self.stage_model
         return (set(model.get_start_nodes()), set(model.get_skippoints()),
-                set(model.get_breakpoints()))
+                set(model.get_breakpoints()),
+                model.get_all_code_points(LINE_SKIPS),
+                model.get_all_code_points(LINE_BREAKS))
 
     def set_points(self, item, path):
-        points = [point for point, paths
-                  in zip((START, SKIP, BREAK), self.point_sets)
-                  if path in paths]
+        kinds = (START, SKIP, BREAK, LINE_SKIP, LINE_BREAK)
+        found = [(point, paths) for point, paths
+                 in zip(kinds, self.point_sets) if path in paths]
+        points = [point for point, _ in found]
         item.setData(0, POINTS_ROLE, points or None)
-        names = ', '.join(POINT_NAMES[point] for point in points)
-        item.setToolTip(0, path + ('\n' + names if names else ''))
+        names = []
+        for point, paths in found:
+            name = POINT_NAMES[point]
+            if isinstance(paths, dict):
+                name += ' on line(s) ' + ', '.join(
+                    str(line) for line in paths[path])
+            names.append(name)
+        item.setToolTip(0, path + ('\n' + ', '.join(names) if names else ''))
 
     def refresh_points(self, *args):
         """A break or skip point changed: mark the rows, rather than build
@@ -760,6 +786,80 @@ class Outliner(DockWidgetBase):
             if item is not None:
                 self.fill_row(item, path)
         self.tree.viewport().update()
+
+    def on_comp_changed(self, dirty=()):
+        """The comp changed. When it names the nodes it changed, and only
+        their children's order is different, those rows are put in order
+        where they are: moving a child up or down rebuilt every row of a
+        big graph. Anything more and the tree is built again."""
+        if not self.stage_model or not self.isVisible():
+            return
+        if self.rebuild_timer.isActive():
+            return
+        paths = ([path for path in dirty if isinstance(path, str)]
+                 if isinstance(dirty, (list, tuple)) else [])
+        if not paths or not self.reorder_rows(paths):
+            self.request_rebuild()
+            return
+        self.on_nodes_changed(paths)
+
+    def reorder_rows(self, paths):
+        """Put the rows under each node in its children's order, if that
+        is all that is different about them.
+
+        :param paths: node paths an edit changed
+        :return: whether it was, and the rows are now right
+        :rtype: bool
+        """
+        model = self.stage_model
+        if self.search.text().strip():
+            return False
+        if list(model.get_start_nodes()) != getattr(self, 'built_starts',
+                                                    None):
+            return False  # the builds are different
+        comp = model.comp_layer
+        moves = []
+        for path in paths:
+            if path == nxt_path.WORLD:
+                continue
+            item = self.items.get(path)
+            if item is None or comp.lookup(path) is None:
+                return False
+            shown = [item.child(i).data(0, PATH_ROLE)
+                     for i in range(item.childCount())]
+            wanted = list(model.get_children(path, ordered=True))
+            if sorted(shown) != sorted(wanted):
+                return False
+            if (nxt_path.get_path_depth(path) == 1 and
+                    self.exec_inputs.get(path) !=
+                    model.get_node_exec_in(path)):
+                return False
+            if shown != wanted:
+                moves.append((item, wanted))
+        if not moves:
+            return True
+        self._syncing = True
+        try:
+            for item, wanted in moves:
+                # Taken out and put back, the rows forget being open.
+                opened = {}
+                stack = [item.child(i) for i in range(item.childCount())]
+                while stack:
+                    row = stack.pop()
+                    opened[id(row)] = row.isExpanded()
+                    stack.extend(row.child(i) for i in range(row.childCount()))
+                rows = {row.data(0, PATH_ROLE): row
+                        for row in item.takeChildren()}
+                item.addChildren([rows[path] for path in wanted])
+                stack = list(rows.values())
+                while stack:
+                    row = stack.pop()
+                    row.setExpanded(opened.get(id(row), False))
+                    stack.extend(row.child(i) for i in range(row.childCount()))
+            self.select_items(model.selection)
+        finally:
+            self._syncing = False
+        return True
 
     def shape_holds(self, paths):
         """Whether the tree built last still has the shape of the graph

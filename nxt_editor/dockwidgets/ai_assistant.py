@@ -124,6 +124,313 @@ class MessageBox(QtWidgets.QPlainTextEdit):
         super(MessageBox, self).insertFromMimeData(source)
 
 
+class Later(object):
+    """The HTML of a box, as each message is, made once it is wanted, so
+    a chat opened makes only what it shows first and the rest as it is
+    filled in, see Transcript.fill."""
+    __slots__ = ('make', 'made')
+
+    def __init__(self, make):
+        self.make = make
+        self.made = None
+
+    @property
+    def html(self):
+        if self.make is not None:
+            self.made = self.make()
+            self.make = None
+        return self.made
+
+
+def _html(part):
+    return part.html if isinstance(part, Later) else part
+
+
+def _same(chunk, other):
+    """Whether two pieces of the chat show the same."""
+    return len(chunk) == len(other) and all(
+        part is was or _html(part) == _html(was)
+        for part, was in zip(chunk, other))
+
+
+class Transcript(QtWidgets.QTextBrowser):
+    """The chat, kept quick however long it gets.
+
+    Each new width wraps all of it again, which takes a long chat a good
+    part of a second, so while one is being resized, as by dragging a
+    splitter, it keeps its width and wraps once the resizing pauses. A
+    short one wraps as it goes.
+
+    Only what changed is put in again, see show_parts, and a chat opened
+    shows its newest messages at once and puts the older ones in above
+    them a little at a time, see fill.
+    """
+    #: How long a wrap may take and still follow the resize, in ms.
+    LIVE_WRAP = 16
+    #: How long the resizing pauses before a long chat wraps, in ms.
+    WRAP_DELAY = 150
+    #: How long putting in older messages may hold the editor, in ms.
+    FILL_SLICE = 25
+    #: The view held at the bottom, see fill.
+    BOTTOM = 'bottom'
+
+    def __init__(self, parent=None):
+        super(Transcript, self).__init__(parent)
+        self.setLineWrapMode(QtWidgets.QTextEdit.FixedPixelWidth)
+        self.setUndoRedoEnabled(False)
+        self.wrap_took = 0.0
+        # The HTML to show, in pieces, see show_parts. Those from top on
+        # are shown, and starts says where each of those starts.
+        self.chunks = []
+        self.top = 0
+        self.starts = []
+        self.wrap_timer = QtCore.QTimer(self)
+        self.wrap_timer.setSingleShot(True)
+        self.wrap_timer.setInterval(self.WRAP_DELAY)
+        self.wrap_timer.timeout.connect(self.wrap)
+        self.fill_timer = QtCore.QTimer(self)
+        self.fill_timer.setSingleShot(True)
+        self.fill_timer.setInterval(0)
+        self.fill_timer.timeout.connect(self.fill)
+        # Where the view is held while older messages come in above it,
+        # see fill: a scroll value, BOTTOM, or None once let go.
+        self.hold = None
+        self.holding = False
+        bar = self.verticalScrollBar()
+        bar.rangeChanged.connect(self.keep_hold)
+        bar.valueChanged.connect(self.let_go)
+
+    def resizeEvent(self, event):
+        super(Transcript, self).resizeEvent(event)
+        if self.wrap_took <= self.LIVE_WRAP:
+            self.wrap()
+        else:
+            self.wrap_timer.start()
+
+    @property
+    def filling(self):
+        """Whether older messages are still to be put in."""
+        return self.top > 0
+
+    def start_over(self):
+        """Empty the chat, so what is shown next, as another chat, is
+        filled in from its end, see fill."""
+        self.fill_timer.stop()
+        self.hold = None
+        self.clear()
+        self.chunks = []
+        self.top = 0
+        self.starts = []
+
+    def show_parts(self, parts):
+        """Show the chat as parts of HTML, such as its messages, each a
+        string or a box as Later. Only the
+        parts that changed are put in again, so a reply growing costs
+        only itself, and what is read stays where it is. Shown after
+        start_over, it is filled in from the end, see fill.
+
+        It is cut only after a box (a table), as each message is one, so
+        a piece put in again starts on the empty line a box leaves under
+        it. This way the chat looks the same as when shown whole.
+        """
+        chunks = []
+        for part in parts:
+            if not chunks or isinstance(chunks[-1][-1], Later) or (
+                    chunks[-1][-1].endswith('</table>')):
+                chunks.append([])
+            chunks[-1].append(part)
+        if not (self.chunks and chunks) or len(chunks) < self.top:
+            self.start_over()
+            self.chunks = chunks
+            self.top = len(chunks)
+            self.fill()
+            return
+        # Those not in yet are put in as they are by then.
+        shown = min(len(chunks), len(self.chunks))
+        changed = [index for index in range(self.top, shown)
+                   if not _same(chunks[index], self.chunks[index])]
+        if not changed and len(chunks) == len(self.chunks):
+            self.chunks = chunks
+            return
+        cursor = QtGui.QTextCursor(self.document())
+        cursor.beginEditBlock()
+        if len(self.chunks) > shown:
+            self.cut(cursor, self.starts[shown - self.top])
+            del self.starts[shown - self.top:]
+        for index in changed:
+            self.replace(cursor, index - self.top, chunks[index])
+        for chunk in chunks[shown:]:
+            cursor.movePosition(QtGui.QTextCursor.End)
+            self.starts.append(cursor.position())
+            self.put(cursor, chunk)
+        cursor.endEditBlock()
+        self.chunks = chunks
+
+    def cut(self, cursor, start, end=None):
+        """Take out the chat from start, to end or its end, leaving the
+        empty line under the box before laid out as one."""
+        cursor.setPosition(start)
+        if end is None:
+            cursor.movePosition(QtGui.QTextCursor.End,
+                                QtGui.QTextCursor.KeepAnchor)
+        else:
+            cursor.setPosition(end, QtGui.QTextCursor.KeepAnchor)
+        cursor.removeSelectedText()
+        if cursor.block().length() == 1:
+            # The empty line left may have been the first of what was
+            # taken out, and still laid out as that.
+            cursor.setBlockFormat(self.gap())
+            cursor.setBlockCharFormat(QtGui.QTextCharFormat())
+
+    def replace(self, cursor, shown, chunk):
+        """Put chunk in place of the one shown at index shown."""
+        if shown == len(self.starts) - 1:
+            self.cut(cursor, self.starts[shown])
+            self.put(cursor, chunk)
+            return
+        length = self.document().characterCount()
+        self.cut(cursor, self.starts[shown], self.starts[shown + 1])
+        self.put(cursor, chunk)
+        added = self.document().characterCount() - length
+        for later in range(shown + 1, len(self.starts)):
+            self.starts[later] += added
+
+    @classmethod
+    def put(cls, cursor, chunk):
+        """Put a piece of the chat in where the cursor is: on an empty
+        line, under a box or at the top. Each box in it is put in as a
+        frame, which is laid out a third as long as a table."""
+        text = ''.join(_html(part) for part in chunk)
+        if not text.startswith('<table') and cursor.position():
+            # Text after a box starts below its empty line.
+            cursor.insertBlock(QtGui.QTextBlockFormat(),
+                               QtGui.QTextCharFormat())
+        cls.put_parts(cursor, chat_render.boxes(text))
+
+    @classmethod
+    def put_parts(cls, cursor, parts):
+        for part in parts:
+            if isinstance(part, chat_render.Box):
+                if cursor.block().length() == 1:
+                    cursor.setBlockFormat(cls.gap())
+                look = QtGui.QTextFrameFormat()
+                look.setBackground(QtGui.QColor(part.background))
+                look.setPadding(part.padding)
+                look.setTopMargin(part.top)
+                look.setBottomMargin(part.bottom)
+                look.setBorder(0)
+                frame = cursor.insertFrame(look)
+                cls.put_parts(cursor, part.parts)
+                cursor.setPosition(frame.lastPosition() + 1)
+                cursor.setBlockFormat(cls.gap())
+            else:
+                cls.put_html(cursor, part)
+
+    @staticmethod
+    def gap():
+        """How the empty line a frame always has before and after it is
+        laid out: taking no room, as it does by a table, so the boxes
+        are as far apart as their margins say."""
+        look = QtGui.QTextBlockFormat()
+        fixed = QtGui.QTextBlockFormat.FixedHeight
+        # Given as a number, which every Qt takes.
+        look.setLineHeight(0.0, int(getattr(fixed, 'value', fixed)))
+        return look
+
+    @staticmethod
+    def put_html(cursor, text):
+        """Put HTML in on the empty line the cursor is on. Its first line
+        would join that one, and be laid out as it is, so code would
+        wrap and lose its room, unless given how it is laid out first."""
+        document = QtGui.QTextDocument()
+        document.setHtml(text)
+        first = document.firstBlock()
+        if first.textList() is None:
+            cursor.setBlockFormat(first.blockFormat())
+        cursor.insertFragment(QtGui.QTextDocumentFragment(document))
+
+    def fill(self):
+        """Put older messages in above those shown, newest first, for
+        FILL_SLICE ms at a time, until all are in. What is being read
+        stays where it is on screen, or at the bottom if it was there."""
+        self.fill_timer.stop()
+        start = time.perf_counter()
+        document = self.document()
+        layout = document.documentLayout()
+        bar = self.verticalScrollBar()
+        while self.top:
+            at_bottom = bar.value() >= bar.maximum()
+            cursor = QtGui.QTextCursor(document)
+            cursor.beginEditBlock()
+            length = document.characterCount()
+            top_line = document.begin()
+            was_at = layout.blockBoundingRect(top_line).top()
+            text_on_top = top_line.length() > 1
+            if text_on_top:
+                # Text at the top, as the day before a message, is moved
+                # down a line, laid out as it was, to leave an empty line
+                # under what is put in above it.
+                cursor.insertBlock(top_line.blockFormat(),
+                                   top_line.charFormat())
+                cursor.setPosition(0)
+                cursor.setBlockFormat(QtGui.QTextBlockFormat())
+                cursor.setBlockCharFormat(QtGui.QTextCharFormat())
+            self.top -= 1
+            self.put(cursor, self.chunks[self.top])
+            under = cursor.position()
+            cursor.endEditBlock()
+            added = document.characterCount() - length
+            self.starts = [0, under][:len(self.starts) + 1] + [
+                at + added for at in self.starts[1:]]
+            if at_bottom:
+                self.hold_at(self.BOTTOM)
+            else:
+                # What was at the top is lower by what was put in above.
+                was_on_top = document.findBlock(under)
+                if text_on_top:
+                    was_on_top = was_on_top.next()
+                moved = layout.blockBoundingRect(was_on_top).top() - was_at
+                self.hold_at(bar.value() + int(round(moved)))
+            if (time.perf_counter() - start) * 1000 > self.FILL_SLICE:
+                break
+        if self.top:
+            self.fill_timer.start()
+
+    def hold_at(self, value):
+        """Keep the view at value, or at the bottom, as the text above
+        is laid out, until scrolled."""
+        self.hold = value
+        self.keep_hold(0, self.verticalScrollBar().maximum())
+
+    def keep_hold(self, _minimum, maximum):
+        if self.hold is None:
+            return
+        self.holding = True
+        try:
+            self.verticalScrollBar().setValue(
+                maximum if self.hold == self.BOTTOM else self.hold)
+        finally:
+            self.holding = False
+
+    def let_go(self, value):
+        """Scrolled by hand, so no longer held."""
+        if not self.holding and self.hold is not None:
+            bar = self.verticalScrollBar()
+            held = bar.maximum() if self.hold == self.BOTTOM else self.hold
+            if value != held:
+                self.hold = None
+
+    def wrap(self):
+        """Wrap the chat to the width it is shown at."""
+        self.wrap_timer.stop()
+        width = self.viewport().width()
+        if width == self.lineWrapColumnOrWidth():
+            return
+        start = time.perf_counter()
+        self.setLineWrapColumnOrWidth(width)
+        self.wrap_took = (time.perf_counter() - start) * 1000
+
+
 def _chip(text, tip):
     """A small toggle, on or off, for what the assistant may do."""
     chip = _button(text, 'aiChip')
@@ -133,6 +440,8 @@ def _chip(text, tip):
 
 
 class AiAssistant(DockWidgetBase):
+    #: How often a reply coming in is shown, at most, in ms.
+    REPLY_EVERY = 60
 
     open_settings = QtCore.Signal()
     # A graph file linked in the chat was clicked.
@@ -153,6 +462,8 @@ class AiAssistant(DockWidgetBase):
         self.chat_store = chat_store
         self.prefs = prefs if prefs is not None else user_dir.user_prefs
         self.messages = []
+        # How each message was shown, by id, while a reply comes in.
+        self.message_html = {}
         # Pictures to send with the next message, as kept by images.keep.
         self.pending_pictures = []
         self.chat_id = None
@@ -239,7 +550,7 @@ class AiAssistant(DockWidgetBase):
         self.chat_list.setTextElideMode(QtCore.Qt.ElideRight)
         chats_layout.addWidget(self.chat_list)
 
-        self.transcript = QtWidgets.QTextBrowser()
+        self.transcript = Transcript()
         self.transcript.setObjectName('aiTranscript')
         # Every link is followed here, see on_link_clicked.
         self.transcript.setOpenLinks(False)
@@ -388,8 +699,8 @@ class AiAssistant(DockWidgetBase):
 
         self.render_timer = QtCore.QTimer(self)
         self.render_timer.setSingleShot(True)
-        self.render_timer.setInterval(60)
-        self.render_timer.timeout.connect(self.render)
+        self.render_timer.setInterval(self.REPLY_EVERY)
+        self.render_timer.timeout.connect(self.render_reply)
         self.refresh_providers()
         self.refresh_chat_list()
         self.update_buttons()
@@ -844,10 +1155,16 @@ class AiAssistant(DockWidgetBase):
         if attr:
             self.show_attr.emit(attr)
 
-    def render(self):
+    def render(self, finished_too=True):
+        """Show the chat. Only what changed is put in the transcript again,
+        so a reply coming in costs the same however long the chat is.
+        finished_too=False, as while a reply comes in, takes the messages
+        before it as they were last shown."""
         parts = []
         days = []
         links = self.links()
+        if finished_too:
+            self.message_html.clear()
 
         def day_line(when):
             # The day, wherever it changes, as chat apps show it.
@@ -861,16 +1178,12 @@ class AiAssistant(DockWidgetBase):
         for message in self.messages:
             when = message.get('time')
             day_line(when)
-            if message['role'] == 'user':
-                parts.append(chat_render.user_html(
-                    message.get('shown', message['content']), when,
-                    pictures=message.get('images'), links=links))
-            else:
-                parts.append(chat_render.reply_html(
-                    message.get('who', 'Assistant'),
-                    graph_actions.without_actions(message['content']),
-                    chat_render.changes_html(message, links), when,
-                    activity=message.get('tools'), links=links))
+            kept = self.message_html.get(id(message))
+            if kept is None or kept[0] is not message:
+                kept = (message, Later(functools.partial(
+                    self.html_of, message, links)))
+                self.message_html[id(message)] = kept
+            parts.append(kept[1])
         if self.busy and (self.reply or self.reply_tools):
             # The changes are not shown as they arrive, only what they did.
             shown = self.reply.split('```' + graph_actions.FENCE)[0]
@@ -883,7 +1196,31 @@ class AiAssistant(DockWidgetBase):
         elif self.busy:
             parts.append(chat_render.thinking_html(self.speaker))
         with self.follow.writing():
-            self.transcript.setHtml(''.join(parts))
+            self.transcript.show_parts(parts)
+
+    def render_reply(self):
+        """Show the reply as it comes in. However long it gets, most of
+        the time is left to the rest of the editor, so the reply is shown
+        less often once showing it takes a while."""
+        start = time.perf_counter()
+        self.render(finished_too=False)
+        took = (time.perf_counter() - start) * 1000
+        self.render_timer.setInterval(
+            int(min(max(self.REPLY_EVERY, took * 3), 300)))
+
+    @staticmethod
+    def html_of(message, links):
+        """How a message in the chat is shown."""
+        when = message.get('time')
+        if message['role'] == 'user':
+            return chat_render.user_html(
+                message.get('shown', message['content']), when,
+                pictures=message.get('images'), links=links)
+        return chat_render.reply_html(
+            message.get('who', 'Assistant'),
+            graph_actions.without_actions(message['content']),
+            chat_render.changes_html(message, links), when,
+            activity=message.get('tools'), links=links)
 
     def apply_changes(self, message):
         """Make the changes a reply asks for, if it may."""
@@ -1025,8 +1362,9 @@ class AiAssistant(DockWidgetBase):
         self.clear_error()
         self.status_label.setText('')
         self.refresh_chat_list()
-        # A chat opens at its end.
+        # A chat opens at its end, newest messages first.
         self.follow.stuck = True
+        self.transcript.start_over()
         self.render()
         self.update_buttons()
 

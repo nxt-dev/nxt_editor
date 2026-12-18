@@ -24,7 +24,7 @@ from collections import namedtuple
 from Qt import QtCore, QtGui, QtWidgets
 
 # Internal
-from nxt_editor import theme, user_dir, vector_icons
+from nxt_editor import property_columns, theme, user_dir, vector_icons
 from nxt_editor.dockwidgets import code_completion
 from nxt_editor.stage_model import EXEC_FRAMING
 
@@ -32,8 +32,11 @@ logger = logging.getLogger(__name__)
 
 PREF = user_dir.USER_PREF
 BOOL, INT, FLOAT, TEXT, CHOICE = 'bool', 'int', 'float', 'text', 'choice'
+#: The Property Editor's columns hidden, see property_columns.
+COLUMNS = 'columns'
 
-#: key: the prefs.json key. kind: one of BOOL, INT, FLOAT, TEXT, CHOICE.
+#: key: the prefs.json key. kind: one of BOOL, INT, FLOAT, TEXT, CHOICE,
+#: COLUMNS.
 #: choices: (value, label) pairs for a CHOICE. action: for a toggle that
 #: is not a BoolUserPrefAction, where it is on the main window, as
 #: 'attr.attr'. A BoolUserPrefAction is found by its pref key.
@@ -94,6 +97,10 @@ PREFERENCES = (
                choices=((EXEC_FRAMING.NEVER, 'Never'),
                         (EXEC_FRAMING.STEPPING, 'When Stepping'),
                         (EXEC_FRAMING.ALWAYS, 'Always'))),
+    preference(PREF.RUN_PROGRESS, 'Running', 'Show Run Progress', BOOL, True,
+               'Show how far through a run it is and the node it is on, '
+               'at the bottom left of the window. Click the node to select '
+               'and frame it.'),
     preference(PREF.DING, 'Running', 'Error Sound', BOOL, True,
                'Play a sound when a build fails or nxt warns you, and flash '
                'nxt when it is behind other windows.',
@@ -132,11 +139,24 @@ PREFERENCES = (
                'Property Editor rows in plain text with their layer\'s '
                'color beside them, rather than in that color.',
                action='view_actions.neutral_property_text_action'),
-    preference(PREF.HISTORICAL_LABEL_FORMAT, 'Panels',
-               'History Menu Labels', TEXT, '{source}.{attr_name}  {value}',
-               'How earlier values are labeled in the Property Editor\'s '
-               'history menu. {source}, {attr_name} and {value} are filled '
-               'in.'),
+    preference(PREF.STACKED_LAYER_CHIPS, 'Panels', 'Stacked Layer Chips',
+               BOOL, False,
+               'A chip at each Property Editor row with a band for every '
+               'layer that sets or overrides the attribute, the one its '
+               'value comes from at the top. With colored text the text '
+               'keeps its color.',
+               action='view_actions.stacked_layer_chips_action'),
+    preference(PREF.EDIT_VALUES_BY_TYPE, 'Panels', 'Edit Values by Type',
+               BOOL, True,
+               'Property Editor values edited by their type: a check box '
+               'for True and False, arrows for numbers and a list of '
+               'items for lists. Off, every value is typed as text.',
+               action='view_actions.values_by_type_action'),
+    preference(PREF.PROPERTY_HIDDEN_COLUMNS, 'Panels',
+               'Property Editor Columns', COLUMNS, [],
+               'The columns the Property Editor shows. Name and Value '
+               'always show. A right click on the header of its table '
+               'shows and hides them too.'),
     preference(PREF.LAYER_TABLE, 'Panels', 'Layer Manager as Table', BOOL,
                False, 'List layers flat, rather than each under the one '
                'that references it.'),
@@ -186,6 +206,8 @@ SEARCH_DELAY_MS = 300
 
 def current(pref):
     """The value of a preference, its default if it is not set."""
+    if pref.kind == COLUMNS:
+        return property_columns.hidden_columns()
     value = user_dir.user_prefs.get(pref.key, pref.default)
     try:
         if pref.kind == BOOL:
@@ -229,6 +251,9 @@ def set_preference(main_window, pref, value):
         # Its toggle would offer to install jedi. The choice is kept for
         # when jedi is there, as the toggle keeps it.
         action = None
+    if pref.kind == COLUMNS:
+        property_columns.set_hidden_columns(value)
+        return
     if action is not None and action.isCheckable():
         if action.isChecked() != bool(value):
             action.trigger()
@@ -406,6 +431,11 @@ def describe(pref, value):
                 return label
     if pref.kind == TEXT and not value:
         return 'empty'
+    if pref.kind == COLUMNS:
+        if not value:
+            return 'every column shown'
+        return ', '.join(property_columns.LABELS[key]
+                         for key in value) + ' hidden'
     return str(value)
 
 
@@ -519,6 +549,9 @@ class PreferenceEditor(QtWidgets.QDialog):
         self.words = []  # what is searched for, empty when nothing is
         self.section_before = None
         self._filling = False
+        # Columns are shown and hidden from the Property Editor's header
+        # as well, and the chips follow.
+        user_dir.user_prefs.signals.changed.connect(self.pref_set)
 
         layout = QtWidgets.QVBoxLayout(self)
         intro = QtWidgets.QLabel(
@@ -756,11 +789,15 @@ class PreferenceEditor(QtWidgets.QDialog):
                                    editor.findData(pref.default))
             editor.currentIndexChanged.connect(
                 lambda i, p=pref, e=editor: self.changed(p, e.itemData(i)))
+        elif pref.kind == COLUMNS:
+            editor = property_columns.ColumnChips()
+            editor.changed.connect(lambda v, p=pref: self.changed(p, v))
         else:
             editor = QtWidgets.QLineEdit(value)
             editor.editingFinished.connect(
                 lambda p=pref, e=editor: self.changed(p, e.text()))
-        editor.setToolTip(pref.description)
+        if pref.kind != COLUMNS:
+            editor.setToolTip(pref.description)
         if pref.key == PREF.LOOK:
             self.limit_looks(editor)
         return editor
@@ -807,6 +844,8 @@ class PreferenceEditor(QtWidgets.QDialog):
                 editor.setValue(value)
             elif pref.kind == CHOICE:
                 editor.setCurrentIndex(editor.findData(value))
+            elif pref.kind == COLUMNS:
+                editor.set_hidden(value)
             else:
                 editor.setText(value)
         finally:
@@ -814,6 +853,15 @@ class PreferenceEditor(QtWidgets.QDialog):
         row = self.rows.get(pref.key)
         if row is not None:
             row.update_reset()
+
+    def pref_set(self, key):
+        """Show a preference set from elsewhere, if it has no menu toggle
+        to show it."""
+        if key != PREF.PROPERTY_HIDDEN_COLUMNS or key not in self.editors:
+            return
+        for pref in PREFERENCES:
+            if pref.key == key:
+                self.show_value(pref)
 
     def reset(self, pref):
         """Put a preference back to its default."""

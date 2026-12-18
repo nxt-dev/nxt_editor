@@ -16,7 +16,7 @@ Shortcuts that belong to the list itself, or to the panel it is in, still
 win: they were put there for while it has focus.
 """
 # External
-from Qt import QtCore, QtGui
+from Qt import QtCore, QtGui, QtWidgets
 
 #: Holding any of these makes a key a shortcut rather than typing.
 SHORTCUT_MODIFIERS = (QtCore.Qt.ControlModifier | QtCore.Qt.AltModifier |
@@ -161,3 +161,75 @@ def wants_typed_key(widget, event):
     if event.type() != QtCore.QEvent.ShortcutOverride:
         return False
     return is_typing(event) and not has_own_shortcut(widget, event)
+
+
+def text_can(widget, redo=False):
+    """Whether widget, being typed in, has an undo of its own to do, or a
+    redo when redo.
+
+    :param widget: QWidget with focus
+    :rtype: bool
+    """
+    if isinstance(widget, (QtWidgets.QComboBox, QtWidgets.QAbstractSpinBox)):
+        widget = widget.findChild(QtWidgets.QLineEdit)
+    if isinstance(widget, QtWidgets.QLineEdit):
+        if widget.isReadOnly():
+            return False
+        return widget.isRedoAvailable() if redo else widget.isUndoAvailable()
+    if isinstance(widget, (QtWidgets.QPlainTextEdit, QtWidgets.QTextEdit)):
+        if widget.isReadOnly():
+            return False
+        document = widget.document()
+        return (document.isRedoAvailable() if redo
+                else document.isUndoAvailable())
+    return False
+
+
+class UndoKeys(QtCore.QObject):
+    """Ctrl+Z undoes, whatever in the window has focus.
+
+    A text box claims the undo keys while it has focus, so they undo its
+    typing, even when there is none to undo: having clicked into the code
+    editor, Ctrl+Z did nothing to a breakpoint just set until the focus
+    was taken out of it. Here a widget in the window keeps the keys only
+    while it has something of its own to undo or redo. Otherwise the
+    window's Undo and Redo have them.
+
+    Each widget is watched from when it first has focus, rather than every
+    event in the application, which in a host is all of the host's too.
+    """
+
+    def __init__(self, window, undo_action, redo_action):
+        super(UndoKeys, self).__init__(window)
+        self.window = window
+        self.undo_action = undo_action
+        self.redo_action = redo_action
+        app = QtWidgets.QApplication.instance()
+        app.focusChanged.connect(self.on_focus_changed)
+
+    def in_window(self, widget):
+        """Whether widget is in the window, a floating panel of it too."""
+        while widget is not None:
+            if widget is self.window:
+                return True
+            widget = widget.parentWidget()
+        return False
+
+    def on_focus_changed(self, _old, new):
+        if new is not None and self.in_window(new):
+            new.removeEventFilter(self)
+            new.installEventFilter(self)
+
+    def eventFilter(self, widget, event):
+        if event.type() != QtCore.QEvent.ShortcutOverride:
+            return False
+        if sets_off([self.undo_action], event):
+            redo = False
+        elif sets_off([self.redo_action], event):
+            redo = True
+        else:
+            return False
+        if has_own_shortcut(widget, event) or text_can(widget, redo):
+            return False
+        # Taken without being accepted, so the window's shortcut fires.
+        return True

@@ -21,6 +21,8 @@ ATTR_COLORS = {
 START_COLOR = QColor("#1bd40b")
 SKIP_COLOR = QColor("#f0880a")
 BREAK_COLOR = QColor(255, 0, 0)
+# The line a node's code is stopped at, see nxt.debugger.
+PAUSED_LINE_COLOR = QColor("#e8c547")
 # Instance lines, a blue no attribute type or exec line uses.
 INSTANCE_LINE = QColor('#4fc3f7')
 

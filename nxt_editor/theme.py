@@ -16,13 +16,13 @@ scaling, so nothing here leans on them:
 import math
 import os
 import re
-import sys
 
 # External
 from Qt import QtCore, QtGui, QtWidgets
 
 # Internal
 from nxt_editor.constants import FONTS, points_to_px  # noqa: F401
+from nxt_editor.integration import hosts
 
 # -- surfaces, darkest first -----------------------------------------------
 GRAPH = '#1d1d1d'        # behind the nodes
@@ -760,7 +760,7 @@ HOST_DRAWS = 0
 # not the host application's own.
 HOST_FAMILY = ''
 
-MAYA, BLENDER, UNREAL = 'maya', 'blender', 'unreal'
+MAYA, BLENDER, UNREAL = hosts.Maya.key, hosts.Blender.key, hosts.Unreal.key
 HOSTS = (MAYA, BLENDER, UNREAL)
 
 # The colors of hosts that are not Qt applications, from their default
@@ -797,27 +797,10 @@ HOST_LOOKS = {
 def running_host():
     """The host the editor is running in, or '' standalone.
 
-    The host's integration names it in an environment variable as it
-    opens the editor, which can be after this module loads, so a host's
-    own Python module being loaded counts too.
-
     :return: one of HOSTS, or ''
     :rtype: str
     """
-    try:
-        from nxt.constants import NXT_DCC_ENV_VAR
-        named = os.environ.get(NXT_DCC_ENV_VAR, '').strip().lower()
-    except ImportError:
-        named = ''
-    if named in HOSTS:
-        return named
-    if 'bpy' in sys.modules:
-        return BLENDER
-    if 'unreal' in sys.modules:
-        return UNREAL
-    if 'maya.cmds' in sys.modules:
-        return MAYA
-    return ''
+    return hosts.current_key()
 
 # The colors of the original dark stylesheet, which the classic look uses
 # as it was written, and the sizes nodes were drawn at.

@@ -443,11 +443,15 @@ def _inside(path, parent):
 
 
 def has_qt():
-    try:
-        import PySide6  # noqa: F401
-    except ImportError:
-        return False
-    return True
+    """Whether this python has a Qt the editor runs on: PySide6, or the
+    PySide2 of Maya 2024 and before, which is the host's to keep."""
+    for binding in ('PySide6', 'PySide2'):
+        try:
+            __import__(binding)
+        except ImportError:
+            continue
+        return True
+    return False
 
 
 def pending(comp, root=None, crt=None):

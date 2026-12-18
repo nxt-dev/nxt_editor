@@ -29,6 +29,7 @@ from nxt_editor.dockwidgets.outliner import (build_sections, root_exec_order,
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 
 from nxt_editor.main_window import MainWindow  # noqa: E402
+from nxt_editor.test import wait  # noqa: E402
 
 # Saved out of order on purpose. The start point's chain runs first,
 # /setup -> /build -> /publish, then the other chains in layer order:
@@ -172,7 +173,7 @@ class OutlinerTests(WindowCase):
         """Until the search has run and the tree is rebuilt."""
         outliner = self.outliner
         for _ in range(100):
-            QtTest.QTest.qWait(outliner_module.SEARCH_DELAY_MS // 3)
+            wait(outliner_module.SEARCH_DELAY_MS // 3)
             if not (outliner.search_timer.isActive() or
                     outliner.rebuild_timer.isActive()):
                 break

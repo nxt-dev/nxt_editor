@@ -114,9 +114,12 @@ class FinderWidget(QtWidgets.QWidget):
 
     def show(self):
         super(FinderWidget, self).show()
-        global_pos = QtGui.QCursor.pos()
-        local_pos = self.mapFromGlobal(global_pos)
-        self.move(local_pos)
+        # At the mouse, all of it inside the window.
+        parent = self.parentWidget()
+        at = parent.mapFromGlobal(QtGui.QCursor.pos())
+        area = parent.rect()
+        self.move(max(0, min(at.x(), area.width() - self.width())),
+                  max(0, min(at.y(), area.height() - self.height())))
         # In front of the graph and the docks.
         self.raise_()
         # Empty: the / that opened it is not part of the search.

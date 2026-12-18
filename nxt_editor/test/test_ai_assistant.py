@@ -2029,5 +2029,188 @@ class LinksInTheWindow(unittest.TestCase):
         self.assertIsNone(links.href('/a.nope'))
 
 
+class TranscriptWrapTests(unittest.TestCase):
+    """Dragging a splitter does not wait on a long chat to wrap at every
+    step."""
+
+    def setUp(self):
+        from nxt_editor.dockwidgets.ai_assistant import Transcript
+        self.transcript = Transcript()
+        self.transcript.setHtml('<p>{}</p>'.format('words ' * 200))
+        self.transcript.resize(400, 300)
+        self.transcript.show()
+        app.processEvents()
+
+    def tearDown(self):
+        self.transcript.deleteLater()
+
+    def shown_width(self):
+        return self.transcript.viewport().width()
+
+    def test_a_short_chat_wraps_as_it_is_resized(self):
+        self.transcript.resize(320, 300)
+        self.assertEqual(self.shown_width(),
+                         self.transcript.lineWrapColumnOrWidth())
+
+    def test_a_long_chat_wraps_once_the_resizing_pauses(self):
+        wrapped = self.transcript.lineWrapColumnOrWidth()
+        self.transcript.wrap_took = 500.0
+        for width in (380, 360, 340):
+            self.transcript.resize(width, 300)
+            self.assertEqual(wrapped,
+                             self.transcript.lineWrapColumnOrWidth())
+        wait_for(lambda: not self.transcript.wrap_timer.isActive())
+        self.assertEqual(self.shown_width(),
+                         self.transcript.lineWrapColumnOrWidth())
+
+
+class TranscriptPartsTests(unittest.TestCase):
+    """A reply coming in only puts itself in the chat again, and the chat
+    looks the same as when shown whole."""
+
+    def setUp(self):
+        from nxt_editor.ai import chat_render
+        from nxt_editor.dockwidgets.ai_assistant import Transcript
+        self.transcript = Transcript()
+        self.whole = QtWidgets.QTextBrowser()
+        for view in (self.transcript, self.whole):
+            view.resize(480, 600)
+        now = time.time()
+        code = '```python\nfor i in range(3):\n    print(i)\n```'
+        self.day = chat_render.day_html(now - 3 * 86400)
+        self.today = chat_render.day_html(now)
+        self.question = chat_render.user_html('Why **this**?', now)
+        self.reply = chat_render.reply_html('Claude', 'Because\n\n' + code,
+                                            '', now)
+        self.thinking = chat_render.thinking_html('Claude')
+
+    def tearDown(self):
+        self.transcript.deleteLater()
+        self.whole.deleteLater()
+
+    @staticmethod
+    def picture(view):
+        from Qt import QtGui
+        document = view.document().clone()
+        document.setTextWidth(460)
+        size = document.size().toSize()
+        image = QtGui.QImage(size, QtGui.QImage.Format_ARGB32)
+        image.fill(0)
+        painter = QtGui.QPainter(image)
+        document.drawContents(painter)
+        painter.end()
+        return image
+
+    def test_a_growing_reply_puts_in_only_itself(self):
+        before = [self.day, self.question, self.reply, self.today,
+                  self.question]
+        self.transcript.show_parts(before + [self.thinking])
+        kept = self.transcript.starts[-1]
+        changed = []
+        self.transcript.document().contentsChange.connect(
+            lambda at, _taken, _added: changed.append(at))
+        self.transcript.show_parts(before + [self.reply])
+        self.assertTrue(changed)
+        # From the empty line the question's box leaves under it on.
+        self.assertTrue(all(at >= kept - 1 for at in changed),
+                        (kept, changed))
+
+    def test_it_looks_the_same_as_shown_whole(self):
+        shown = [
+            [self.day, self.question, self.thinking],
+            [self.day, self.question, self.reply],
+            [self.day, self.question, self.reply, self.today, self.question],
+            [self.day, self.question, self.reply, self.today, self.question,
+             self.reply],
+            [self.day, self.question, self.reply],
+            [self.today, self.reply],
+        ]
+        for parts in shown:
+            self.transcript.show_parts(parts)
+            wait_for(lambda: not self.transcript.filling)
+            self.whole.setHtml(''.join(parts))
+            self.assertEqual(self.picture(self.whole),
+                             self.picture(self.transcript))
+
+    def long_chat(self):
+        from nxt_editor.ai import chat_render
+        parts = []
+        for i in range(30):
+            if i % 10 == 0:
+                parts.append(self.day if i < 20 else self.today)
+            parts.append(chat_render.user_html('Question {}'.format(i)))
+            parts.append(self.reply)
+        return parts
+
+    def test_a_long_chat_shows_its_newest_messages_first(self):
+        parts = self.long_chat()
+        self.transcript.FILL_SLICE = -1
+        self.transcript.show_parts(parts)
+        self.transcript.fill()
+        text = self.transcript.toPlainText()
+        self.assertIn('Question 29', text)
+        self.assertNotIn('Question 0', text)
+        self.assertTrue(self.transcript.filling)
+        wait_for(lambda: not self.transcript.filling)
+        self.whole.setHtml(''.join(parts))
+        self.assertEqual(self.picture(self.whole),
+                         self.picture(self.transcript))
+
+    def test_what_is_read_stays_put_as_older_messages_come_in(self):
+        self.transcript.show()
+        self.transcript.FILL_SLICE = -1
+        self.transcript.show_parts(self.long_chat())
+        for _ in range(12):
+            self.transcript.fill()
+        app.processEvents()
+        bar = self.transcript.verticalScrollBar()
+        self.assertTrue(bar.maximum())
+        bar.setValue(bar.maximum() // 2)
+        spot = QtCore.QPoint(10, 10)
+
+        def read():
+            cursor = self.transcript.cursorForPosition(spot)
+            return cursor.block().text(), cursor.position() - (
+                self.transcript.document().characterCount())
+
+        before = read()
+        wait_for(lambda: not self.transcript.filling)
+        self.assertEqual(before, read())
+
+    def test_an_older_message_changing_puts_in_only_itself(self):
+        # As when a path in it becomes a link, once a reply made the node.
+        from nxt_editor.ai import chat_render
+        parts = [self.day, self.question, self.reply, self.today,
+                 self.question, self.reply]
+        self.transcript.show_parts(parts)
+        wait_for(lambda: not self.transcript.filling)
+        start, end = self.transcript.starts[1:3]
+        changed = []
+        self.transcript.document().contentsChange.connect(
+            lambda at, taken, added: changed.append((at, taken)))
+        parts[2] = chat_render.reply_html('Claude', 'Changed', '')
+        self.transcript.show_parts(parts)
+        self.assertTrue(changed)
+        for at, taken in changed:
+            self.assertGreaterEqual(at, start - 1)
+            self.assertLessEqual(at + taken, end + 1)
+        self.whole.setHtml(''.join(parts))
+        self.assertEqual(self.picture(self.whole),
+                         self.picture(self.transcript))
+
+    def test_a_reply_coming_in_while_it_fills_is_shown(self):
+        parts = self.long_chat()
+        self.transcript.FILL_SLICE = -1
+        self.transcript.show_parts(parts)
+        parts = parts + [self.question, self.thinking]
+        self.transcript.show_parts(parts)
+        parts[-1] = self.reply
+        self.transcript.show_parts(parts)
+        wait_for(lambda: not self.transcript.filling)
+        self.whole.setHtml(''.join(parts))
+        self.assertEqual(self.picture(self.whole),
+                         self.picture(self.transcript))
+
+
 if __name__ == '__main__':
     unittest.main()

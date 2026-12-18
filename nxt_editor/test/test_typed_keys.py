@@ -28,6 +28,7 @@ from nxt_editor.dockwidgets.property_editor import COLUMNS, PropertyEditor
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 
 from nxt_editor.main_window import MainWindow  # noqa: E402
+from nxt_editor.test import wait  # noqa: E402
 
 GRAPH = {'version': '1.17', 'alias': 'typing', 'color': '#0052aa',
          'nodes': {'/node': {'attrs': {
@@ -123,7 +124,7 @@ class TypingInTables(unittest.TestCase):
                              'typing in the table switched the view')
             self.assertEqual(self.current_name(), name)
             # Typed one at a time, not as one word.
-            QTest.qWait(QtWidgets.QApplication.keyboardInputInterval() + 50)
+            wait(QtWidgets.QApplication.keyboardInputInterval() + 50)
 
     def test_ctrl_keys_still_reach_the_panel(self):
         self.focus_table()

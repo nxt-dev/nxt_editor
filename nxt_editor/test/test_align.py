@@ -13,6 +13,7 @@ from Qt import QtCore, QtWidgets
 
 # Internal
 from nxt_editor import align, stage_model
+from nxt_editor.test import menus_shown
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 
@@ -168,12 +169,10 @@ class InTheView(unittest.TestCase):
     def right_click(self, scene_pos):
         """What a right click at scene_pos shows, by the menu it would
         exec."""
-        shown = []
         self.view._initial_click_pos = self.view.mapFromScene(
             QtCore.QPointF(*scene_pos))
         event = mock.Mock()
-        with mock.patch.object(QtWidgets.QMenu, 'exec_',
-                               lambda menu, *args: shown.append(menu)):
+        with menus_shown() as shown:
             self.view.block_context_menu = False
             self.view.contextMenuEvent(event)
         return shown[0]

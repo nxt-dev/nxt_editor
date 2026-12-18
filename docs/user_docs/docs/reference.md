@@ -145,6 +145,23 @@ hollow red squares. It can be turned on while a build is paused at a
 breakpoint, and the rest of the run goes through. The editor remembers it
 between sessions.
 
+While a run goes, or you step through one, the bottom left of the window
+shows how far through the run it is, such as `3 of 40`, with a bar
+that moves on as the run goes on to each node, and the node it is
+on, green while it runs and yellow paused. On its own the
+editor also shows the line the node's code is on. When the run ends it
+says **Done** with the run's time, or where it **stopped**, then fades. A
+failed node stays in red until the next run. Click the node to select and
+frame it, or anywhere else on it to show the Build. In Maya, Blender and
+Unreal it shows each node as it starts and once it is done: nothing is
+drawn while a node runs there, as the node runs on the thread that draws
+the host's window.
+
+None of this slows a build: the node's code is never traced, only looked
+at from outside it about ten times a second. **Show Run Progress** in
+**Edit > Preferences > Running** turns it off, and then none of it
+happens at all.
+
 When a node fails and stops the build, the editor plays its error sound
 and, if another window is in front, flashes in the taskbar (or bounces in
 the Dock) until you look at it. **Error Sound** in **Edit > Preferences > Running** turns the sound
@@ -538,6 +555,23 @@ or moving the cursor into a fold, for example with find or go to line,
 opens it. Selecting another node, or the code changing, shows everything
 again.
 
+### Line breakpoints and skipped lines
+
+Click the margin beside a line number to put a breakpoint on that line,
+a red dot: the node stops there when it runs. `Shift+click` skips the
+line instead, an orange bar: it is left out when the node runs. Right
+click a line number for a menu with both, named for the line, and to
+clear every line point on the node. A breakpoint on a line with nothing
+to run, such as a blank one, is a red ring, and the node stops at the
+next line with code.
+
+Stopped at a line, the build buttons carry on from there: **Step** runs
+that line and stops at the next, **Step Into** goes into the function it
+calls, and **Step Out** runs the rest of the function or node and stops
+after it. **Window > Variables** shows the values the code can see where
+it stopped. **Ignore Breakpoints** runs straight through them, line ones
+too.
+
 ### Dropping files
 
 While you edit, drop a file from your file browser into the code to write
@@ -862,6 +896,67 @@ restart it.
   cleared and rebuilt when the build is set up, before anything runs, and
   the Output Log says so.
 
+## Batch Build
+
+**Execute > Batch Build...** builds a list of graphs one after another
+and saves what each one built.
+
+![Batch Build](images/batch_build.png)
+
+Inside Maya each ticked graph is built in a **new scene**, in the Maya
+session the editor is open in, and the scene is saved as Maya ASCII under
+the graph's name in the folder you choose: `biped.nxt` becomes
+`biped.ma`. Nothing is launched and nothing is sent anywhere, so the
+graphs run with the plug-ins, paths and environment variables the session
+already has. Blender works the same way with `.blend` files, and Unreal
+with levels: each graph is built in a new level, saved as an asset in a
+folder of the project's content.
+
+- **+** adds graphs, every graph in a folder, or the graphs open in the
+  editor, and graph files or folders can be dropped on the list. Drag
+  them to change the order they are built in, and untick the ones to
+  leave out this time. **-** or `Delete` takes the selected ones off.
+- Right click a graph to **Open Graph** in the editor (or double click
+  it), **Copy Error** of one that failed, or **Tick Only the Failed** to
+  build just those again after fixing them.
+- **Save scenes to** is the folder for every scene, made if it is not
+  there. `~` and environment variables in it are expanded, and it has to
+  be a whole path. Left empty it is `nxt_builds` in your home folder. A scene already there under the
+  same name is replaced. Two graphs of the batch with the same file name
+  get the name of their folder in front: `hero_rig.ma`, `horse_rig.ma`.
+  In Unreal it is **Save levels to**, a content folder such as
+  `/Game/nxt_builds`, the default; **Show** finds the levels in the
+  Content Browser. Each host keeps its own folder.
+- **Build** starts with the first ticked graph. Each row then says how its
+  build went: how long it took and the scene it saved, or what failed,
+  with the whole error in the row's tooltip and in the Output Log. A
+  graph that fails does not stop the ones after it. **Stop** ends the
+  batch once the graph being built is done.
+
+The scene that is open is closed for the first build. If it has unsaved
+changes the editor asks before going on.
+
+The host is busy while a batch runs, as it is while one graph executes,
+and only **Stop** takes a click until it is over.
+To build without a host's interface at all, see
+[Running Graphs Headless](headless.md).
+
+In nxt on its own the ticked graphs are executed in turn, with the same
+results in each row, and nothing is saved.
+
+From a script the same is, wherever `nxt_editor` can be imported:
+
+```python
+from nxt_editor import batch_build
+results = batch_build.build_graphs(['biped.nxt', 'wing.nxt'], 'D:/builds')
+for result in results:
+    print(result.graph, result.built, result.scene, result.error)
+```
+
+Each host is a small class in `nxt_editor/integration/hosts.py`: its
+selection, and its scene: whether the open one has unsaved changes, a new
+one, and saving it to a path. Add one there for a host of your own.
+
 ## Outliner
 
 The Outliner lists the graph's nodes as a tree. It is off until you turn it
@@ -1097,6 +1192,141 @@ and stays in view however far you scroll the table. The source looks like a
 button only under the mouse; click it to go to that node. It is off by
 default and remembered with your preferences.
 
+### Editing values by type
+
+Double click a value to edit it. What opens depends on the value's
+**Type**, which is what its text reads as:
+
+- **int** and **float** have small arrows before the value, where True
+  and False have their check box. Click them to step the value without
+  opening it.
+  Double clicked, a number opens in a field with arrows. The arrows, the
+  arrow keys and the mouse wheel step an int by 1 and a float by 0.1, and
+  `Page Up` and `Page Down` by ten times that. Anything can still be typed
+  in the field, and tokens complete in it: type a token or a word in place
+  of the number to change its type.
+- **bool** has a check box in the table. Click it to switch between
+  `True` and `False`. Clicking it is one undo, as stepping a number is.
+- **list** and **tuple** open in a dialog listing their items, each with
+  its place in the list, counted from 0, and a dot in the color of its
+  type, and its type written beside it, as the **Type** column names
+  types, so the number `5` (int) and the text `'5'` (str) are told
+  apart. Names need no quotes; a
+  number is a number unless you quote it.
+
+    ![The list editor](images/list_editor.png)
+
+    - **Add** (`Ins`) adds an item after the selected ones and types in
+      it. `Return` goes on to the next item, and leaving one blank ends
+      that. Double clicking under the items adds one too. Tokens complete
+      as they do in a value.
+    - Double click an item, or press `F2`, to edit it.
+    - **Remove** (`Del`) removes the selected items. The arrows,
+      `Alt+Up` and `Alt+Down`, or dragging reorder them.
+    - `Ctrl+C` copies the selected items as lines of text and `Ctrl+V`
+      adds one for each line pasted, or each item of a pasted list.
+    - Right click for the rest: **Duplicate** (`Ctrl+D`), **Sort A to Z**,
+      which keeps `arm_2` before `arm_10`, **Reverse** and **Remove
+      Duplicates**.
+    - Items show as the editor's view shows values. The three buttons
+      at the top right are the editor's own **Raw**, **Resolved** and
+      **Cached View**, so switching there or here (or with `Q`, `W` and
+      `E` in the editor) switches both. In the Resolved View an item
+      such as `${side}_arm` shows `left_arm`, and hovering it shows how
+      it is typed. In the Cached View the items are as the last build
+      left them, while the list is as it was built. Editing an item
+      always edits it as it is typed, tokens and all. The line under the
+      items follows the view too, and is as typed while you type in it.
+      `Q`, `W` and `E` switch the view in the dialog too, except while
+      you type.
+    - A list that is only a token, such as `${filelist::*.py}` or
+      `${/rig.joints}`, here or inherited, opens on the items it gives.
+      A note under the title says where they come from, and the Raw View
+      shows the token in the line under the items, with the items
+      dimmed. Changed and applied, the items are set on this node in
+      place of the token; undo brings the token back.
+    - An item that is only a token, such as `${count}`, is put in the
+      list as a token, `[${count}, 2]`, so it takes the type of what it
+      resolves to, as a value that is only a token does: an int here,
+      with its type beside it. A token that resolves to a word, such as a
+      name, is put in quotes, `'${side}'`, since a bare word would not
+      read as one in a list. To keep a token as a string, quote it.
+    - The line under the items is the whole value as text. Type or paste
+      a list there and the items follow. Anything that is not a list,
+      such as a token, is set as it is typed.
+    - A list with raw text in it, such as `[hip, 2]`, where `hip` has no
+      quotes and is no value, still opens. The raw items are shown in
+      red, and a note under the items says raw values are not allowed
+      in a list. **Make Text** quotes them, so `hip` becomes `'hip'`, or
+      edit each one. Until then, OK leaves the dialog open, selects the
+      raw items, and sets nothing.
+    - **OK** sets the attribute and closes, as one undo. **Cancel**,
+      `Escape` or the window's close button close it and leave the
+      attribute as it was, whatever you changed. The round arrow puts the
+      list back as the attribute has it. Opening another list while this
+      one has changes brings this one to the front instead.
+
+    Inside Maya, Blender or Unreal three more buttons follow the arrows:
+    **Add Selected**, which adds the objects selected in the host that are
+    not listed yet, **Replace with Selected**, and **Select in Maya** (or
+    Blender, or Unreal), the pointer, which selects the listed objects in
+    the host. On its own, the editor has nothing to select, so they are
+    not there. In Unreal they
+    are the level's actors, by the labels the Outliner shows. The dialog
+    stays open beside the editor while you select. When some of the listed
+    names are objects of the scene, the ones that are not are dimmed and
+    marked *not in the scene*, or *not in the level* in Unreal. Items
+    with tokens are looked for, selected and added by what they resolve
+    to, so `${side}_arm` selects `left_arm`.
+
+    To type a list in the table instead, right click the value and choose
+    **Edit as Text**.
+
+Every other type is typed as text. Whatever the editor, the value is
+set on the target layer.
+
+A value or comment longer than its cell is typed in a field that grows
+to show all of it, as a spreadsheet cell does: wider as far as the
+table's right edge, then wrapped and taller over the rows below. In the
+last column it grows left too, and near the bottom of the table, up. The
+rows and columns stay as they are. `Return` sets it and `Escape` leaves
+it as it was. Text pasted on several lines is joined into one.
+
+A value that is a token, such as `${/settings.mirror}`, is edited by the
+type of what it resolves to: True or False gets a check box, a number its
+arrows, and a list opens in the list editor. Clicking the check box,
+stepping the number or applying the list sets the value on this node in
+place of the token, as typing over it would; undo brings the token back.
+Double clicked, the value is typed as its token. A list with tokens in
+it, such as `[${count}, 2]`, opens in the list editor with its tokens
+kept.
+
+To type every value as text, as before, turn off **View > Options > Edit
+Values by Type** (or **Edit Values by Type** in **Preferences > Panels**).
+It is on by default and takes effect right away.
+
+### Where a value comes from
+
+Right click an attribute's **Name** and open **Layer Overrides** to see every
+layer that sets or overrides it, top down: the one its value comes from,
+then the ones under it, through parents, instances and lower layers.
+Each row is in its layer's color, with the layer, the node and the value
+in columns that line up, the same list a stacked layer chip shows. Click
+a row to select and frame its node. Right clicking the **Source** cell
+opens the same list, and so do the **Instance** and **Exec Input**
+fields' right click menus for theirs. The values are raw
+in the Raw view and resolved in the others, as the table shows them.
+
+**Stacked Layer Chips**, in **View > Options** or **Preferences >
+Panels**, puts a chip in each row's header with a band for every layer
+that sets the attribute, as one pill: the layer its value comes from
+fills it, and each layer under it adds a sliver at the bottom, as a
+node's title bar has a chip for each of its other layers. Hover the
+chip for the same list as **Layer Overrides**; click a row to select and frame
+its node. The list stays while the mouse is on it or the chip. With **Neutral Property Text** the chip takes the
+place of the single layer color; with colored text the text keeps its
+color. It is off by default.
+
 ### Types changed by running
 
 A compute can leave an attribute a different type than the graph gives
@@ -1104,6 +1334,16 @@ it, a string where it was a list say. In the Cached view (`E`) the
 Property Editor highlights that attribute's **Type** in orange, and its
 tooltip says what changed, such as "was list, now raw". Attributes a
 compute made itself, and the Raw and Resolved views, are not marked.
+
+### Choosing the columns
+
+Right click the attribute table's header to show or hide its columns:
+**Type**, **Source**, **Locality** and **Comment**. The menu stays open
+while you tick them, and **Show All Columns** brings every one back.
+**Name** and **Value** always show. The same choice is **Property Editor
+Columns** in **Edit > Preferences > Panels**, and either one updates the
+other. A hidden column keeps its place and width for when it is shown
+again. Every column shows by default.
 
 ### Filtering attributes
 
@@ -1252,6 +1492,20 @@ the environment variables `NXT_EDITOR_LOOK` (`modern`, `classic` or
 `host`) and `NXT_EDITOR_STYLESHEET` (a file), which have the last word
 over the preferences. When `NXT_EDITOR_LOOK` is set, Preferences shows
 the look it sets and can not change it.
+
+## The start-up picture
+
+While the editor opens it shows nxt's mark with the frame around the N
+filling like water, and under it what is being set up. The water rises
+toward nearly full over the time the last start-up took, and the rest of
+the way when the editor is ready, so it tells how long is left on your
+machine rather than how many steps are done.
+
+On Windows the picture is shown by a thread and a system window of its
+own, so it keeps moving while the editor is built, standalone and in a
+host such as Maya. Elsewhere it is a Qt splash screen that is drawn again
+at each step. Set the environment variable `NXT_PLAIN_SPLASH=1` to get
+that one on Windows too.
 
 # Terms and Definitions
 

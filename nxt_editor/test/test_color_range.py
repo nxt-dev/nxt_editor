@@ -25,6 +25,7 @@ from nxt_editor.color_range_dialog import ColorRangeDialog
 from nxt_editor.dockwidgets.outliner import LAYERS_ROLE
 from nxt_editor.layer_color_dialog import LayerColorDialog
 from nxt_editor.stage_model import StageModel
+from nxt_editor.test import wait
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 
@@ -170,15 +171,14 @@ class TheDialog(RangeCase):
         self.assertEqual(color_range.SAFE, self.dialog.values()[0])
 
     def test_the_editor_waits_for_a_dragged_slider_to_be_let_go(self):
-        from Qt import QtTest
         self.dialog.even_radio.setChecked(True)
-        QtTest.QTest.qWait(300)
+        wait(300)
         del self.applied[:]
         slider = self.dialog.lightness_slider
         slider.setSliderDown(True)
         for value in (70, 72, 74):
             slider.setValue(value)
-            QtTest.QTest.qWait(200)
+            wait(200)
         # The dialog follows the drag, the editor does not.
         self.assertTrue(near(0.74, self.dialog.lightness_box.value()))
         self.assertEqual([], self.applied)
@@ -189,13 +189,12 @@ class TheDialog(RangeCase):
         self.assertNotIn(KEYS[0], user_dir.user_prefs)
 
     def test_a_typed_value_is_applied_after_a_moment(self):
-        from Qt import QtTest
         self.dialog.even_radio.setChecked(True)
         self.dialog.chroma_box.setValue(0.1)
         self.assertEqual([], self.applied)
         # A moment, however long the event loop takes to get to it.
         for _ in range(60):
-            QtTest.QTest.qWait(50)
+            wait(50)
             if self.applied:
                 break
         self.assertEqual((color_range.EVEN, 0.65, 0.1), self.applied[-1])

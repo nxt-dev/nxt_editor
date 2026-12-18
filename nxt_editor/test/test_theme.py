@@ -34,10 +34,12 @@ class Fonts(unittest.TestCase):
 
     def test_they_are_the_shipped_faces(self):
         theme.register_fonts()
-        families = QtGui.QFontDatabase.families()
+        # One to ask, as Qt 5's are not static.
+        fonts = QtGui.QFontDatabase()
+        families = fonts.families()
         self.assertIn(FONTS.DEFAULT_FAMILY, families)
         self.assertIn(FONTS.MONOSPACE, families)
-        styles = QtGui.QFontDatabase.styles(FONTS.DEFAULT_FAMILY)
+        styles = fonts.styles(FONTS.DEFAULT_FAMILY)
         for style in ('Medium', 'Bold', 'Italic'):
             self.assertIn(style, styles)
 

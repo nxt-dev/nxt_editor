@@ -28,6 +28,7 @@ from nxt_editor.dockwidgets.layer_manager import LayerModel
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 
 from nxt_editor.main_window import MainWindow  # noqa: E402
+from nxt_editor.test import to_screen  # noqa: E402
 
 BASE = {'version': '1.17', 'alias': 'base',
         'meta_data': {'positions': {'/a': [100.0, 100.0]},
@@ -307,7 +308,7 @@ class MetaDataMode(unittest.TestCase):
         point = QtCore.QPointF(20, 20)
         QtWidgets.QApplication.sendEvent(
             self.view, gui.QEnterEvent(point, point,
-                                       self.view.mapToGlobal(point)))
+                                       to_screen(self.view, point)))
         app.processEvents()
 
     def test_the_graph_takes_the_keyboard_so_delete_works_again(self):

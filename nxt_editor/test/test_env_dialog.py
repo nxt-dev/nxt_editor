@@ -299,3 +299,48 @@ class ProjectFiles(EnvDialogCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+@unittest.skipUnless(env_dialog.has_graph_env_files(),
+                     'needs an nxt core that reads a graph\'s nxt_env.json')
+class GraphEnvFiles(EnvDialogCase):
+
+    def setUp(self):
+        super(GraphEnvFiles, self).setUp()
+        os.environ.pop(env_files.GRAPH_ENV_VAR, None)
+
+    def test_it_is_off_until_ticked(self):
+        dialog = self.dialog()
+        self.assertTrue(dialog.graph_files_box.isEnabled())
+        self.assertFalse(dialog.graph_files_box.isChecked())
+
+    def test_ticking_saves_and_applies_at_once(self):
+        dialog = self.dialog()
+        dialog.graph_files_box.setChecked(True)
+        self.assertTrue(env_files.graph_env_files_on())
+        saved = env_files.EnvFile.load(self.user)
+        self.assertEqual('1', saved.variables[env_files.GRAPH_ENV_VAR])
+        dialog.graph_files_box.setChecked(False)
+        self.assertFalse(env_files.graph_env_files_on())
+        saved = env_files.EnvFile.load(self.user)
+        self.assertNotIn(env_files.GRAPH_ENV_VAR, saved.variables)
+
+    def test_ticking_keeps_the_tables_unapplied_edits(self):
+        dialog = self.dialog()
+        self.set_row(dialog, 'NXT_T_FLAGS', 'typed')
+        dialog.graph_files_box.setChecked(True)
+        saved = env_files.EnvFile.load(self.user)
+        self.assertNotIn('NXT_T_FLAGS', saved.variables)
+        names = [dialog.table.item(row, env_dialog.NAME_COL).text()
+                 for row in range(dialog.table.rowCount())]
+        self.assertEqual(['NXT_T_FLAGS', env_files.GRAPH_ENV_VAR], names)
+        dialog.apply()
+        saved = env_files.EnvFile.load(self.user)
+        self.assertEqual(['NXT_T_FLAGS', env_files.GRAPH_ENV_VAR],
+                         list(saved.variables))
+
+    def test_set_outside_nxt_it_cannot_be_ticked(self):
+        os.environ[env_files.GRAPH_ENV_VAR] = '1'
+        dialog = self.dialog()
+        self.assertTrue(dialog.graph_files_box.isChecked())
+        self.assertFalse(dialog.graph_files_box.isEnabled())

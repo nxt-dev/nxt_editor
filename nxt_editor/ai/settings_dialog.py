@@ -12,7 +12,7 @@ from Qt import QtCore, QtGui, QtWidgets
 import nxt_editor
 from nxt_editor import theme, user_dir
 from nxt_editor.constants import FONTS
-from nxt_editor.ai import claude_code, codex, providers, secret_store
+from nxt_editor.ai import apps, claude_code, codex, providers, secret_store
 from nxt_editor.ai.memory_page import MemoryPage
 from nxt_editor.ai.workers import SignInCheck, TaskThread
 
@@ -251,6 +251,9 @@ class ProviderBox(QtWidgets.QWidget):
         layout.setContentsMargins(12, 2, 6, 8)
         self.status_label = QtWidgets.QLabel()
         self.status_label.setWordWrap(True)
+        # A repair to run can be copied from it.
+        self.status_label.setTextInteractionFlags(
+            QtCore.Qt.TextSelectableByMouse)
         layout.addWidget(self.status_label, 0, 0, 1, 5)
 
         # Web
@@ -354,21 +357,24 @@ class ProviderBox(QtWidgets.QWidget):
         # The same columns in every section, used or not, so they line up.
         for column in (2, 3):
             layout.setColumnMinimumWidth(column, BUTTON_WIDTH)
-        probe = QtWidgets.QLabel(link_html('', 'Get a key'))
-        probe.setFont(theme.font(theme.SMALL_PX))
-        link_width = probe.sizeHint().width() + 2
-        if provider.keys_url:
-            self.keys_link.setFixedWidth(link_width)
-        layout.setColumnMinimumWidth(4, link_width)
         label_width = max(self.fontMetrics().horizontalAdvance(text)
                           for text in ('API key', 'Server', 'Model')) + 8
         layout.setColumnMinimumWidth(0, label_width)
         # A grid leaves out the spacing of a column with nothing in it, and
         # which are empty differs by provider, so these keep them filled.
-        for column, width in ((3, BUTTON_WIDTH), (4, link_width)):
-            spacer = QtWidgets.QWidget()
-            spacer.setFixedSize(width, 0)
-            layout.addWidget(spacer, 5, column)
+        spacer = QtWidgets.QWidget()
+        spacer.setFixedSize(BUTTON_WIDTH, 0)
+        layout.addWidget(spacer, 5, 3)
+        # The link's column is as wide as the link is, in its own font
+        # once it is styled, by an unseen copy of it that keeps its room.
+        link_room = QtWidgets.QLabel(link_html('', 'Get a key'))
+        link_room.setFont(theme.font(theme.SMALL_PX))
+        link_room.setFixedHeight(0)
+        keep = link_room.sizePolicy()
+        keep.setRetainSizeWhenHidden(True)
+        link_room.setSizePolicy(keep)
+        layout.addWidget(link_room, 5, 4)
+        link_room.hide()
         self.body.setVisible(False)
         self.refresh()
 
@@ -748,10 +754,12 @@ class ProviderBox(QtWidgets.QWidget):
             return
         try:
             login = provider.start_sign_in()
-        except (OSError, claude_code.ClaudeCodeError,
-                codex.CodexError) as err:
-            self.set_status('Could not start {}: {}'.format(name, err),
-                            error=True)
+        except OSError as err:
+            self.set_status(apps.why(err, name), error=True)
+            return
+        except (claude_code.ClaudeCodeError, codex.CodexError) as err:
+            # What went wrong and what to do, see apps.why.
+            self.set_status(str(err), error=True)
             return
         self.login = login
         if provider.app is codex:
@@ -877,10 +885,27 @@ class ProviderBox(QtWidgets.QWidget):
                 thread.wait(2000)
 
 
+class UpDownScroll(QtWidgets.QScrollArea):
+    """A scroll area that scrolls only up and down, so it is never
+    narrower than what it holds: its window stops shrinking first, rather
+    than cut off the right of the page."""
+
+    def minimumSizeHint(self):
+        hint = super(UpDownScroll, self).minimumSizeHint()
+        page = self.widget()
+        if page is None:
+            return hint
+        margins = self.contentsMargins()
+        width = (page.minimumSizeHint().width() +
+                 self.verticalScrollBar().sizeHint().width() +
+                 margins.left() + margins.right())
+        return QtCore.QSize(max(hint.width(), width), hint.height())
+
+
 def scrolling(page):
     """page in a scroll area of its own, so a tab can be taller than the
     window and still be got to the bottom of."""
-    area = QtWidgets.QScrollArea()
+    area = UpDownScroll()
     area.setWidgetResizable(True)
     area.setFrameShape(QtWidgets.QFrame.NoFrame)
     area.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)

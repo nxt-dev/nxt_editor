@@ -1,4 +1,5 @@
 # Built-in
+import contextlib
 import copy
 import logging
 import os
@@ -53,8 +54,10 @@ def _kept_in(run_step):
             result = run_step(self)
             if (not depth and builds is not None and self.changes_comp and
                     model._comp_builds == builds):
-                # Changed in place, not built again.
-                model.mark_comp_patched()
+                # Changed in place, not built again: exactly, for some.
+                scope = getattr(self, 'patch_scope', None)
+                with scope() if scope else contextlib.nullcontext():
+                    model.mark_comp_patched()
             return result
         except Exception:
             if depth:
@@ -464,14 +467,39 @@ class SetNodeAttributeData(NxtCommand):
                            INTERNAL_ATTRS.INSTANCE_PATH,
                            INTERNAL_ATTRS.PARENT_PATH)
 
+    # Attributes the stage sets right in the comp, so the comp stays exact
+    # and is not built again, when no instance is part of it: see
+    # StageModel.child_order_stays_exact.
+    EXACT_PATCH_ATTRS = (INTERNAL_ATTRS.CHILD_ORDER,)
+
+    def patch_scope(self):
+        """The scope to tell the views in: exact_patch for an edit that
+        leaves the comp exact."""
+        if (self.attr_name in self.EXACT_PATCH_ATTRS and
+                not self.created_node_paths and not self.recomp and
+                self.model.child_order_stays_exact(
+                    self.node_path, self.child_order_now())):
+            return self.model.exact_patch()
+        return contextlib.nullcontext()
+
+    def child_order_now(self):
+        """The child order this edit leaves on the node's layer."""
+        node = self.model.lookup_layer(self.layer_path).lookup(self.node_path)
+        return getattr(node, INTERNAL_ATTRS.CHILD_ORDER, None) or []
+
     def apply_comp_change(self, dirties):
         """Tell the views what changed, rebuilding only if we have to.
 
         These edits are already applied to the comp layer in place. What
         is left is saying so: the graph listens for nodes changing, the
         build view for the comp layer changing, and an edit that alters
-        the execution order has to reach both.
+        the execution order has to reach both. Only the nodes it changed
+        are named, so the views draw those again and not the whole graph.
         """
+        with self.patch_scope():
+            self._apply_comp_change(dirties)
+
+    def _apply_comp_change(self, dirties):
         if self.recomp:
             self.model.update_comp_layer(rebuild=True)
             return
@@ -490,7 +518,8 @@ class SetNodeAttributeData(NxtCommand):
                                                           self.attr_name),)
             self.model.attrs_changed.emit(changed_attrs)
         if self.attr_name in self.BUILD_SHAPING_ATTRS:
-            self.model.update_comp_layer(rebuild=False)
+            self.model.update_comp_layer(rebuild=False,
+                                         dirty=list(dict.fromkeys(dirties)))
 
     @processing
     def undo(self):
@@ -534,7 +563,8 @@ class SetNodeAttributeData(NxtCommand):
         self.apply_comp_change(dirties)
         if not self.recomp:
             changed = tuple([self.node_path] + self.created_node_paths)
-            self.model.nodes_changed.emit(changed)
+            with self.patch_scope():
+                self.model.nodes_changed.emit(changed)
         self.model.selection = self.prev_selection
         # undo_debug(self, start)
 
@@ -1742,6 +1772,32 @@ class SetNodesAreSkipPoints(QUndoCommand):
             func = self.model._remove_skippoint
         for node_path in self.node_paths:
             func(node_path, self.layer_path)
+
+
+class SetCodePoints(QUndoCommand):
+
+    """Set the lines of a node's code its line skip points or line
+    breakpoints are on"""
+
+    def __init__(self, kind, node_path, lines, layer_path, model):
+        super(SetCodePoints, self).__init__()
+        self.kind = kind
+        self.node_path = node_path
+        self.lines = sorted(set(lines))
+        self.before = model.get_code_points(kind, node_path, layer_path)
+        self.layer_path = layer_path
+        self.model = model
+        self.setText('Set line points on {}'.format(node_path))
+
+    @processing
+    def redo(self):
+        self.model._write_code_points(self.kind, self.node_path, self.lines,
+                                      self.layer_path)
+
+    @processing
+    def undo(self):
+        self.model._write_code_points(self.kind, self.node_path,
+                                      self.before, self.layer_path)
 
 
 class SetNodeBreakPoint(QUndoCommand):

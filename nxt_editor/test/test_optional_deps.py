@@ -288,9 +288,10 @@ class TestStatus(Isolated):
                              deps.Status.NOT_NEEDED)
 
     def test_qt_from_elsewhere_in_a_host_that_needs_it(self):
-        if not deps.has_qt():
+        try:
+            import PySide6  # noqa: F401
+        except ImportError:
             self.skipTest('needs PySide6')
-        import PySide6  # noqa: F401
         status = deps.status(deps.PYSIDE6, 'blender')
         self.assertEqual(status.state, deps.Status.ELSEWHERE)
 
@@ -333,7 +334,7 @@ class TestPath(Isolated):
 
     def test_qt_deps_add_to_path_leaves_an_existing_qt_alone(self):
         if not deps.has_qt():
-            self.skipTest('needs PySide6')
+            self.skipTest('needs Qt')
         before = list(sys.path)
         self.assertTrue(qt_deps.add_to_path())
         self.assertEqual(sys.path, before)

@@ -195,6 +195,8 @@ class VisualLogHandler(logging.Handler):
             text += '\n'
             self.target_output_log.write_rich_output(text,
                                                      level=record.levelno)
+            if record.levelno == nxt_log.EXECINFO:
+                self.target_output_log.draw_while_running()
         except Exception:
             if not _alive(self.target_output_log):
                 logging.getLogger('nxt').removeHandler(self)
@@ -530,6 +532,20 @@ class OutputLog(DockWidgetBase):
         # Output gathered from the last run is told apart by that run's
         # node times, before a new run takes their place.
         self.flush_output()
+
+    def draw_while_running(self):
+        """Draw the log now when a host is running a node.
+
+        A host runs nodes on the thread that draws, so a line logged as a
+        node starts, its "Executing:" among them, showed only once the node
+        was done. Only build lines are drawn this way, one or two a node,
+        so a node that logs a lot is not slowed by it.
+        """
+        model = self.stage_model
+        if (model is None or model.is_standalone or
+                not getattr(model, '_running_node', False)):
+            return
+        self.rich_output_textedit.viewport().repaint()
 
     def _write_node_output(self, text):
         # Intentionally breaking html syntax here. Printing type(object)

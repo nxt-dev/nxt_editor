@@ -22,12 +22,13 @@ import time
 # Internal
 import nxt_editor
 from nxt_editor import user_dir
-from nxt_editor.ai import mcp_server
+from nxt_editor.ai import apps, mcp_server
 # claude -p takes one prompt, so earlier turns go in front of it.
 from nxt_editor.ai.images import as_prompt, anthropic_block, in_chat
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
 
+APP_NAME = 'Claude Code'
 INSTALL_URL = 'https://code.claude.com/docs/en/setup'
 # Aliases Claude Code turns into the newest model of each kind.
 MODELS = ['opus', 'sonnet', 'fable', 'haiku']
@@ -188,10 +189,13 @@ class Login(object):
         self.url = None
         self.output = []
         self.got_url = threading.Event()
-        self.process = popen([cli, 'auth', 'login'], stdin=subprocess.PIPE,
-                             stdout=subprocess.PIPE,
-                             stderr=subprocess.STDOUT, env=_child_env(),
-                             creationflags=_NO_WINDOW)
+        self.process = apps.start(popen, [cli, 'auth', 'login'],
+                                  ClaudeCodeError, APP_NAME,
+                                  stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT,
+                                  env=_child_env(),
+                                  creationflags=_NO_WINDOW)
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
 
@@ -291,11 +295,11 @@ def stream_chat(messages, system, model=None, cli=None, tools=None):
                  '--max-turns', str(MAX_TURNS)]
     process = None
     try:
-        process = subprocess.Popen(args, stdin=subprocess.PIPE,
-                                   stdout=subprocess.PIPE,
-                                   stderr=subprocess.PIPE, cwd=_work_dir(),
-                                   env=_child_env(),
-                                   creationflags=_NO_WINDOW)
+        process = apps.start(subprocess.Popen, args, ClaudeCodeError,
+                             APP_NAME, stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, cwd=_work_dir(),
+                             env=_child_env(), creationflags=_NO_WINDOW)
         prompt = as_prompt(messages)
         if pictures:
             prompt = json.dumps({'type': 'user', 'message': {

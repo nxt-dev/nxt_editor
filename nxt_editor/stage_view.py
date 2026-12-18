@@ -315,6 +315,9 @@ class StageView(QtWidgets.QGraphicsView):
         self.model.comp_layer_changed.connect(self.update_view)
         self.model.comp_layer_changed.connect(self.failure_check)
         self.model.nodes_changed.connect(self.handle_nodes_changed)
+        self.model.attr_display_changed.connect(
+            self.handle_attr_display_changed)
+        self.model.code_points_changed.connect(self.handle_code_points_changed)
         self.model.attrs_changed.connect(self.handle_attrs_changed)
         self.model.node_moved.connect(self.handle_node_move)
         self.model.selection_changed.connect(self.on_model_selection_changed)
@@ -386,6 +389,7 @@ class StageView(QtWidgets.QGraphicsView):
         # map draws selection live rather than baking it into the cache.
         self.model.comp_layer_changed.connect(self.mini_map.mark_dirty)
         self.model.nodes_changed.connect(self.mini_map.mark_dirty)
+        self.model.attr_display_changed.connect(self.mini_map.mark_dirty)
         self.model.node_moved.connect(self.mini_map.mark_dirty)
         self.model.collapse_changed.connect(self.mini_map.mark_dirty)
         self.model.layer_color_changed.connect(self.mini_map.mark_dirty)
@@ -437,7 +441,18 @@ class StageView(QtWidgets.QGraphicsView):
         start of the drag is put back as it was and only the strip that
         comes into view is drawn. The overlays, the mini map say, go on
         top each time, as they keep to the view's edges.
+
+        Nodes work out how their attributes look as they are painted, see
+        NodeGraphicsItem.calculate_attribute_looks, from names kept for the
+        whole paint, see StageModel.keeping_attr_names.
         """
+        model = self.model
+        if model is None:
+            return self._paint(event)
+        with model.keeping_attr_names():
+            return self._paint(event)
+
+    def _paint(self, event):
         if (self._holding_frame and not self._drawing_held_frame and
                 self._held_frame[0] != self._frame_key()):
             # The graph moved in the view, the held frame no longer fits.
@@ -3218,6 +3233,9 @@ class StageView(QtWidgets.QGraphicsView):
             menu.addAction(self.exec_actions.toggle_start_action)
             menu.addAction(self.exec_actions.toggle_break_action)
             menu.addAction(self.exec_actions.toggle_skip_action)
+            # Only when there are some to take off.
+            if self.model.has_points(selected_nodes):
+                menu.addAction(self.exec_actions.clear_points_action)
         return menu
 
     def add_align_menu(self, menu):
@@ -3300,7 +3318,7 @@ class StageView(QtWidgets.QGraphicsView):
         if self.defer_update():
             # Nothing drawn to keep up with, see defer_update.
             return
-        with user_dir.holding_prefs():
+        with user_dir.holding_prefs(), self.model.keeping_attr_names():
             self._handle_nodes_changed(node_paths, progressive)
 
     def _handle_nodes_changed(self, node_paths, progressive=False):
@@ -3372,6 +3390,56 @@ class StageView(QtWidgets.QGraphicsView):
         for line in to_rebuild:
             line.rebuild_line()
         self.apply_layer_visibility()
+
+    def handle_attr_display_changed(self, node_paths):
+        """Show the attributes the nodes are now set to show, see
+        StageModel.set_attr_display_state.
+
+        Only how they are drawn changes: their sizes, so the nodes below
+        them in their parent move, and where their lines meet them, and
+        whether a line shows, as a property line shows while its property
+        does on one of its ends. No line comes or goes.
+        """
+        if self.defer_update():
+            return
+        roots = set()
+        updated = []
+        with user_dir.holding_prefs(), self.model.keeping_attr_names():
+            for path in node_paths:
+                graphic = self.get_node_graphic(path)
+                if not graphic or self.model.get_collapsed_ancestor(path):
+                    continue
+                before = graphic.mapRectToScene(graphic.boundingRect())
+                graphic.update_from_model()
+                graphic.update()
+                after = graphic.mapRectToScene(graphic.boundingRect())
+                if before != after:
+                    rad = NodeGraphicsItem.ATTR_PLUG_RADIUS
+                    self.scene().update(before.united(after).adjusted(
+                        -rad, -rad, rad, rad))
+                updated.append(path)
+                roots.add(nxt_path.get_root_path(path))
+            for root in roots:
+                graphic = self.get_node_graphic(root)
+                if graphic:
+                    graphic.arrange_descendants()
+                    # Each node keeps a picture of itself, see
+                    # NodeGraphicsItem.setCacheMode. Once the stack has
+                    # moved, every node in it draws a fresh one, or a node
+                    # that grew can keep its old shadow over its first row.
+                    stack = [graphic]
+                    while stack:
+                        item = stack.pop()
+                        item.update()
+                        stack.extend(child for child in item.childItems()
+                                     if isinstance(child, NodeGraphicsItem))
+            lines = {}
+            for path in updated:
+                for line in self.get_node_connection_graphics(path):
+                    lines[line] = None
+            for line in lines:
+                line.setVisible(self.line_shown(line))
+                line.rebuild_line()
 
     def handle_attrs_changed(self, attr_paths):
         """Handler for the model signal 'attrs_changes'.
@@ -3504,6 +3572,12 @@ class StageView(QtWidgets.QGraphicsView):
 
         graphic.out_anim_group.finished.connect(handle_del)
         graphic.anim_out()
+
+    def handle_code_points_changed(self, node_path):
+        """A node's line breakpoints or skip points changed: its marks."""
+        graphic = self._node_graphics.get(node_path)
+        if graphic is not None:
+            graphic.refresh_code_points()
 
     def get_node_graphic(self, name):
         """The node's graphic, drawing it now if it is still waiting to be,
