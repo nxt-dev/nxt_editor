@@ -150,6 +150,10 @@ class StageModel(QtCore.QObject):
     request_ding = QtCore.Signal()
     # A node raised an error and the build stopped there. The node's path.
     build_failed = QtCore.Signal(str)
+    # A node of a build starts and is done running, failed or not. Stepping
+    # leaves the build paused throughout, so this is the only sign of it.
+    node_started = QtCore.Signal(str)
+    node_finished = QtCore.Signal(str)
 
     def __init__(self, stage):
         super(StageModel, self).__init__()
@@ -5060,6 +5064,8 @@ class StageModel(QtCore.QObject):
         t = ExecuteNodeThread(self, node_path)
         self.sync_line_debugger()
         self._running_node = True
+        self.node_started.emit(node_path)
+        finished = False
         try:
             if self.is_standalone:
                 self.processing.emit(True)
@@ -5075,9 +5081,15 @@ class StageModel(QtCore.QObject):
                 # node before this one as running until this one was done.
                 self.process_events()
                 t._run()
+                # Said before drawing, so the node is drawn done rather
+                # than as it started.
+                finished = True
+                self.node_finished.emit(node_path)
                 self.process_events()
         finally:
             self._running_node = False
+            if not finished:
+                self.node_finished.emit(node_path)
         if self._build_should_stop and not t.raised_exception:
             # Stop was pressed while the node ran, after it last looked.
             raise BuildStop

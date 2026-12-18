@@ -201,6 +201,8 @@ class USER_PREF():
     CE_COMPLETE_HOST = 'code_editor_complete_host'
     CE_COMPLETE_JEDI = 'code_editor_complete_jedi'
     DING = 'ding'
+    # How far a run has got, at the bottom of the window, see run_progress.
+    RUN_PROGRESS = 'show_run_progress'
     # Offer to reload layer files changed on disk when the editor comes
     # back to the front.
     CHECK_DISK_CHANGES = 'check_files_changed_on_disk'

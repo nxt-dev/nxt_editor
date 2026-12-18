@@ -302,11 +302,9 @@ class OutputLog(DockWidgetBase):
         self.clear_rich_button = QtWidgets.QPushButton('Clear Log')
         self.clear_rich_button.pressed.connect(self.rich_output_textedit.clear)
 
-        self.running_label = RunningLabel(self)
-
         self.buttons_layout = QtWidgets.QHBoxLayout()
         self.buttons_layout.addWidget(self.log_filter_button)
-        self.buttons_layout.addWidget(self.running_label, stretch=1)
+        self.buttons_layout.addStretch(1)
         self.buttons_layout.addWidget(self.clear_rich_button)
 
         self.rich_output_layout = QtWidgets.QVBoxLayout()
@@ -527,12 +525,8 @@ class OutputLog(DockWidgetBase):
     def set_stage_model_connections(self, model, connect):
         self.model_signal_connections = [
             (model.about_to_execute, self.on_about_to_execute),
-            (model.build_idx_changed, self.running_label.refresh),
-            (model.executing_changed, self.running_label.refresh),
-            (model.build_paused_changed, self.running_label.refresh),
         ]
         super(OutputLog, self).set_stage_model_connections(model, connect)
-        self.running_label.refresh()
 
     def on_about_to_execute(self, *_args):
         # Output gathered from the last run is told apart by that run's
@@ -663,67 +657,6 @@ class OutputLog(DockWidgetBase):
             self.log_watcher.requestInterruption()
         self.detach_from_logging()
         super(OutputLog, self).closeEvent(event)
-
-
-#: As wide as a digit, to pad numbers in a proportional font.
-FIGURE_SPACE = '\u2007'
-
-
-class RunningLabel(QtWidgets.QLabel):
-    """The node a build is running, beside the log's filter, while it runs.
-
-    Click the node to select and frame it.
-    """
-
-    def __init__(self, output_log):
-        super(RunningLabel, self).__init__()
-        self.output_log = output_log
-        self.setTextFormat(QtCore.Qt.RichText)
-        self.setTextInteractionFlags(QtCore.Qt.LinksAccessibleByMouse)
-        self.setContentsMargins(8, 0, 8, 0)
-        self.linkActivated.connect(self.go_to)
-
-    def state(self):
-        """What the build is doing, as (verb, node path, number, count), or
-        None when no node is running or waiting."""
-        model = self.output_log.stage_model
-        if model is None or not model.executing:
-            return None
-        order = model.current_build_order or ()
-        idx = model.last_built_idx
-        if idx is None or not 0 <= idx < len(order):
-            return None
-        verb = 'Paused after' if model.build_paused else 'Running'
-        return verb, order[idx], idx + 1, len(order)
-
-    def refresh(self, *_args):
-        state = self.state()
-        if state is None:
-            self.clear()
-            self.setToolTip('')
-            return
-        verb, node_path, number, count = state
-        # Green running, yellow paused, as the start point and the line a
-        # node's code is stopped at are drawn.
-        paused = verb != 'Running'
-        tint = (colors.PAUSED_LINE_COLOR if paused else
-                colors.START_COLOR).name()
-        # The count before the rest, its number padded with figure spaces to the
-        # count's width, so it holds still while the node name changes.
-        padded = str(number).rjust(len(str(count)), FIGURE_SPACE)
-        self.setText(
-            '<span style="color:{tint}">&#9679;</span> '
-            '<span style="color:{dim}">{number} of {count}</span> '
-            '<span style="color:{tint}">{verb}</span> '
-            '<a href="{path}" style="color:{text}">{path}</a>'.format(
-                tint=tint, verb=verb, path=node_path, number=padded,
-                count=count, text=theme.TEXT, dim=theme.TEXT_DIM))
-        self.setToolTip('Click to select and frame {}'.format(node_path))
-
-    def go_to(self, node_path):
-        model = self.output_log.stage_model
-        if model is not None:
-            model.select_and_frame(node_path)
 
 
 class StickToBottom(QtCore.QObject):

@@ -23,6 +23,7 @@ from nxt_editor.ai import providers as ai_providers
 from nxt.session import Session
 from nxt_editor.constants import EDITOR_VERSION, FONTS
 from nxt_editor.splash import StartupSplash
+from nxt_editor.run_progress import RunProgress
 from nxt_editor.stage_view import StageView
 from nxt_editor.stage_model import StageModel
 from nxt_editor.dockwidgets import (
@@ -371,8 +372,16 @@ class MainWindow(QtWidgets.QMainWindow):
         self.status_bar.setContentsMargins(4, 4, 4, 4)
         theme.style(self.status_bar,
                     "QStatusBar { color: {TEXT_DIM}; background-color: {BASE};"
-                    " border: none; border-top: 1px solid {BORDER}; }")
+                    " border: none; border-top: 1px solid {BORDER}; }"
+                    # No frame round each thing in it, the run's progress
+                    # and Show Log.
+                    " QStatusBar::item { border: none; }")
         self.setStatusBar(self.status_bar)
+
+        # Permanent, so a message shown in the bar never hides it, and
+        # stretched, so it starts at the left.
+        self.run_progress = RunProgress(self, self.status_bar)
+        self.status_bar.addPermanentWidget(self.run_progress, 1)
 
         self.log_button = QtWidgets.QPushButton("Show Log")
         self.log_button.setMinimumWidth(75)
@@ -1309,6 +1318,7 @@ QCheckBox::indicator {
             self.instance_view.set_stage_model(model)
             self.variables_view.set_stage_model(model)
             self.output_log.set_stage_model(model)
+            self.run_progress.set_stage_model(model)
             self.update_target_color()
             logger.debug("Successfully set up new tab.")
             self.last_focused_tab = tab_index

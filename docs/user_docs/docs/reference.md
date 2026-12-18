@@ -145,6 +145,23 @@ hollow red squares. It can be turned on while a build is paused at a
 breakpoint, and the rest of the run goes through. The editor remembers it
 between sessions.
 
+While a run goes, or you step through one, the bottom left of the window
+shows how far through the run it is, such as `3 of 40`, with a bar
+that moves on as the run goes on to each node, and the node it is
+on, green while it runs and yellow paused. On its own the
+editor also shows the line the node's code is on. When the run ends it
+says **Done** with the run's time, or where it **stopped**, then fades. A
+failed node stays in red until the next run. Click the node to select and
+frame it, or anywhere else on it to show the Build. In Maya, Blender and
+Unreal it shows each node as it starts and once it is done: nothing is
+drawn while a node runs there, as the node runs on the thread that draws
+the host's window.
+
+None of this slows a build: the node's code is never traced, only looked
+at from outside it about ten times a second. **Show Run Progress** in
+**Edit > Preferences > Running** turns it off, and then none of it
+happens at all.
+
 When a node fails and stops the build, the editor plays its error sound
 and, if another window is in front, flashes in the taskbar (or bounces in
 the Dock) until you look at it. **Error Sound** in **Edit > Preferences > Running** turns the sound
