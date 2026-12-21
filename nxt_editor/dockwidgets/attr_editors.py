@@ -1,9 +1,12 @@
 """Editors for attribute values, by the type of the value.
 
-A number is edited in a field with arrows to step it, and a list or a
-tuple in a dialog listing its items, to add, remove, edit, reorder and
-sort them, or to fill it with what is selected in the host. The Property
-Editor chooses between them, see its AttrValueDelegate.
+A number is edited in a field with arrows to step it, a list or a tuple
+in a dialog listing its items, to add, remove, edit, reorder and sort
+them, or to fill it with what is selected in the host, and a dict in the
+same dialog as a key and a value on each row. An item can be code worked
+out from tokens, such as -90 * ${side_multiplier}, which is kept as it is
+typed. The Property Editor chooses between them, see its
+AttrValueDelegate.
 
 A value's type is what its text reads as, so every editor still gives
 back text, and the number field takes anything that can be typed: a token
@@ -23,7 +26,7 @@ from Qt import QtCore
 
 # Internal
 from nxt import DATA_STATE
-from nxt.stage import determine_nxt_type
+from nxt.stage import determine_nxt_type, eval_literal
 from nxt_editor import (colors, theme, typed_keys, user_dir, vector_icons,
                         LOGGER_NAME)
 from nxt_editor.dialogs import NxtConfirmDialog, push_button, tool_button
@@ -33,6 +36,9 @@ logger = logging.getLogger(LOGGER_NAME)
 
 NUMBER_TYPES = ('int', 'float')
 LIST_TYPES = ('list', 'tuple')
+DICT_TYPES = ('dict',)
+#: The types edited in the list editor, see ListEditor.
+ITEMS_TYPES = LIST_TYPES + DICT_TYPES
 #: What an arrow adds to a float. Page Up and Down add ten times as much.
 FLOAT_STEP = Decimal('0.1')
 #: Splits text around the numbers in it, to sort arm_2 before arm_10.
@@ -158,11 +164,19 @@ class GrowingTextEdit(QtWidgets.QTextEdit):
 
     Return sets it, as in a line edit, and Escape leaves it. It reads and
     is read as a QLineEdit is, with text and setText.
+
+    As a field of its own, below a list say, see grows_when_typed, it is
+    its cell's size until it is typed in, and grows up over what is above
+    it then, in its cell's width.
     """
     #: Inside the field, around the text.
     MARGIN = 3
     #: The least width it wraps in, when the text is wider than its cell.
     WRAP_WIDTH = 360
+
+    #: Whether it is its cell's size, on one line, until it is typed in,
+    #: and grows up from the cell then, in its width. See place.
+    grows_when_typed = False
 
     #: Text was typed, not set: as QLineEdit's textEdited.
     textEdited = QtCore.Signal(str)
@@ -182,6 +196,9 @@ class GrowingTextEdit(QtWidgets.QTextEdit):
         self.cell = None
         # Set while the text is set rather than typed.
         self._setting = False
+        # Whether it is typed in, see grows_when_typed; a pop-up, such as
+        # a completion's or a menu, leaves it typed in.
+        self._typing = False
         self.textChanged.connect(self._changed)
 
     def text(self):
@@ -216,6 +233,19 @@ class GrowingTextEdit(QtWidgets.QTextEdit):
             return
         super(GrowingTextEdit, self).keyPressEvent(event)
 
+    def focusInEvent(self, event):
+        super(GrowingTextEdit, self).focusInEvent(event)
+        if self.grows_when_typed and not self._typing:
+            self._typing = True
+            self.fit()
+
+    def focusOutEvent(self, event):
+        super(GrowingTextEdit, self).focusOutEvent(event)
+        if (self.grows_when_typed and
+                event.reason() != QtCore.Qt.PopupFocusReason):
+            self._typing = False
+            self.fit()
+
     def insertFromMimeData(self, source):
         # A value is one line: what is pasted on several is joined.
         if source.hasText():
@@ -233,6 +263,9 @@ class GrowingTextEdit(QtWidgets.QTextEdit):
         cell = self.cell
         parent = self.parentWidget()
         if cell is None or parent is None:
+            return
+        if self.grows_when_typed:
+            self._fit_up(cell)
             return
         frame = self.frameWidth() * 2
         # Measured on a copy: the field lays its own out to its width.
@@ -261,12 +294,38 @@ class GrowingTextEdit(QtWidgets.QTextEdit):
         self.raise_()
         self.ensureCursorVisible()
 
+    def _fit_up(self, cell):
+        """Its cell's size until it is typed in, then as tall as its
+        text needs in the cell's width, up from the cell's bottom."""
+        if not self._typing:
+            self.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+            self.setGeometry(cell)
+            # Over what holds its place, which a style may fill.
+            self.raise_()
+            # Its start shows, as a line edit's does.
+            self.verticalScrollBar().setValue(0)
+            return
+        self.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAsNeeded)
+        frame = self.frameWidth() * 2
+        document = self.document().clone(self)
+        document.setDefaultFont(self.font())
+        document.setTextWidth(cell.width() - frame)
+        wanted = int(document.size().height()) + frame
+        document.deleteLater()
+        height = min(max(cell.height(), wanted), cell.bottom() + 1)
+        self.setGeometry(cell.left(), cell.bottom() + 1 - height,
+                         cell.width(), height)
+        self.raise_()
+        self.ensureCursorVisible()
+
 
 class Token(str):
-    """A list item that is a token outside of quotes, such as ${count} in
-    [${count}, 1]. Its text is put in the value as it is, so the item
-    resolves to the type of what the token stands for, as the value of
-    an attribute that is only a token does.
+    """A list item that is code, kept as it is typed: a token outside of
+    quotes, such as ${count} in [${count}, 1], or arithmetic, with tokens
+    or not, such as -90 * ${side_multiplier}, see is_expression. Its text
+    is put in the value as it is, so the item resolves to the type of what
+    it works out to, as the value of an attribute that is only a token
+    does.
     """
     def __repr__(self):
         return str(self)
@@ -304,96 +363,21 @@ def is_token(text):
             token_end(text, 0) == len(text))
 
 
-def read_literal(text):
-    """literal_eval, reading each token outside of quotes as a Token.
-
-    :raises: one of NOT_LITERAL when text is not a literal
-    """
-    if TOKEN_START not in text:
-        return literal_eval(text)
-    tokens = {}
-    out = []
-    quote = None
-    i = 0
-    while i < len(text):
-        char = text[i]
-        if quote:
-            if char == '\\':
-                out.append(text[i:i + 2])
-                i += 2
-            elif text.startswith(quote, i):
-                out.append(quote)
-                i += len(quote)
-                quote = None
-            else:
-                out.append(char)
-                i += 1
-        elif char in '\'"':
-            quote = text[i:i + 3] if text[i:i + 3] in ("'''", '"""') else char
-            out.append(quote)
-            i += len(quote)
-        elif text.startswith(TOKEN_START, i):
-            end = token_end(text, i)
-            if end is None:
-                raise SyntaxError('A token is not closed: ' + text)
-            # Read as a string no value holds, put back after.
-            stand_in = '\0token {}\0'.format(len(tokens))
-            tokens[stand_in] = Token(text[i:end])
-            out.append(repr(stand_in))
-            i = end
-        else:
-            out.append(char)
-            i += 1
-    if not tokens:
-        return literal_eval(text)
-
-    def put_back(value):
-        if isinstance(value, str):
-            return tokens.get(value, value)
-        if isinstance(value, list):
-            return [put_back(item) for item in value]
-        if isinstance(value, tuple):
-            return tuple(put_back(item) for item in value)
-        if isinstance(value, set):
-            return {put_back(item) for item in value}
-        if isinstance(value, dict):
-            return {put_back(k): put_back(v) for k, v in value.items()}
-        return value
-    return put_back(literal_eval(''.join(out)))
-
-
-class Raw(str):
-    """A list item that is no value of its own, such as foo or a + b in
-    [foo, a + b, 1]: what makes the whole list raw text. It is kept as it
-    was typed, and a list holding one is not set, see ListEditor."""
-    def __repr__(self):
-        return str(self)
-
-
-#: Where a list's text opens, how it closes, and whether it is a tuple.
-LIST_ENDS = {'[': (']', False), '(': (')', True)}
 #: What opens a part of an item that its commas are inside of.
 OPENERS = {'[': ']', '(': ')', '{': '}'}
 
 
-def split_list(text):
-    """The text of each item of a list or tuple written as text, split on
-    its commas, whatever is in the items: [foo, 'a, b', ${x}] gives foo,
-    'a, b' and ${x}.
+def scan(text):
+    """Each character of text outside of quotes and tokens, with how deep
+    in brackets it is: (index, character, depth), a bracket itself at the
+    depth outside of it. A token is a character of its own, its '$'.
 
-    :return: (item texts, whether it is a tuple), or None when text is not
-        one list or tuple in brackets
-    :rtype: tuple or None
+    :raises ValueError: for a bracket closed by another, or a token not
+        closed
     """
-    text = text.strip()
-    if len(text) < 2 or text[0] not in LIST_ENDS:
-        return None
-    end, is_tuple = LIST_ENDS[text[0]]
-    items = []
-    closers = [end]
+    closers = []
     quote = None
-    start = 1
-    i = 1
+    i = 0
     while i < len(text):
         char = text[i]
         if quote:
@@ -410,27 +394,148 @@ def split_list(text):
             i += len(quote)
             continue
         elif text.startswith(TOKEN_START, i):
-            token = token_end(text, i)
-            if token is None:
-                return None
-            i = token
+            end = token_end(text, i)
+            if end is None:
+                raise ValueError('A token is not closed: ' + text)
+            yield i, char, len(closers)
+            i = end
             continue
         elif char in OPENERS:
+            yield i, char, len(closers)
             closers.append(OPENERS[char])
         elif char in ')]}':
-            if char != closers.pop():
-                return None
-            if not closers:
-                # The list's own end, which must be the text's.
-                if i != len(text) - 1:
+            if not closers or char != closers.pop():
+                raise ValueError('A bracket is not closed: ' + text)
+            yield i, char, len(closers)
+        else:
+            yield i, char, len(closers)
+        i += 1
+
+
+def swap_tokens(text, stand_in):
+    """text with each token outside of quotes put in place of by what
+    stand_in(token) gives.
+
+    :return: (the text, {what each stand in is: its Token})
+    :raises ValueError: for a token not closed or a bracket closed by
+        another, see scan
+    """
+    out = []
+    swapped = {}
+    last = 0
+    for i, char, _ in scan(text):
+        if char == '$' and text.startswith(TOKEN_START, i):
+            end = token_end(text, i)
+            token = Token(text[i:end])
+            new = stand_in(token, len(swapped))
+            swapped[new] = token
+            out.append(text[last:i])
+            out.append(new)
+            last = end
+    out.append(text[last:])
+    return ''.join(out), swapped
+
+
+def read_literal(text):
+    """literal_eval, reading each token outside of quotes as a Token.
+
+    :raises: one of NOT_LITERAL when text is not a literal
+    """
+    if TOKEN_START not in text:
+        return literal_eval(text)
+    try:
+        # Read as a string no value holds, put back after.
+        out, swapped = swap_tokens(
+            text, lambda token, count: repr('\0token {}\0'.format(count)))
+    except ValueError as err:
+        raise SyntaxError(str(err))
+    if not swapped:
+        return literal_eval(text)
+    tokens = {literal_eval(key): token for key, token in swapped.items()}
+
+    def put_back(value):
+        if isinstance(value, str):
+            if value not in tokens and '\0token ' in value:
+                # Stand ins run together, as ${a}${b} gives: no literal.
+                raise ValueError('Not a literal: ' + text)
+            return tokens.get(value, value)
+        if isinstance(value, list):
+            return [put_back(item) for item in value]
+        if isinstance(value, tuple):
+            return tuple(put_back(item) for item in value)
+        if isinstance(value, set):
+            return {put_back(item) for item in value}
+        if isinstance(value, dict):
+            return {put_back(k): put_back(v) for k, v in value.items()}
+        return value
+    return put_back(literal_eval(out))
+
+
+def is_expression(text):
+    """Whether text is arithmetic, worked out rather than read as it is:
+    numbers, and tokens standing for numbers, with + - * / // or % between
+    them, such as -90 * ${side_multiplier} or 0.5 * 3. Not a literal of
+    its own, a single token or a name such as ${side}_arm.
+
+    :rtype: bool
+    """
+    text = (text or '').strip()
+    if not text or is_token(text):
+        return False
+    try:
+        read_literal(text)
+        return False
+    except NOT_LITERAL:
+        pass
+    try:
+        # A number for each token, which the arithmetic must take.
+        swapped, _ = swap_tokens(text, lambda token, count: '(1)')
+        eval_literal(swapped)
+    except NOT_LITERAL:
+        return False
+    return True
+
+
+class Raw(str):
+    """A list item that is no value of its own, such as foo or a + b in
+    [foo, a + b, 1]: what makes the whole list raw text. It is kept as it
+    was typed, and a list holding one is not set, see ListEditor."""
+    def __repr__(self):
+        return str(self)
+
+
+#: The kind of value each bracket a list's text opens with is.
+LIST_ENDS = {'[': 'list', '(': 'tuple', '{': 'dict'}
+
+
+def split_list(text):
+    """The text of each item of a list, tuple or dict written as text,
+    split on its commas, whatever is in the items: [foo, 'a, b', ${x}]
+    gives foo, 'a, b' and ${x}, and {a: 1} gives a: 1.
+
+    :return: (item texts, 'list', 'tuple' or 'dict'), or None when text is
+        not one in brackets
+    :rtype: tuple or None
+    """
+    text = text.strip()
+    if len(text) < 2 or text[0] not in LIST_ENDS:
+        return None
+    items = []
+    start = 1
+    try:
+        for i, char, depth in scan(text):
+            if not depth and i:
+                if char not in ')]}' or i != len(text) - 1:
+                    # Anything after the list's own end.
                     return None
                 items.append(text[start:i])
                 break
-        elif char == ',' and len(closers) == 1:
-            items.append(text[start:i])
-            start = i + 1
-        i += 1
-    else:
+            if depth == 1 and char == ',':
+                items.append(text[start:i])
+                start = i + 1
+        else:
+            return None
+    except ValueError:
         return None
     items = [item.strip() for item in items]
     # A comma after the last item, as (1,) has, and the empty [].
@@ -438,16 +543,60 @@ def split_list(text):
         items.pop()
     if any(not item for item in items):
         return None
-    return items, is_tuple
+    return items, LIST_ENDS[text[0]]
+
+
+def split_pair(text):
+    """A dict entry's key and value, split at its first colon outside of
+    quotes, brackets and tokens: 'a:b': ${x} gives 'a:b' and ${x}.
+
+    :return: (key text, value text), or None when it is not a key and a
+        value
+    :rtype: tuple or None
+    """
+    try:
+        for i, char, depth in scan(text):
+            if char == ':' and not depth:
+                key, value = text[:i].strip(), text[i + 1:].strip()
+                return (key, value) if key and value else None
+    except ValueError:
+        pass
+    return None
+
+
+def round_trips(value):
+    """Whether a value read from text is written back as it was read: not
+    one holding what has no literal of its own, such as the infinity 1e999
+    reads as.
+
+    :rtype: bool
+    """
+    try:
+        return repr(read_literal(repr(value))) == repr(value)
+    except NOT_LITERAL:
+        return False
+
+
+def read_item(text):
+    """An item's text as the value it is in a list's text: a literal, a
+    Token for code, see Token, or Raw for what is neither.
+    """
+    try:
+        value = Token(text) if is_token(text) else read_literal(text)
+        if not round_trips(value):
+            value = Raw(text)
+    except NOT_LITERAL:
+        value = Token(text) if is_expression(text) else Raw(text)
+    return value
 
 
 def list_value(text):
     """The items of a value's text that is a list or tuple, to edit in
     the list editor: one Python reads, with tokens in it or not, or one
-    with raw text in it, which becomes Raw items.
+    with code or raw text in it, which become Token and Raw items.
 
     :return: (items, whether it is a tuple), or None when it is none, or a
-        list that would not be written back as it is, see editable_list
+        list that would not be written back as it is, see round_trips
     :rtype: tuple or None
     """
     if not isinstance(text, str):
@@ -457,51 +606,87 @@ def list_value(text):
     except NOT_LITERAL:
         value = None
     else:
-        if not isinstance(value, (list, tuple)) or not editable_list(text):
+        if not isinstance(value, (list, tuple)) or not round_trips(value):
             return None
         return list(value), isinstance(value, tuple)
     split = split_list(text)
-    if split is None:
+    if split is None or split[1] == 'dict':
         return None
-    texts, is_tuple = split
-    items = []
-    for item in texts:
-        try:
-            value = Token(item) if is_token(item) else read_literal(item)
-            if repr(read_literal(repr(value))) != repr(value):
-                value = Raw(item)
-        except NOT_LITERAL:
-            value = Raw(item)
-        items.append(value)
-    return items, is_tuple
+    texts, kind = split
+    return [read_item(item) for item in texts], kind == 'tuple'
+
+
+def dict_value(text):
+    """The entries of a value's text that is a dict, as list_value gives a
+    list's items: (key, value) for each, in order.
+
+    :return: the entries, or None when it is no dict, or one that would not
+        be written back as it is
+    :rtype: list or None
+    """
+    if not isinstance(text, str):
+        return None
+    try:
+        value = read_literal(text)
+    except NOT_LITERAL:
+        value = None
+    else:
+        if not isinstance(value, dict) or not round_trips(value):
+            return None
+        return list(value.items())
+    split = split_list(text)
+    if split is None or split[1] != 'dict':
+        return None
+    pairs = [split_pair(entry) for entry in split[0]]
+    if any(pair is None for pair in pairs):
+        return None
+    return [(read_item(key), read_item(value)) for key, value in pairs]
+
+
+def items_value(text):
+    """What the list editor edits of a value's text: the items of a list
+    or a tuple, or the entries of a dict.
+
+    :return: (items, 'list', 'tuple' or 'dict'), or None for anything else
+    :rtype: tuple or None
+    """
+    found = list_value(text)
+    if found is not None:
+        return found[0], 'tuple' if found[1] else 'list'
+    pairs = dict_value(text)
+    if pairs is not None:
+        return pairs, 'dict'
+    return None
 
 
 def value_type(text):
     """The type a value's text reads as, named as the Property Editor's
-    Type column names them, but list or tuple for one with tokens or raw
-    items in it, which opens in the list editor too.
+    Type column names them, but list, tuple or dict for one with tokens,
+    code or raw items in it, which opens in the list editor too.
 
     :rtype: str
     """
     name = determine_nxt_type(text)
     if name == 'raw':
-        found = list_value(text)
+        found = items_value(text)
         if found is not None:
-            return 'tuple' if found[1] else 'list'
+            return found[1]
     return name
 
 
 def parse_item(text):
     """The value a list item's text stands for: what it reads as when it
     is a Python literal, such as 5, 0.5 or 'quoted', a Token when it is
-    a single token, and the text itself as a string otherwise, so names
-    need no quotes.
+    code, a token or arithmetic, and the text itself as a string
+    otherwise, so names need no quotes.
     """
     if is_token(text):
         return Token(text.strip())
     try:
         return read_literal(text)
     except NOT_LITERAL:
+        if is_expression(text):
+            return Token(text.strip())
         return text
 
 
@@ -515,11 +700,9 @@ def editable_list(text):
     """
     try:
         value = read_literal(text)
-        if not isinstance(value, (list, tuple)):
-            return False
-        return repr(read_literal(repr(value))) == repr(value)
     except NOT_LITERAL:
         return False
+    return isinstance(value, (list, tuple)) and round_trips(value)
 
 
 def item_text(value):
@@ -538,6 +721,35 @@ def item_text(value):
                 parsed == value):
             return value
     return repr(value)
+
+
+def join_pair(key, value):
+    """A dict entry's text, from the texts of its key and its value: the
+    key in quotes when it has a colon of its own, so the two are told
+    apart again, see split_pair.
+
+    :rtype: str
+    """
+    key, value = key.strip(), value.strip()
+    if not key and not value:
+        return ''
+    try:
+        has_colon = any(char == ':' and not depth
+                        for _, char, depth in scan(key))
+    except ValueError:
+        has_colon = False
+    if has_colon:
+        parsed = parse_item(key)
+        key = repr(str(parsed))
+    return '{}: {}'.format(key, value)
+
+
+def pair_text(key, value):
+    """A dict entry's text, from its key and its value, see join_pair.
+
+    :rtype: str
+    """
+    return join_pair(item_text(key), item_text(value))
 
 
 def text_items(text):
@@ -570,22 +782,132 @@ def pasted_items(text):
     return [parse_item(line.strip()) for line in lines if line.strip()]
 
 
-def item_type(text):
-    """The name of the type a list item's text stands for, as the Property
-    Editor names types: 'str', 'int', 'float', 'bool', 'None', 'list'...
+def pasted_pairs(text):
+    """The entries in pasted text, as (key, value): those of a dict if it
+    is one, otherwise one for each line that is a key and a value, key:
+    value, or for each comma on a single line.
+
+    :rtype: list
+    """
+    pairs = dict_value(text.strip())
+    if pairs is not None:
+        return pairs
+    lines = text.splitlines()
+    if len(lines) < 2:
+        split = split_list('{' + text.strip() + '}')
+        lines = split[0] if split is not None else [text]
+    pairs = [split_pair(line) for line in lines]
+    return [(parse_item(key), parse_item(value))
+            for key, value in (pair for pair in pairs if pair)]
+
+
+def type_name(value):
+    """The name of a value's type, as the Property Editor names types.
 
     :rtype: str
     """
-    name = type(parse_item(text)).__name__
+    name = type(value).__name__
     return 'None' if name == 'NoneType' else name
+
+
+def item_type(text):
+    """The name of the type a list item's text stands for, as the Property
+    Editor names types: 'str', 'int', 'float', 'bool', 'None', 'list'...
+    Code, see Token, is the type it works out to, and 'token' while it
+    has tokens that are not resolved.
+
+    :rtype: str
+    """
+    value = parse_item(text)
+    if isinstance(value, Token):
+        try:
+            value = eval_literal(str(value))
+        except NOT_LITERAL:
+            return 'token'
+    return type_name(value)
+
+
+class PairEdit(QtWidgets.QWidget):
+    """A dict's entry typed as its key and its value, in a field each.
+    Return in the key goes on to the value, and Tab between them. It reads
+    and is read as a QLineEdit is, with text and setText, as the entry's
+    text, see join_pair.
+
+    :param line_edit: line_edit(parent) giving each QLineEdit, or None for
+        plain ones
+    :param key_width: the key field's width
+    """
+    #: Between the key and the value, where the colon is.
+    COLON = 12
+
+    def __init__(self, parent=None, line_edit=None, key_width=120):
+        super(PairEdit, self).__init__(parent)
+        layout = QtWidgets.QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+
+        def make():
+            edit = (QtWidgets.QLineEdit(self) if line_edit is None
+                    else line_edit(self))
+            edit.installEventFilter(self)
+            return edit
+        self.key_edit = make()
+        self.key_edit.setObjectName('Key')
+        self.key_edit.setFixedWidth(key_width)
+        self.key_edit.setPlaceholderText('key')
+        colon = QtWidgets.QLabel(':', self)
+        colon.setFixedWidth(self.COLON)
+        colon.setAlignment(QtCore.Qt.AlignCenter)
+        theme.style(colon, 'color: {TEXT_FAINT};')
+        self.value_edit = make()
+        self.value_edit.setObjectName('Value')
+        self.value_edit.setPlaceholderText('value')
+        layout.addWidget(self.key_edit)
+        layout.addWidget(colon)
+        layout.addWidget(self.value_edit, 1)
+        self.setFocusProxy(self.key_edit)
+        self.setAutoFillBackground(True)
+
+    def setFrame(self, frame):
+        self.key_edit.setFrame(frame)
+        self.value_edit.setFrame(frame)
+
+    def text(self):
+        return join_pair(self.key_edit.text(), self.value_edit.text())
+
+    def setText(self, text):
+        key, value = split_pair(text) or (text.strip(), '')
+        self.key_edit.setText(key)
+        self.value_edit.setText(value)
+
+    def eventFilter(self, watched, event):
+        kind = event.type()
+        if (kind == QtCore.QEvent.KeyPress and watched is self.key_edit and
+                event.key() in (QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter)):
+            self.value_edit.setFocus()
+            self.value_edit.selectAll()
+            return True
+        if (kind == QtCore.QEvent.FocusOut and
+                event.reason() != QtCore.Qt.PopupFocusReason):
+            # Its own fields have the focus, not it: whoever watches it
+            # for the focus leaving, the list's delegate, is told when it
+            # leaves both.
+            focused = QtWidgets.QApplication.focusWidget()
+            if focused is None or not self.isAncestorOf(focused):
+                QtWidgets.QApplication.sendEvent(
+                    self, QtGui.QFocusEvent(QtCore.QEvent.FocusOut,
+                                            event.reason()))
+        return super(PairEdit, self).eventFilter(watched, event)
 
 
 class ItemDelegate(QtWidgets.QStyledItemDelegate):
     """Draws a list's item as its place in the list, a dot in the color of
     its type, its text as the editor's view shows values, raw, resolved
-    or cached, and its type named at the right.
+    or cached, and its type named at the right. A dict's entry is drawn as
+    its key, then its value, in place of the text.
     A raw item, which a list cannot hold, is drawn in the error color.
-    Items are typed in the line edit line_edit makes, raw.
+    Items are typed in the line edit line_edit makes, raw, and a dict's in
+    a PairEdit of two.
 
     :param line_edit: line_edit(parent) giving a QLineEdit, or None for a
         plain one
@@ -596,6 +918,8 @@ class ItemDelegate(QtWidgets.QStyledItemDelegate):
     DOT_RADIUS = 3.5
     TEXT_X = 19      # where the text starts, from the gutter
     PAD = 8
+    #: How much of the row a dict's keys take, see key_width.
+    KEY_SHARE = 0.4
 
     def __init__(self, item_list, line_edit=None):
         super(ItemDelegate, self).__init__(item_list)
@@ -622,13 +946,16 @@ class ItemDelegate(QtWidgets.QStyledItemDelegate):
         painter.setRenderHint(QtGui.QPainter.Antialiasing)
         small = theme.font(theme.SMALL_PX)
         faint = theme.color(theme.TEXT_DIM if selected else theme.TEXT_FAINT)
-        # Its place in the list, counted from 0 as code does.
+        # Its place in the list, counted from 0 as code does. A dict's
+        # entries are found by their keys.
         painter.setFont(small)
         painter.setPen(faint)
-        painter.drawText(
-            QtCore.QRect(rect.left(), rect.top(), self.GUTTER - 6,
-                         rect.height()),
-            QtCore.Qt.AlignVCenter | QtCore.Qt.AlignRight, str(index.row()))
+        if not self.item_list.pairs:
+            painter.drawText(
+                QtCore.QRect(rect.left(), rect.top(), self.GUTTER - 6,
+                             rect.height()),
+                QtCore.Qt.AlignVCenter | QtCore.Qt.AlignRight,
+                str(index.row()))
         left = rect.left() + self.GUTTER
         dot = QtGui.QColor(colors.ATTR_COLORS.get(kind, QtCore.Qt.gray))
         if missing:
@@ -667,20 +994,62 @@ class ItemDelegate(QtWidgets.QStyledItemDelegate):
                                  rect.height())
         # As the editor's view shows values: raw, resolved or cached.
         shown = self.item_list.shown_text(index.row(), text)
-        painter.drawText(
-            text_rect, QtCore.Qt.AlignVCenter | QtCore.Qt.AlignLeft,
-            QtGui.QFontMetrics(font).elidedText(
+        metrics = QtGui.QFontMetrics(font)
+        pair = split_pair(shown) if self.item_list.pairs else None
+        align = QtCore.Qt.AlignVCenter | QtCore.Qt.AlignLeft
+        if pair is None:
+            painter.drawText(text_rect, align, metrics.elidedText(
                 shown, QtCore.Qt.ElideMiddle, text_rect.width()))
+        else:
+            key_width = self.key_width(rect)
+            key_rect = QtCore.QRect(text_rect)
+            key_rect.setWidth(min(key_width, text_rect.width()))
+            painter.drawText(key_rect, align, metrics.elidedText(
+                pair[0], QtCore.Qt.ElideMiddle, key_rect.width()))
+            colon = QtCore.QRect(key_rect.right() + 1, rect.top(),
+                                 PairEdit.COLON, rect.height())
+            painter.setPen(faint)
+            painter.drawText(colon, QtCore.Qt.AlignCenter, ':')
+            painter.setPen(color)
+            value_rect = QtCore.QRect(text_rect)
+            value_rect.setLeft(colon.right() + 1)
+            painter.drawText(value_rect, align, metrics.elidedText(
+                pair[1], QtCore.Qt.ElideMiddle, max(0, value_rect.width())))
         painter.restore()
 
+    def key_width(self, rect):
+        """How wide a dict's keys are drawn in a row's rect, and typed.
+
+        :rtype: int
+        """
+        return int((rect.width() - self.GUTTER - self.TEXT_X) *
+                   self.KEY_SHARE)
+
     def createEditor(self, parent, option, index):
-        if self.line_edit is None:
+        if self.item_list.pairs:
+            # 4 more, as the editor starts 4 before the text, see
+            # updateEditorGeometry.
+            editor = PairEdit(parent, self.line_edit,
+                              self.key_width(option.rect) + 4)
+        elif self.line_edit is None:
             editor = QtWidgets.QLineEdit(parent)
         else:
             editor = self.line_edit(parent)
         editor.setFrame(False)
         editor.setFont(option.font)
         return editor
+
+    def setEditorData(self, editor, index):
+        if isinstance(editor, PairEdit):
+            editor.setText(index.data(QtCore.Qt.EditRole) or '')
+            return
+        super(ItemDelegate, self).setEditorData(editor, index)
+
+    def setModelData(self, editor, model, index):
+        if isinstance(editor, PairEdit):
+            model.setData(index, editor.text(), QtCore.Qt.EditRole)
+            return
+        super(ItemDelegate, self).setModelData(editor, model, index)
 
     def updateEditorGeometry(self, editor, option, index):
         # Where the text is drawn, so it does not jump when typing starts.
@@ -699,6 +1068,9 @@ class ItemList(QtWidgets.QListWidget):
     """
     EMPTY_TEXT = ('No items yet.\nDouble click here to add one, or paste '
                   'a list or lines of text.')
+    EMPTY_PAIRS_TEXT = ('No entries yet.\nDouble click here to add a key '
+                        'and its value, or paste a dict or lines of key: '
+                        'value.')
 
     #: A change of several items is over, see batch.
     batch_done = QtCore.Signal()
@@ -725,6 +1097,9 @@ class ItemList(QtWidgets.QListWidget):
         self.batching = 0
         # The blank item being typed, see edit_new.
         self.adding = None
+        #: Whether the items are a dict's entries, each the text of its
+        #: key and its value, see join_pair.
+        self.pairs = False
         self.setSelectionMode(QtWidgets.QAbstractItemView.ExtendedSelection)
         self.setDragDropMode(QtWidgets.QAbstractItemView.InternalMove)
         self.setDefaultDropAction(QtCore.Qt.MoveAction)
@@ -831,7 +1206,8 @@ class ItemList(QtWidgets.QListWidget):
         painter.setPen(theme.color(theme.TEXT_FAINT))
         painter.drawText(self.viewport().rect().adjusted(16, 16, -16, -16),
                          QtCore.Qt.AlignCenter | QtCore.Qt.TextWordWrap,
-                         self.EMPTY_TEXT)
+                         self.EMPTY_PAIRS_TEXT if self.pairs
+                         else self.EMPTY_TEXT)
         painter.end()
 
     def menu(self):
@@ -862,7 +1238,8 @@ class ItemList(QtWidgets.QListWidget):
         menu.addSeparator()
         add('Sort A to Z', self.sort_items, several)
         add('Reverse', self.reverse_items, several)
-        add('Remove Duplicates', self.remove_duplicates, several)
+        add('Remove Duplicate Keys' if self.pairs else 'Remove Duplicates',
+            self.remove_duplicates, several)
         menu.addSeparator()
         add('Copy', self.copy_selected, some, 'Ctrl+C')
         add('Paste', self.paste, shortcut='Ctrl+V')
@@ -872,14 +1249,37 @@ class ItemList(QtWidgets.QListWidget):
     def show_menu(self, pos):
         self.menu().exec_(self.viewport().mapToGlobal(pos))
 
+    def value_text(self, value):
+        """The text of an item for value: a dict's entry, (key, value),
+        as the text of the two, see pair_text.
+
+        :rtype: str
+        """
+        if self.pairs:
+            return pair_text(*value)
+        return item_text(value)
+
+    @staticmethod
+    def has_raw(value):
+        """Whether value is raw, or a dict's entry with a raw part."""
+        if isinstance(value, tuple) and len(value) == 2:
+            return any(isinstance(part, Raw) for part in value)
+        return isinstance(value, Raw)
+
     def add_value(self, value, row=None):
-        """Add an item for value, at the end or at a row.
+        """Add an item for value, at the end or at a row: for a dict's
+        entry, (key, value).
 
         :rtype: QtWidgets.QListWidgetItem
         """
-        if isinstance(value, Raw):
+        # A blank entry, to type in, see edit_new.
+        blank = self.pairs and value == ''
+        text = '' if blank else self.value_text(value)
+        if self.pairs and not blank and self.has_raw(value):
+            self.raw_texts.add(text)
+        elif not self.pairs and isinstance(value, Raw):
             self.raw_texts.add(str(value))
-        item = QtWidgets.QListWidgetItem(item_text(value))
+        item = QtWidgets.QListWidgetItem(text)
         # Not a drop target itself, so a drag lands between items.
         item.setFlags(QtCore.Qt.ItemIsEnabled | QtCore.Qt.ItemIsSelectable |
                       QtCore.Qt.ItemIsEditable | QtCore.Qt.ItemIsDragEnabled)
@@ -906,7 +1306,7 @@ class ItemList(QtWidgets.QListWidget):
         added = []
         with self.batch():
             for value in values:
-                text = item_text(value)
+                text = self.value_text(value)
                 if text in present:
                     continue
                 if skip_present:
@@ -927,8 +1327,7 @@ class ItemList(QtWidgets.QListWidget):
         self.scrollToItem(items[-1])
 
     def set_values(self, values):
-        self.raw_texts = set(str(value) for value in values
-                             if isinstance(value, Raw))
+        self.raw_texts = set()
         with self.batch():
             self.clear()
             for value in values:
@@ -951,13 +1350,39 @@ class ItemList(QtWidgets.QListWidget):
                 if not selected or item.isSelected()]
 
     def values(self):
-        """What each item stands for, top to bottom. Items left blank are
-        left out.
+        """What each item stands for, top to bottom, and (key, value) for
+        a dict's entries. Items left blank are left out.
 
         :rtype: list
         """
-        return [Raw(text) if text in self.raw_texts else parse_item(text)
-                for text in self.texts() if text.strip()]
+        return [self.text_value(text) for text in self.texts()
+                if text.strip()]
+
+    def text_value(self, text):
+        """What an item's text stands for, see values."""
+        raw = text in self.raw_texts
+        if not self.pairs:
+            return Raw(text) if raw else parse_item(text)
+        pair = split_pair(text)
+        if pair is None:
+            # No key and value: raw, see is_raw.
+            return Raw(text), Raw('')
+        # A raw entry's parts are as they were read, a value or raw.
+        read = read_item if raw else parse_item
+        return read(pair[0]), read(pair[1])
+
+    def is_raw(self, text):
+        """Whether an item's text is raw, which a list cannot hold, see
+        Raw: for a dict's entry, one that is not a key and a value too.
+
+        :rtype: bool
+        """
+        if text in self.raw_texts:
+            if not self.pairs:
+                return True
+            return self.has_raw(self.text_value(text))
+        return bool(self.pairs and text.strip() and
+                    split_pair(text) is None)
 
     def raw_items(self):
         """The items that are raw, which a list cannot hold, see Raw.
@@ -965,7 +1390,7 @@ class ItemList(QtWidgets.QListWidget):
         :rtype: list
         """
         items = [self.item(row) for row in range(self.count())]
-        return [item for item in items if item.text() in self.raw_texts]
+        return [item for item in items if self.is_raw(item.text())]
 
     def make_raw_strings(self):
         """Make every raw item the string its text is, as a name typed in
@@ -974,18 +1399,36 @@ class ItemList(QtWidgets.QListWidget):
             self.raw_texts = set()
             self.viewport().update()
 
-    def item_type(self, text):
-        """The type an item's text stands for, see item_type: raw for a
-        raw item, and for a token that of what it resolves to.
+    def value_part(self, text):
+        """The part of an item's text its type is that of: all of it, or
+        a dict entry's value.
 
         :rtype: str
         """
-        if text in self.raw_texts:
+        if self.pairs:
+            pair = split_pair(text)
+            if pair is not None:
+                return pair[1]
+        return text
+
+    def item_type(self, text):
+        """The type an item's text stands for, see item_type: raw for a
+        raw item, for a dict's entry that of its value, and for code that
+        of what it resolves to.
+
+        :rtype: str
+        """
+        if self.is_raw(text):
             return 'raw'
-        if not is_token(text):
-            return item_type(text)
+        part = self.value_part(text)
         resolved = self.resolved.get(text)
-        return 'token' if resolved is None else item_type(resolved)
+        if resolved is not None and isinstance(parse_item(part), Token):
+            kind = item_type(self.value_part(resolved))
+            if kind != 'token':
+                return kind
+            # Arithmetic of what is no number, a name say.
+            return 'raw' if is_expression(part) else 'str'
+        return item_type(part)
 
     def shown_text(self, row, text):
         """An item's text as the view shows values: as typed in the raw
@@ -1010,9 +1453,10 @@ class ItemList(QtWidgets.QListWidget):
                 row = self.row(item)
                 text = item.text()
                 tip = None
-                if text in self.raw_texts:
-                    tip = ('Raw: a list cannot hold this as it is. Quote '
-                           'it to make it text, or edit it.')
+                if self.is_raw(text):
+                    tip = ('Raw: a {} cannot hold this as it is. Quote '
+                           'it to make it text, or edit it.'.format(
+                               'dict' if self.pairs else 'list'))
                 elif self.shown_text(row, text) != text:
                     tip = 'As typed: ' + text
                 elif self.resolved_text(text) != text:
@@ -1050,8 +1494,9 @@ class ItemList(QtWidgets.QListWidget):
             QtWidgets.QApplication.clipboard().setText('\n'.join(texts))
 
     def paste(self):
-        self.add_values(pasted_items(
-            QtWidgets.QApplication.clipboard().text()))
+        text = QtWidgets.QApplication.clipboard().text()
+        self.add_values(pasted_pairs(text) if self.pairs
+                        else pasted_items(text))
 
     def duplicate_selected(self):
         """Put a copy of the selected items after the last of them, and
@@ -1103,13 +1548,23 @@ class ItemList(QtWidgets.QListWidget):
         self.set_texts(self.texts()[::-1])
 
     def remove_duplicates(self):
-        """Keep the first of the items that have the same text.
+        """Keep the first of the items that have the same text, or of a
+        dict's entries the first with each key.
 
         :return: how many were removed
         :rtype: int
         """
         texts = self.texts()
-        kept = list(dict.fromkeys(texts))
+
+        def key(text):
+            pair = split_pair(text) if self.pairs else None
+            return repr(parse_item(pair[0])) if pair else text
+        seen = set()
+        kept = []
+        for text in texts:
+            if key(text) not in seen:
+                seen.add(key(text))
+                kept.append(text)
         if len(kept) != len(texts):
             self.set_texts(kept)
         return len(texts) - len(kept)
@@ -1139,19 +1594,22 @@ class ItemList(QtWidgets.QListWidget):
 
 
 class ListEditor(QtWidgets.QDialog):
-    """Edits a list or tuple attribute as a list of its items.
+    """Edits a list or tuple attribute as a list of its items, and a dict
+    as a list of its entries, a key and a value on each row.
 
     It stays open beside the editor, so objects can be selected in the
-    host and added. Items with tokens show what they resolve to, and are
-    looked for and selected in the host by it. The whole value is also a
-    line of text below the items, to type or paste a value into as it is:
-    a list there becomes the items, and anything else, such as a token, is
-    set as it was typed. OK sets the attribute on the target layer as one
-    undo; nothing is set until then, and Cancel leaves it as it was.
+    host and added to a list. Items with tokens show what they resolve to,
+    and are looked for and selected in the host by it. The whole value is
+    also text below the items, to type or paste a value into as it is,
+    which grows to show all of it while it is typed in: a list or a dict
+    there becomes the items, and anything else, such as a token, is set as
+    it was typed. OK sets the attribute on the target layer as one undo;
+    nothing is set until then, and Cancel leaves it as it was.
     """
 
     def __init__(self, stage_model, node_path, attr_name, value,
-                 parent=None, line_edit=None, view_actions=(), link=None):
+                 parent=None, line_edit=None, view_actions=(), link=None,
+                 text_edit=None):
         """
         :param stage_model: StageModel of the graph
         :param node_path: path of the node the attribute is on
@@ -1164,12 +1622,15 @@ class ListEditor(QtWidgets.QDialog):
         :param link: the token value is what this one resolves to, for a
             value that is only a token, such as ${filelist::*.py}, whose
             items are those it gives
+        :param text_edit: text_edit(parent) giving the GrowingTextEdit the
+            whole value is typed in, to complete tokens in it for one
         """
         super(ListEditor, self).__init__(parent)
         self.stage_model = stage_model
         self.node_path = node_path
         self.attr_name = attr_name
-        self.is_tuple = False
+        #: What is edited: 'list', 'tuple' or 'dict'.
+        self.kind_name = 'list'
         self.original = []
         #: The token the value is, when it is only one, see link above.
         self.link = link
@@ -1180,13 +1641,15 @@ class ListEditor(QtWidgets.QDialog):
         self.typed = None
         # Set while text_field fills the items, see text_edited.
         self.typing = False
-        found = list_value(value)
+        found = items_value(value)
         if found is not None:
-            self.original, self.is_tuple = found
-        kind = 'tuple' if self.is_tuple else 'list'
+            self.original, self.kind_name = found
+        kind = self.kind_name
         host = hosts.current()
-        #: The host to add the selection of, None when there is none.
-        self.host = host if host is not None and host.has_selection else None
+        #: The host to add the selection of, None when there is none, and
+        #: for a dict, whose entries are no objects to select.
+        self.host = (host if host is not None and host.has_selection and
+                     not self.pairs else None)
         host_name = self.host.name if self.host else 'Host'
 
         self.setWindowTitle('{}.{}'.format(node_path, attr_name))
@@ -1252,10 +1715,14 @@ class ListEditor(QtWidgets.QDialog):
 
         self.item_list = ItemList(self, line_edit)
         self.item_list.setObjectName('List Items')
+        self.item_list.pairs = self.pairs
         self.item_list.setToolTip(
-            'Double click an item to edit it and drag items to reorder '
+            'Double click {0} to edit it and drag {1} to reorder '
             'them.\nNames need no quotes; a number is a number unless it '
-            'is quoted.\nRight click for more.')
+            'is quoted.\nCode is kept as typed, such as -90 * '
+            '${{side_multiplier}}.\nRight click for more.'.format(
+                *(('an entry', 'entries') if self.pairs
+                  else ('an item', 'items'))))
         self.item_list.set_values(self.original)
         if self.host is not None:
             self.item_list.missing_note = 'not in the {}'.format(
@@ -1264,25 +1731,29 @@ class ListEditor(QtWidgets.QDialog):
         # The items' own buttons, as icons.
         tools = QtWidgets.QHBoxLayout()
         tools.setSpacing(2)
+        items = 'entries' if self.pairs else 'items'
         self.add_button = self.tool(
             vector_icons.svg('plus', hover=vector_icons.LIGHT),
+            'Add an entry and type its key and value; Return goes on to '
+            'the value, then the next (Ins)' if self.pairs else
             'Add an item and type it; Return goes on to the next (Ins)',
             self.item_list.edit_new)
         self.remove_button = self.tool(
             vector_icons.svg('minus', hover=vector_icons.LIGHT),
-            'Remove the selected items (Del)',
+            'Remove the selected {} (Del)'.format(items),
             self.item_list.remove_selected)
         self.up_button = self.tool(
             vector_icons.svg('chevron_up', hover=vector_icons.LIGHT),
-            'Move the selected items up (Alt+Up)',
+            'Move the selected {} up (Alt+Up)'.format(items),
             lambda: self.item_list.move_selected(-1))
         self.down_button = self.tool(
             vector_icons.svg('chevron_down', hover=vector_icons.LIGHT),
-            'Move the selected items down (Alt+Down)',
+            'Move the selected {} down (Alt+Down)'.format(items),
             lambda: self.item_list.move_selected(1))
         self.reset_button = self.tool(
             vector_icons.svg('reset', hover=vector_icons.LIGHT),
-            'Put the list back as the attribute has it', self.reset)
+            'Put the {} back as the attribute has it'.format(kind),
+            self.reset)
         for button in (self.add_button, self.remove_button, self.up_button,
                        self.down_button):
             tools.addWidget(button)
@@ -1343,21 +1814,31 @@ class ListEditor(QtWidgets.QDialog):
         layout.addWidget(self.raw_banner)
 
         # The whole value as text, typed or pasted as in any other field.
-        if line_edit is None:
-            self.text_field = QtWidgets.QLineEdit(self)
+        # One line in its place below the items, it grows up over them to
+        # show all of a long value while it is typed in.
+        if text_edit is None:
+            self.text_field = GrowingTextEdit(self)
         else:
-            self.text_field = line_edit(self)
+            self.text_field = text_edit(self)
+        self.text_field.grows_when_typed = True
         self.text_field.setObjectName('List Text')
         self.text_field.setFont(theme.font())
         self.text_field.setToolTip(
-            'The whole value as text. Type or paste a list here and the '
-            'items follow;\nanything else, such as a token, is set as it '
-            'is typed.')
+            'The whole value as text. Type or paste a {} here and the '
+            '{} follow;\nanything else, such as a token, is set as it '
+            'is typed.'.format(kind, items))
         self.text_field.textEdited.connect(self.text_edited)
-        self.text_field.editingFinished.connect(self.show_text)
+        # Return is done typing, back to the items it filled.
+        self.text_field.returnPressed.connect(self.item_list.setFocus)
         # Typed raw, shown as the view shows values while not typed in.
         self.text_field.installEventFilter(self)
-        layout.addWidget(self.text_field)
+        #: Where the text field is while it is not typed in.
+        self.text_slot = QtWidgets.QWidget(self)
+        self.text_slot.setFixedHeight(
+            QtGui.QFontMetrics(self.text_field.font()).height() +
+            2 * (GrowingTextEdit.MARGIN + self.text_field.frameWidth()))
+        self.text_slot.installEventFilter(self)
+        layout.addWidget(self.text_slot)
 
         self.buttons = QtWidgets.QDialogButtonBox(
             QtWidgets.QDialogButtonBox.Ok |
@@ -1385,7 +1866,23 @@ class ListEditor(QtWidgets.QDialog):
     def tool(self, icon, tip, slot):
         return tool_button(self, icon, tip, slot)
 
+    @property
+    def pairs(self):
+        """Whether a dict's entries are edited.
+
+        :rtype: bool
+        """
+        return self.kind_name == 'dict'
+
+    @property
+    def is_tuple(self):
+        return self.kind_name == 'tuple'
+
     def eventFilter(self, watched, event):
+        if watched is self.text_slot and event.type() in (
+                QtCore.QEvent.Resize, QtCore.QEvent.Move,
+                QtCore.QEvent.Show):
+            self.text_field.place(self.text_slot.geometry())
         if watched is self.text_field:
             if event.type() == QtCore.QEvent.FocusIn:
                 self.show_text(raw=True)
@@ -1444,7 +1941,11 @@ class ListEditor(QtWidgets.QDialog):
         if item_list.view != DATA_STATE.CACHED or not self.cached_matches():
             return
         cached = self.cached_value()
-        if (isinstance(cached, (list, tuple)) and
+        if self.pairs:
+            if isinstance(cached, dict) and len(cached) == item_list.count():
+                item_list.cached_texts = [pair_text(key, value)
+                                          for key, value in cached.items()]
+        elif (isinstance(cached, (list, tuple)) and
                 len(cached) == item_list.count()):
             item_list.cached_texts = [item_text(value) for value in cached]
 
@@ -1521,12 +2022,13 @@ class ListEditor(QtWidgets.QDialog):
             self.text_field.setText(text)
 
     def text_edited(self, text):
-        """Fill the items from a list typed or pasted in text_field: one
-        with raw items too, which are shown to be fixed."""
-        found = list_value(text.strip())
-        if found is not None:
+        """Fill the items from a list or tuple typed or pasted in
+        text_field, or a dict in a dict's: one with raw items too, which
+        are shown to be fixed."""
+        found = items_value(text.strip())
+        if found is not None and (found[1] == 'dict') == self.pairs:
             self.typed = None
-            values, self.is_tuple = found
+            values, self.kind_name = found
             self.typing = True
             try:
                 self.item_list.set_values(values)
@@ -1546,8 +2048,9 @@ class ListEditor(QtWidgets.QDialog):
         self.resolve_items()
         # By the name each item stands for, which is what its text
         # resolves to, without the quotes a name such as '5' is shown in.
+        # A dict's entries are none.
         names = {}
-        for text in self.item_list.texts():
+        for text in [] if self.pairs else self.item_list.texts():
             resolved = self.item_list.resolved_text(text)
             if resolved.strip() and TOKEN_START not in resolved:
                 value = parse_item(resolved)
@@ -1569,7 +2072,12 @@ class ListEditor(QtWidgets.QDialog):
         """Work out what the items with tokens resolve to, on the node."""
         resolved = {}
         model = self.stage_model
-        for text in self.item_list.texts():
+        texts = self.item_list.texts()
+        if self.pairs:
+            # A dict's key and value too, each written by what it gives.
+            texts += [part for text in texts
+                      for part in split_pair(text) or ()]
+        for text in texts:
             if TOKEN_START not in text or text in resolved:
                 continue
             try:
@@ -1589,7 +2097,11 @@ class ListEditor(QtWidgets.QDialog):
         item_list = self.item_list
         count = len([text for text in item_list.texts() if text.strip()])
         rows = item_list.selected_rows()
-        parts = ['{} item{}'.format(count, '' if count == 1 else 's')]
+        if self.pairs:
+            parts = ['{} {}'.format(count, 'entry' if count == 1
+                                    else 'entries')]
+        else:
+            parts = ['{} item{}'.format(count, '' if count == 1 else 's')]
         if self.typed is not None:
             parts = ['Not a list: set as typed']
         if rows:
@@ -1609,9 +2121,12 @@ class ListEditor(QtWidgets.QDialog):
             if len(raw) > 3:
                 names += ' and {} more'.format(len(raw) - 3)
             self.raw_message.setText(
-                'Raw values are not allowed in a list: {}. Make them '
+                'Raw values are not allowed in a {}: {}. Make them '
                 'text, or edit each into a value, such as a quoted name, '
-                'a number or a token.'.format(names))
+                'a number, a token or arithmetic of them.{}'.format(
+                    'dict' if self.pairs else 'list', names,
+                    ' Each entry needs a key and a value.'
+                    if self.pairs else ''))
         self.raw_banner.setVisible(bool(raw))
         if self.link:
             if self.linked():
@@ -1665,6 +2180,11 @@ class ListEditor(QtWidgets.QDialog):
         """
         if self.typed is not None:
             return self.typed.strip()
+        if self.pairs:
+            return '{' + ', '.join(
+                '{!r}: {!r}'.format(self.written_value(key),
+                                    self.written_value(value))
+                for key, value in self.item_list.values()) + '}'
         values = [self.written_value(value)
                   for value in self.item_list.values()]
         return repr(tuple(values) if self.is_tuple else values)
@@ -1672,9 +2192,11 @@ class ListEditor(QtWidgets.QDialog):
     def written_value(self, value):
         """An item's value as it goes in the attribute's. A Token is put
         in as it is, to stand for the type of what it resolves to, unless
-        that is a word such as a name, which would not read as one in a
-        list: it is put in quotes then, as a string."""
-        if not isinstance(value, Token):
+        it is a single token of a word such as a name, which would not
+        read as one in a list: it is put in quotes then, as a string. Code
+        is put in as it is typed.
+        """
+        if not isinstance(value, Token) or not is_token(value):
             return value
         resolved = self.item_list.resolved.get(str(value))
         if resolved is None:

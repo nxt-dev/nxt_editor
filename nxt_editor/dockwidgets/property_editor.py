@@ -1822,8 +1822,8 @@ class PropertyModel(QtCore.QAbstractTableModel):
         """The text the row's value is edited as by its type: its raw
         text, or what that resolves to when it has tokens, so a value
         taken from another attribute gets the check box, arrows or list
-        of what it stands for. A list with tokens in it, such as
-        [${a}, 1], is a list as it is, and is edited with them kept.
+        of what it stands for. A list or a dict with tokens in it, such
+        as [${a}, 1], is one as it is, and is edited with them kept.
 
         :rtype: str or None
         """
@@ -1832,7 +1832,7 @@ class PropertyModel(QtCore.QAbstractTableModel):
         except IndexError:
             return None
         if (not isinstance(raw, str) or tokens.TOKEN_PREFIX not in raw or
-                attr_editors.list_value(raw) is not None):
+                attr_editors.items_value(raw) is not None):
             return raw
         try:
             resolved = self.attr_data_resolved[row]
@@ -3065,7 +3065,7 @@ class AttrValueDelegate(GrowingTextDelegate):
         :rtype: bool
         """
         return (attr_editors.by_type() and
-                self.value_type(index) in attr_editors.LIST_TYPES)
+                self.value_type(index) in attr_editors.ITEMS_TYPES)
 
     def createEditor(self, parent, option, index):
         editor = self.property_editor
@@ -3074,12 +3074,12 @@ class AttrValueDelegate(GrowingTextDelegate):
         # dialog opening while tabbing through cells is nobody's wish.
         as_text = as_text or self.tabbing or not attr_editors.by_type()
         nxt_type = 'raw' if as_text else self.value_type(index)
-        # A list from a token is edited as what it resolves to.
+        # A list or a dict from a token is edited as what it resolves to.
         value = index.data(TYPED_ROLE)
-        if (nxt_type in attr_editors.LIST_TYPES and
-                attr_editors.list_value(value) is None):
+        if (nxt_type in attr_editors.ITEMS_TYPES and
+                attr_editors.items_value(value) is None):
             nxt_type = 'raw'
-        if nxt_type in attr_editors.LIST_TYPES:
+        if nxt_type in attr_editors.ITEMS_TYPES:
             attr_name = index.sibling(index.row(), COLUMNS.name).data(
                 QtCore.Qt.EditRole)
             # Once the table is done with the double click.
@@ -3130,7 +3130,8 @@ class AttrValueDelegate(GrowingTextDelegate):
                 display.cached_action]
 
     def edit_list(self, attr_name, value, link=None):
-        """Open the list editor on one of the node's attributes, in place
+        """Open the list editor on one of the node's attributes, a list,
+        tuple or dict, in place
         of the one that was open, unless that one has changes, which is
         brought to the front instead, for its OK or Cancel.
 
@@ -3154,6 +3155,8 @@ class AttrValueDelegate(GrowingTextDelegate):
             editor.stage_model, editor.node_path, attr_name, value,
             parent=editor,
             line_edit=partial(TokenLineEdit, editor.stage_model,
+                              editor.node_path),
+            text_edit=partial(TokenTextEdit, editor.stage_model,
                               editor.node_path),
             view_actions=self.view_actions(), link=link)
         self.list_editor.show()

@@ -1460,5 +1460,187 @@ class RawItems(Base):
         self.assertTrue(dialog.raw_banner.isVisibleTo(dialog))
 
 
+class Code(Base):
+    """An item worked out from tokens, such as -90 * ${side_multiplier},
+    is code kept as it is typed, not raw text and not made a string."""
+
+    def test_arithmetic_is_code_and_names_are_not(self):
+        for text in ('-90*${count}', '2 * ${weight}', '${count} // 2',
+                     '0.5 * 3'):
+            self.assertIsInstance(attr_editors.parse_item(text),
+                                  attr_editors.Token, text)
+        for text in ('${side}_arm', 'path/${side}', '${a}${b}', 'a + b',
+                     '${a}.${b}'):
+            self.assertNotIsInstance(attr_editors.parse_item(text),
+                                     attr_editors.Token, text)
+        self.assertEqual(attr_editors.item_type('0.5 * 3'), 'float')
+        self.assertEqual(attr_editors.item_type('-90*${count}'), 'token')
+
+    def test_a_list_with_code_opens_with_it_and_sets_it(self):
+        self.model.set_node_attr_value('/node', 'pair',
+                                       '(-90*${count}, 0, 0) ',
+                                       self.model.target_layer)
+        app.processEvents()
+        self.assertEqual(attr_editors.value_type(self.value('pair')),
+                         'tuple')
+        dialog = Lists.open_list(self, 'pair')
+        items = dialog.item_list
+        self.assertEqual(items.texts(), ['-90*${count}', '0', '0'])
+        # What it works out to, ${count} being 5.
+        self.assertEqual(items.item_type('-90*${count}'), 'int')
+        self.assertFalse(dialog.raw_banner.isVisibleTo(dialog))
+        self.assertFalse(dialog.changed())
+        items.add_values([1])
+        dialog.accept()
+        self.assertFalse(dialog.isVisible())
+        self.assertEqual(self.value('pair'), '(-90*${count}, 0, 0, 1)')
+
+    def test_code_typed_in_an_item_is_not_made_a_string(self):
+        dialog = Lists.open_list(self, 'joints')
+        dialog.item_list.item(0).setText('2 * ${weight}')
+        self.assertEqual(dialog.item_list.item_type('2 * ${weight}'),
+                         'float')
+        dialog.accept()
+        self.assertEqual(self.value('joints'), "[2 * ${weight}, 'knee']")
+
+
+class Dicts(Base):
+    """A dict opens in the list editor as its entries, a key and a value
+    on each row, with the same code and raw items as a list's."""
+    VALUE = "{'hip': 1, 'knee': ${count}, 'turn': -90 * ${count}}"
+
+    def setUp(self):
+        super(Dicts, self).setUp()
+        self.model.set_node_attr_value('/node', 'pair', self.VALUE,
+                                       self.model.target_layer)
+        app.processEvents()
+
+    def open_dict(self):
+        return Lists.open_list(self, 'pair')
+
+    def test_entries_are_read_from_any_dict(self):
+        pairs = attr_editors.dict_value('{a: 1, "b:c": -2*${m}}')
+        self.assertEqual([type(part).__name__ for pair in pairs
+                          for part in pair], ['Raw', 'int', 'str', 'Token'])
+        self.assertEqual(attr_editors.dict_value('{}'), [])
+        for text in ('{1, 2}', '{a}', "{'a': 1} | {}", '[1]'):
+            self.assertIsNone(attr_editors.dict_value(text), text)
+        # A key with a colon of its own is quoted to be told apart.
+        self.assertEqual(attr_editors.join_pair('a:b', '1'), "'a:b': 1")
+        self.assertEqual(attr_editors.split_pair("'a:b': ${x:y}"),
+                         ("'a:b'", '${x:y}'))
+
+    def test_it_opens_as_its_entries(self):
+        dialog = self.open_dict()
+        self.assertTrue(dialog.pairs)
+        items = dialog.item_list
+        self.assertEqual(items.texts(), ['hip: 1', 'knee: ${count}',
+                                         'turn: -90 * ${count}'])
+        self.assertEqual([items.item_type(text) for text in items.texts()],
+                         ['int', 'int', 'int'])
+        self.assertEqual(dialog.status.text(), '3 entries')
+        self.assertFalse(dialog.changed())
+        # Its entries are no objects in the host.
+        for button in dialog.host_buttons:
+            self.assertFalse(button.isVisibleTo(dialog))
+
+    def test_an_entry_is_typed_as_its_key_and_value(self):
+        dialog = self.open_dict()
+        items = dialog.item_list
+        items.setCurrentRow(0)
+        items.editItem(items.item(0))
+        app.processEvents()
+        editor = items.findChild(attr_editors.PairEdit)
+        self.assertIsNotNone(editor)
+        self.assertIsInstance(editor.key_edit, TokenLineEdit)
+        self.assertEqual((editor.key_edit.text(), editor.value_edit.text()),
+                         ('hip', '1'))
+        editor.key_edit.setText('elbow')
+        # Return in the key goes on to the value.
+        QTest.keyClick(editor.key_edit, QtCore.Qt.Key_Return)
+        self.assertTrue(editor.value_edit.hasFocus())
+        editor.value_edit.setText('2 * ${weight}')
+        QTest.keyClick(editor.value_edit, QtCore.Qt.Key_Return)
+        app.processEvents()
+        self.assertEqual(items.texts()[0], 'elbow: 2 * ${weight}')
+        self.assertEqual(items.item_type(items.texts()[0]), 'float')
+        dialog.accept()
+        self.assertEqual(
+            self.value('pair'),
+            "{'elbow': 2 * ${weight}, 'knee': ${count}, "
+            "'turn': -90 * ${count}}")
+
+    def test_an_entry_without_a_value_is_raw_and_not_set(self):
+        dialog = self.open_dict()
+        dialog.item_list.item(0).setText('hip')
+        self.assertEqual(dialog.item_list.item_type('hip'), 'raw')
+        self.assertTrue(dialog.raw_banner.isVisibleTo(dialog))
+        dialog.accept()
+        self.assertTrue(dialog.isVisible())
+        self.assertEqual(self.value('pair'), self.VALUE)
+
+    def test_a_dict_typed_becomes_the_entries(self):
+        dialog = self.open_dict()
+        dialog.text_field.setFocus()
+        dialog.text_field.selectAll()
+        QTest.keyClicks(dialog.text_field, "{'a': ${count}, b: 2}")
+        self.assertEqual(dialog.item_list.texts(), ['a: ${count}', 'b: 2'])
+        # b is raw, a name with no quotes in a dict's own text.
+        self.assertTrue(dialog.raw_banner.isVisibleTo(dialog))
+        dialog.raw_fix_button.click()
+        dialog.accept()
+        self.assertEqual(self.value('pair'), "{'a': ${count}, 'b': 2}")
+
+    def test_lines_of_key_and_value_are_pasted(self):
+        dialog = self.open_dict()
+        QtWidgets.QApplication.clipboard().setText('arm: 3\nleg: ${count}')
+        dialog.item_list.paste()
+        self.assertEqual(dialog.item_list.texts()[-2:],
+                         ['arm: 3', 'leg: ${count}'])
+
+    def test_duplicate_keys_keep_the_first(self):
+        dialog = self.open_dict()
+        dialog.item_list.add_values([('hip', 9)])
+        self.assertEqual(dialog.item_list.remove_duplicates(), 1)
+        self.assertEqual(dialog.item_list.texts()[0], 'hip: 1')
+
+
+class GrowingListText(Base):
+    """The whole value's text below the items is one line, and grows up
+    over them to show all of a long value while it is typed in, as a long
+    value does in the Property Editor."""
+
+    def test_it_grows_up_while_typed_in(self):
+        names = ['joint_{}'.format(i) for i in range(80)]
+        self.model.set_node_attr_value('/node', 'joints', repr(names),
+                                       self.model.target_layer)
+        app.processEvents()
+        dialog = Lists.open_list(self, 'joints')
+        field, slot = dialog.text_field, dialog.text_slot
+        self.assertIsInstance(field, TokenTextEdit)
+        app.processEvents()
+        self.assertEqual(field.geometry(), slot.geometry())
+        # Over its place, which a style may fill.
+        siblings = dialog.children()
+        self.assertGreater(siblings.index(field), siblings.index(slot))
+        field.setFocus()
+        app.processEvents()
+        self.assertGreater(field.height(), slot.height() * 3)
+        self.assertEqual(field.geometry().bottom(), slot.geometry().bottom())
+        self.assertEqual(field.width(), slot.width())
+        dialog.item_list.setFocus()
+        app.processEvents()
+        self.assertEqual(field.geometry(), slot.geometry())
+
+    def test_return_is_done_typing(self):
+        dialog = Lists.open_list(self, 'joints')
+        dialog.text_field.setFocus()
+        app.processEvents()
+        QTest.keyClick(dialog.text_field, QtCore.Qt.Key_Return)
+        app.processEvents()
+        self.assertTrue(dialog.item_list.hasFocus())
+        self.assertTrue(dialog.isVisible())
+
+
 if __name__ == '__main__':
     unittest.main()
