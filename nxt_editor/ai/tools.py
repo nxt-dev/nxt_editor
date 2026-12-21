@@ -482,8 +482,9 @@ class Toolbox(QtCore.QObject):
                  lambda a: 'Listed {}'.format(a.get('path') or '/')),
             Tool('get_node', READ,
                  'Everything about one node: its attributes with their '
-                 'values and where each comes from (local, inherited from '
-                 'its parent, or from its instance), its code, comment, '
+                 'values, comments and where each comes from (local, '
+                 'inherited from its parent, or from its instance), its '
+                 'code, comment, '
                  'instance, exec input, children and the layers that '
                  'change it. resolved gives values with ${tokens} worked '
                  'out.',
@@ -495,7 +496,8 @@ class Toolbox(QtCore.QObject):
             Tool('find_nodes', READ,
                  'Search the graph. text is matched (ignoring case) against '
                  'node names, attribute names and values, code and '
-                 'comments, or only the places in "where". Wildcards such '
+                 'node and attribute comments, or only the places in '
+                 '"where". Wildcards such '
                  'as *ctrl* match names.',
                  _obj({'text': {'type': 'string'},
                        'where': {'type': 'array', 'items': {
@@ -777,6 +779,9 @@ class Toolbox(QtCore.QObject):
                 source = 'inherited from ' + (model.get_node_attr_source_path(
                     path, name, comp) or 'a parent')
             attrs[name] = {'value': value, 'from': source}
+            comment = model.get_node_attr_comment(path, name, comp)
+            if comment:
+                attrs[name]['comment'] = comment
         info = {'path': path,
                 'flags': self.node_flags(path),
                 'comment': model.get_node_comment(path, comp) or None,
@@ -831,6 +836,12 @@ class Toolbox(QtCore.QObject):
                 comment = model.get_node_comment(path, comp) or ''
                 if needle in comment.lower():
                     hits.append('comment')
+                for attr in model.get_node_attr_names(path, comp):
+                    comment = model.get_node_attr_comment(path, attr,
+                                                          comp) or ''
+                    if needle in comment.lower():
+                        hits.append('comment on ' + attr)
+                        break
             if hits:
                 found.append('{}  ({})'.format(path, '; '.join(hits)))
                 if len(found) >= limit:

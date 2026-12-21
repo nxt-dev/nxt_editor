@@ -297,6 +297,60 @@ class ChangingLayers(GraphTestCase):
         self.assertIn('/a/b', text)
 
 
+class Comments(GraphTestCase):
+
+    def attr_comment(self, path, name):
+        return self.model.get_node_attr_comment(path, name,
+                                                self.model.comp_layer)
+
+    def test_an_attribute_gets_a_comment_with_its_value(self):
+        done, failed = self.apply({'action': 'set_attr', 'path': '/existing',
+                                   'name': 'side', 'value': 'L',
+                                   'comment': 'Which side it builds'})
+        self.assertEqual([], failed)
+        self.assertEqual('L', self.attr('/existing', 'side'))
+        self.assertEqual('Which side it builds',
+                         self.attr_comment('/existing', 'side'))
+
+    def test_a_comment_is_set_without_touching_the_value(self):
+        self.apply({'action': 'set_attr', 'path': '/existing',
+                    'name': 'side', 'value': 'L'})
+        done, failed = self.apply({'action': 'set_attr_comment',
+                                   'path': '/existing', 'name': 'side',
+                                   'comment': 'Left or right'})
+        self.assertEqual(['Set the comment on /existing.side'], done)
+        self.assertEqual('L', self.attr('/existing', 'side'))
+        self.assertEqual('Left or right',
+                         self.attr_comment('/existing', 'side'))
+        self.apply({'action': 'set_attr_comment', 'path': '/existing',
+                    'name': 'side', 'comment': ''})
+        self.assertFalse(self.attr_comment('/existing', 'side'))
+
+    def test_a_new_node_comments_its_attributes(self):
+        done, failed = self.apply({'action': 'add_node', 'path': '/a',
+                                   'attrs': {'side': 'L', 'count': 3},
+                                   'attr_comments': {'count': 'How many'},
+                                   'comment': 'The node'})
+        self.assertEqual([], failed)
+        self.assertEqual('How many', self.attr_comment('/a', 'count'))
+        self.assertFalse(self.attr_comment('/a', 'side'))
+        self.assertEqual('The node', self.model.get_node_comment('/a'))
+
+    def test_a_node_comment_can_be_taken_off(self):
+        self.apply({'action': 'set_comment', 'path': '/existing',
+                    'comment': 'hello'})
+        self.apply({'action': 'set_comment', 'path': '/existing',
+                    'comment': ''})
+        self.assertFalse(self.model.get_node_comment('/existing'))
+
+    def test_no_comment_on_an_attribute_that_is_not_there(self):
+        done, failed = self.apply({'action': 'set_attr_comment',
+                                   'path': '/existing', 'name': 'nope',
+                                   'comment': 'x'})
+        self.assertEqual([], done)
+        self.assertIn('/existing has no attribute nope', failed[0])
+
+
 class ReplyingProvider(providers.Provider):
     id = 'anthropic'
     label = 'Claude'

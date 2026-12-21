@@ -195,6 +195,33 @@ class ChangingTests(GraphCase):
         self.assertIn('inspect_import', names)
 
 
+class CommentTests(GraphCase):
+
+    def test_comments_are_made_read_and_found(self):
+        text = self.call('change_graph', changes=[
+            {'action': 'set_attr_comment', 'path': '/init', 'name': 'side',
+             'comment': 'The side the rig is for'},
+            {'action': 'set_comment', 'path': '/rig', 'comment': 'Arms'}])
+        self.assertNotIn('Could not', text)
+        init = self.call('get_node', path='/init')
+        self.assertEqual('The side the rig is for',
+                         init['attrs']['side']['comment'])
+        self.assertNotIn('comment', self.call('get_node', path='/rig')[
+            'attrs']['scale'])
+        self.assertEqual('Arms', self.call('get_node', path='/rig')['comment'])
+        hits = self.call('find_nodes', text='rig is for', where=['comment'])
+        self.assertIn('/init  (comment on side)', hits)
+
+    def test_the_tool_offers_the_comment_actions(self):
+        tool = [t for t in self.box.mcp_tools()
+                if t['name'] == 'change_graph'][0]
+        enum = tool['inputSchema']['properties']['changes']['items'][
+            'properties']['action']['enum']
+        self.assertIn('set_attr_comment', enum)
+        self.assertIn('set_comment', enum)
+        self.assertIn('attr_comments', tool['description'])
+
+
 class RunningTests(GraphCase):
 
     def test_running_nodes_gives_back_what_they_printed(self):

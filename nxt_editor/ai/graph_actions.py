@@ -42,13 +42,17 @@ sentence saying what you changed.
 
 ACTION_REFERENCE = '''
 - add_node: path, and optionally code, attrs (an object), comment,
+  attr_comments (an object of attribute name to its comment),
   instance (path of the node to inherit from), exec_in (path that runs
   before it, top level nodes only), start_point (true or false), enabled.
   Missing parents are made, so one add_node of /a/b/c builds the whole
   hierarchy. If the node is already there it is updated instead.
 - set_code: path, code (the whole of it)
-- set_attr: path, name, value (attributes are made if they are missing)
-- set_comment: path, comment
+- set_attr: path, name, value (attributes are made if they are missing),
+  and optionally comment (the attribute's comment)
+- set_comment: path, comment (the node's comment; "" takes it off)
+- set_attr_comment: path, name, comment (an attribute's comment, without
+  changing its value; "" takes it off)
 - set_instance: path, instance (or null to stop inheriting)
 - set_exec_in: path, source (or null)
 - set_start_point: path, value
@@ -275,6 +279,13 @@ class Applier(object):
             self.model.add_node_attr(path, attr=name, value=value,
                                      layer=layer)
 
+    def _set_attr_comment(self, path, name, comment, layer):
+        if not self.model.node_attr_exists(path, name,
+                                           layer=self.model.comp_layer):
+            raise ActionError('{} has no attribute {}'.format(path, name))
+        self.model.node_setattr_comment(path, name, str(comment or ''),
+                                        layer=layer)
+
     @staticmethod
     def code_lines(code):
         if isinstance(code, list):
@@ -299,6 +310,12 @@ class Applier(object):
         if action.get('comment'):
             self.model.set_node_comment(path, str(action['comment']),
                                         layer=layer)
+        comments = action.get('attr_comments') or {}
+        if not isinstance(comments, dict):
+            raise ActionError('attr_comments for {} must be an '
+                              'object'.format(path))
+        for name, comment in comments.items():
+            self._set_attr_comment(path, str(name), comment, layer)
         if action.get('exec_in'):
             self.model.set_node_exec_in(path, self.path(action, 'exec_in'),
                                         layer=layer)
@@ -325,8 +342,10 @@ class Applier(object):
         name = action.get('name')
         if not name:
             raise ActionError('set_attr needs a "name"')
-        self._set_attr(path, str(name), action.get('value', ''),
-                       self.layer(action))
+        layer = self.layer(action)
+        self._set_attr(path, str(name), action.get('value', ''), layer)
+        if action.get('comment') is not None:
+            self._set_attr_comment(path, str(name), action['comment'], layer)
         return 'Set {}.{}'.format(path, name)
 
     def do_set_comment(self, action):
@@ -335,6 +354,16 @@ class Applier(object):
         self.model.set_node_comment(path, str(action.get('comment', '')),
                                     layer=self.layer(action))
         return 'Set the comment on {}'.format(path)
+
+    def do_set_attr_comment(self, action):
+        path = self.path(action)
+        self.require(path)
+        name = action.get('name')
+        if not name:
+            raise ActionError('set_attr_comment needs a "name"')
+        self._set_attr_comment(path, str(name), action.get('comment', ''),
+                               self.layer(action))
+        return 'Set the comment on {}.{}'.format(path, name)
 
     def do_set_instance(self, action):
         path = self.path(action)
