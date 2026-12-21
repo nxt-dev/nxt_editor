@@ -157,6 +157,8 @@ Unreal it shows each node as it starts and once it is done: nothing is
 drawn while a node runs there, as the node runs on the thread that draws
 the host's window.
 
+![Run progress: the second of two nodes, arm_L, stopped at a line](images/run_progress.png)
+
 None of this slows a build: the node's code is never traced, only looked
 at from outside it about ten times a second. **Show Run Progress** in
 **Edit > Preferences > Running** turns it off, and then none of it
@@ -565,12 +567,19 @@ clear every line point on the node. A breakpoint on a line with nothing
 to run, such as a blank one, is a red ring, and the node stops at the
 next line with code.
 
+![Stopped at the breakpoint on line 3, with another on line 5](images/line_breakpoint.png)
+
 Stopped at a line, the build buttons carry on from there: **Step** runs
 that line and stops at the next, **Step Into** goes into the function it
 calls, and **Step Out** runs the rest of the function or node and stops
 after it. **Window > Variables** shows the values the code can see where
 it stopped. **Ignore Breakpoints** runs straight through them, line ones
 too.
+
+![Window > Variables, stopped at line 3 of /arm_L](images/variables_view.png)
+
+Type an expression in the field under the values, such as `len(joints)`,
+and press `Enter` to work it out where the code is stopped.
 
 ### Dropping files
 
@@ -1357,6 +1366,8 @@ a row to select and frame its node. Right clicking the **Source** cell
 opens the same list, and so do the **Instance** and **Exec Input**
 fields' right click menus for theirs. The values are raw
 in the Raw view and resolved in the others, as the table shows them.
+
+![Layer Overrides of arm_R's length: arm_L sets it on the top layer, over /limb on both layers](images/layer_overrides.png)
 
 **Stacked Layer Chips**, in **View > Options** or **Preferences >
 Panels**, puts a chip in each row's header with a band for every layer
