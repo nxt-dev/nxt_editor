@@ -1,8 +1,94 @@
 # What's New
 
 This page summarises what is new in recent releases of **nxt_editor**, and
-in **nxt_core 0.23**.
+in **nxt_core 0.24**.
 Each item links to the part of the docs that explains it in full.
+
+## nxt_editor 4.16.0
+
+- **Line breakpoints and a debugger.** Click beside a line number in the
+  code editor to stop on that line when the node runs, or `Shift+click`
+  to skip the line. Step, step into and step out from the build buttons,
+  and see the values the code has where it stopped in **Window >
+  Variables**. Needs nxt_core 0.24.0. See
+  [Line breakpoints](reference.md#line-breakpoints-and-skipped-lines).
+- **Values are edited by their type** in the Property Editor. True and
+  False have a check box, and numbers have arrows before them that step
+  them with a click. A list or tuple opens in a list editor: add, remove,
+  reorder, sort and paste items, type or paste the whole list, and inside
+  Maya, Blender or Unreal add, replace with or select what is selected in
+  the scene. A value that is a token, such as `${/settings.mirror}`, gets
+  the editor of what it resolves to. **View > Options > Edit Values by
+  Type** turns it off. See
+  [Editing values by type](reference.md#editing-values-by-type).
+- **A dict opens in the same editor**, a row for each key and its value,
+  to add, remove, reorder, copy and paste entries, or paste lines of
+  `key: value`.
+- **Code in a list or dict stays code.** An item such as
+  `-90 * ${side_multiplier}` is kept as it is typed, with the type it
+  works out to, an int, where it was made a string.
+- **The line under a list's or dict's items grows** to show the whole of
+  a long value when you click in it, as long values do in the Property
+  Editor.
+- The list editor shows its items **raw, resolved or cached**, as the
+  editor's view does, with the view's buttons in the dialog. A list that
+  is a token, such as `${filelist::*.py}`, shows the token in the raw
+  view. Raw text in a list, such as an unquoted name, is shown in red
+  with a one click fix, and the list is not set until it is fixed.
+- **Long values and comments** are typed in a field that grows to show
+  all of the text, as in a spreadsheet, until `Return` sets it.
+- Right click an attribute's name for **Layer Overrides**: every layer that sets
+  or overrides it, top down, each in its layer's color with its node and
+  value, to click to go to the node. **Stacked Layer Chips**, off by
+  default, shows those layers as slivers of a chip beside the attribute,
+  and hovering it shows the same list. The **Source** cell and the
+  instance and execute fields open the same list, which shows values
+  raw or resolved as the table does. See
+  [Where a value comes from](reference.md#where-a-value-comes-from).
+- **Choose the Property Editor's columns** with a right click on its
+  header, or in **Preferences > Panels**. Every column shows by default.
+  See [Choosing the columns](reference.md#choosing-the-columns).
+- **Run progress** at the bottom left of the window: how far through the
+  run it is, with a bar for the whole run, and the node a run, or a step, is on. It holds still as the nodes go by,
+  does not slow builds, and replaces the running line in the Output Log.
+  **Show Run Progress** in Preferences turns it off.
+  See [Running nodes](reference.md#running-nodes).
+- **Batch Build**, in the Execute menu, builds a list of graphs one after
+  another, each in a new scene saved to one folder: Maya ASCII in Maya,
+  `.blend` files in Blender, levels in Unreal. On its own the editor runs
+  each graph. See [Batch Build](reference.md#batch-build).
+- **A graph's own env file.** Edit > Preferences > Environment Variables
+  can read the `nxt_env.json` beside a graph you open. See
+  [Env files](extensions.md#env-files).
+- **The AI Assistant stays quick** however long a chat gets, and opens a
+  long chat at once. With **Edit graph** on, it can write the comments
+  on attributes as well as on nodes, and it reads and searches them.
+- The start-up picture fills as the editor opens, and stays in front of
+  the window you were in.
+- In Maya 2024 and before, code is colored again, dragging nodes in the
+  Outliner parents them, and held modifier keys light up in the hotkey
+  view as they are pressed.
+
+### nxt_core 0.24.0
+
+- **Line breakpoints, skipped lines and stepping** for node code, which
+  the editor's debugger uses.
+- **A list, tuple or dict with number math in it is read as one.**
+  `(-90 * ${side_multiplier}, 0, 0)` is the tuple `(90, 0, 0)` when the
+  node runs, where it was the text `"(-90 * -1, 0, 0)"`. Only numbers are
+  worked out: names, calls and powers are still text.
+- **Env files and variables on the command line.** `nxt ui` and
+  `nxt exec` take `--env-file PATH` and `-e NAME=value`. A graph can
+  bring its own `nxt_env.json` when `NXT_GRAPH_ENV_FILE` is set to 1. See
+  [Env files](extensions.md#env-files).
+- **The children of a node are kept under an instance.** Some graphs
+  lost the children of a localized node from the comp.
+- **No false "Divergent instance" warnings.** An instance saved as a
+  relative path, such as `../left`, was reported on every lookup. A real
+  divergence is now told once a run, in one line naming the node, both
+  instances and the layer.
+- **Maya 2022 no longer crashes on import.** The faster comp engine is
+  skipped in a Python older than 3.10, and nxt runs its Python code.
 
 ## nxt_editor 4.15.0
 

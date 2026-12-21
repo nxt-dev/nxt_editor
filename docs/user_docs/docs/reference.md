@@ -1087,8 +1087,9 @@ you ask it something.
     - **Selection** sends the selected nodes, their attributes and code with
       your message.
     - **Edit graph** lets it make, change and delete nodes, hierarchies,
-      code, attributes and layers. All the changes in one reply are one undo
-      step, so `Ctrl+Z` takes them back.
+      code, attributes and layers, and write the comments on nodes and on
+      attributes. All the changes in one reply are one undo step, so
+      `Ctrl+Z` takes them back.
     - **Run code** lets it run nodes, builds and snippets of Python, in the
       editor or in the host such as Maya, to test its work and read what
       they print. It is off until you turn it on, and shows orange when on.
@@ -1251,9 +1252,25 @@ Double click a value to edit it. What opens depends on the value's
       with its type beside it. A token that resolves to a word, such as a
       name, is put in quotes, `'${side}'`, since a bare word would not
       read as one in a list. To keep a token as a string, quote it.
+    - **Code in an item stays code.** Number math, with tokens or
+      without, such as `-90 * ${side_multiplier}` or `45 * ${scale}`, is
+      kept as it is typed and never quoted. Its type is what it works out
+      to, an int here, so the node gets the number when it runs: the
+      attribute `[-90 * ${side_multiplier}, 0, 0]` is the list
+      `[90, 0, 0]` when `side_multiplier` is `-1`. Names with tokens in
+      them, such as `${side}_arm`, are still text.
+
+        ![Items that are code keep their tokens, with the type they work out to](images/list_editor_code.png)
+
     - The line under the items is the whole value as text. Type or paste
       a list there and the items follow. Anything that is not a list,
-      such as a token, is set as it is typed.
+      such as a token, is set as it is typed. It is one line until you
+      click in it; then it grows up over the items to show all of a long
+      list, wrapped, and goes back to one line when you click away.
+      `Return` ends typing there and goes back to the items.
+
+        ![Clicked, the line under the items shows all of a long list](images/list_editor_text.png)
+
     - A list with raw text in it, such as `[hip, 2]`, where `hip` has no
       quotes and is no value, still opens. The raw items are shown in
       red, and a note under the items says raw values are not allowed
@@ -1280,6 +1297,30 @@ Double click a value to edit it. What opens depends on the value's
     to, so `${side}_arm` selects `left_arm`.
 
     To type a list in the table instead, right click the value and choose
+    **Edit as Text**.
+
+- **dict** opens in the same dialog, with a row for each entry: its key,
+  then its value with the value's type beside it. Code and tokens in a
+  value work as they do in a list, so `'twist': -90 * ${side_multiplier}`
+  is an int.
+
+    ![The dict editor](images/dict_editor.png)
+
+    - Double click a row, or press `F2`, to edit its key and its value.
+      `Return` in the key goes on to the value, and `Return` in the value
+      sets the entry.
+    - **Add**, **Remove**, the arrows, copy, paste, **Duplicate** and the
+      sorts work as they do in a list. Paste a dict, or lines of
+      `key: value`, to add their entries. **Remove Duplicate Keys** keeps
+      the first entry of each key.
+    - An entry with a key and no value is raw, shown in red, and the dict
+      is not set until it is fixed.
+    - The line under the entries is the whole dict as text, and grows when
+      clicked as a list's does.
+    - The buttons that add or select what is selected in Maya, Blender or
+      Unreal are only for lists, so a dict does not have them.
+
+    To type a dict in the table instead, right click the value and choose
     **Edit as Text**.
 
 Every other type is typed as text. Whatever the editor, the value is
