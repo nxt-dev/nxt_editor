@@ -298,13 +298,19 @@ class GrowingTextEdit(QtWidgets.QTextEdit):
         """Its cell's size until it is typed in, then as tall as its
         text needs in the cell's width, up from the cell's bottom."""
         if not self._typing:
+            # One line, as a line edit is: a long value is not wrapped
+            # onto lines that would show cut off under it.
+            self.setLineWrapMode(QtWidgets.QTextEdit.NoWrap)
+            self.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
             self.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
             self.setGeometry(cell)
             # Over what holds its place, which a style may fill.
             self.raise_()
             # Its start shows, as a line edit's does.
             self.verticalScrollBar().setValue(0)
+            self.horizontalScrollBar().setValue(0)
             return
+        self.setLineWrapMode(QtWidgets.QTextEdit.WidgetWidth)
         self.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAsNeeded)
         frame = self.frameWidth() * 2
         document = self.document().clone(self)

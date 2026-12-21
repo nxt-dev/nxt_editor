@@ -1620,12 +1620,16 @@ class GrowingListText(Base):
         self.assertIsInstance(field, TokenTextEdit)
         app.processEvents()
         self.assertEqual(field.geometry(), slot.geometry())
+        # One line, with nothing of a second showing cut off under it.
+        self.assertEqual(field.lineWrapMode(), QtWidgets.QTextEdit.NoWrap)
         # Over its place, which a style may fill.
         siblings = dialog.children()
         self.assertGreater(siblings.index(field), siblings.index(slot))
         field.setFocus()
         app.processEvents()
         self.assertGreater(field.height(), slot.height() * 3)
+        self.assertEqual(field.lineWrapMode(),
+                         QtWidgets.QTextEdit.WidgetWidth)
         self.assertEqual(field.geometry().bottom(), slot.geometry().bottom())
         self.assertEqual(field.width(), slot.width())
         dialog.item_list.setFocus()
