@@ -17,6 +17,7 @@ from unittest import mock
 
 # External
 from Qt import QtCore, QtGui, QtWidgets
+from Qt.QtTest import QTest
 
 # Internal
 from nxt_editor import stage_model, user_dir
@@ -426,6 +427,81 @@ class Framing(InstanceViewCase):
         self.win.resize(self.win.width() + 300, self.win.height() + 200)
         app.processEvents()
         self.assertEqual(zoom, graph.transform().m11())
+
+
+class FrameKeys(InstanceViewCase):
+    """The graph's frame keys frame the Instance View while it has focus,
+    and leave the graph alone."""
+
+    def setUp(self):
+        super(FrameKeys, self).setUp()
+        self.open_view()
+        self.select(['/arm_L'])
+        self.graph = self.view.view
+        self.graph.setFocus()
+        app.processEvents()
+        # Neither key may reach the graph's own framing.
+        for name in ('frame_all', 'frame_selection'):
+            patcher = mock.patch.object(self.win.view, name)
+            self.addCleanup(patcher.stop)
+            setattr(self, 'graph_' + name, patcher.start())
+
+    def zoom_in(self):
+        self.graph.wheelEvent(QtGui.QWheelEvent(
+            QtCore.QPointF(5, 5), QtCore.QPointF(5, 5), QtCore.QPoint(),
+            QtCore.QPoint(0, 120), QtCore.Qt.NoButton,
+            QtCore.Qt.NoModifier, QtCore.Qt.NoScrollPhase, False))
+        self.graph.centerOn(-5000, -5000)
+
+    def press(self, key):
+        QTest.keyClick(self.graph, key)
+        app.processEvents()
+
+    def middle_of(self, rect):
+        return self.graph.mapFromScene(rect.center())
+
+    def assert_in_middle(self, rect):
+        middle = self.middle_of(rect)
+        centre = self.graph.viewport().rect().center()
+        self.assertLessEqual(abs(middle.x() - centre.x()), 2)
+        self.assertLessEqual(abs(middle.y() - centre.y()), 2)
+        shown = self.graph.mapToScene(
+            self.graph.viewport().rect()).boundingRect()
+        self.assertTrue(shown.contains(rect))
+
+    def test_a_frames_every_node(self):
+        self.zoom_in()
+        self.press(QtCore.Qt.Key_A)
+        self.assert_in_middle(self.graph.scene().itemsBoundingRect())
+        self.graph_frame_all.assert_not_called()
+
+    def test_f_frames_the_nodes_selected_here(self):
+        twist = self.view.items['/arm_L_twist']
+        self.graph.scene().clearSelection()
+        twist.setSelected(True)
+        self.zoom_in()
+        self.press(QtCore.Qt.Key_F)
+        self.assert_in_middle(twist.sceneBoundingRect())
+        self.graph_frame_selection.assert_not_called()
+
+    def test_f_with_nothing_selected_frames_every_node(self):
+        self.graph.scene().clearSelection()
+        self.zoom_in()
+        self.press(QtCore.Qt.Key_F)
+        self.assert_in_middle(self.graph.scene().itemsBoundingRect())
+
+    def test_a_changed_key_changes_here_too(self):
+        action = self.win.view_actions.frame_all_action
+        keys = action.shortcuts()
+        self.addCleanup(action.setShortcuts, keys)
+        action.setShortcut(QtGui.QKeySequence('H'))
+        self.zoom_in()
+        self.press(QtCore.Qt.Key_A)
+        self.assertNotEqual(self.graph.viewport().rect().center(),
+                            self.middle_of(
+                                self.graph.scene().itemsBoundingRect()))
+        self.press(QtCore.Qt.Key_H)
+        self.assert_in_middle(self.graph.scene().itemsBoundingRect())
 
 
 if __name__ == '__main__':

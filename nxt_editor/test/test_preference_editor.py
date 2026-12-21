@@ -24,6 +24,7 @@ from nxt_editor.preference_editor import (PREFERENCES, PreferenceEditor,
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 
 from nxt_editor.main_window import MainWindow  # noqa: E402
+from nxt_editor.test import to_screen  # noqa: E402
 
 
 def pref(key):
@@ -387,7 +388,7 @@ class PagesAndHotkeys(Editing):
         box, _clear, _reset = hotkeys.part_rects(hotkeys.visualRect(index))
         point = QtCore.QPointF(box.center())
         move = QtGui.QMouseEvent(QtCore.QEvent.MouseMove, point,
-                                 hotkeys.viewport().mapToGlobal(point),
+                                 to_screen(hotkeys.viewport(), point),
                                  QtCore.Qt.NoButton, QtCore.Qt.NoButton,
                                  QtCore.Qt.NoModifier)
         app.sendEvent(hotkeys.viewport(), move)
@@ -400,22 +401,28 @@ class PagesAndHotkeys(Editing):
         self.assertEqual(['Ctrl', 'Shift', 'Alt', 'Meta'],
                          [name for name, _m, _r in field.tag_rects()])
         # Held modifiers light up, and nothing is typed into the box.
-        # Qt 6 reports a modifier key with what is held after it, so
-        # there the press is sent from nothing held and the release from
-        # Shift. Qt 5 takes them as a keyboard sends them.
+        # Each is sent as that Qt gets them from a keyboard: Qt 6 with
+        # what was held before the key, Qt 5 with what is held after it,
+        # which its events then turn around for the key's own modifier.
         qt5 = QtCore.qVersion().startswith('5')
         shift, nothing = QtCore.Qt.ShiftModifier, QtCore.Qt.NoModifier
+
+        def lit():
+            return [name for name, modifier, _rect in field.tag_rects()
+                    if field.held & modifier]
+
         app.sendEvent(field, QtGui.QKeyEvent(
             QtCore.QEvent.KeyPress, QtCore.Qt.Key_Shift,
             shift if qt5 else nothing))
-        self.assertEqual(QtCore.Qt.ShiftModifier, field.held)
+        self.assertEqual(['Shift'], lit())
         self.assertEqual('', field.text())
         app.sendEvent(field, QtGui.QKeyEvent(
             QtCore.QEvent.KeyRelease, QtCore.Qt.Key_Shift,
             nothing if qt5 else shift))
-        self.assertEqual(QtCore.Qt.NoModifier, field.held)
+        self.assertEqual([], lit())
         QTest.keyClick(field, QtCore.Qt.Key_Escape)
         app.processEvents()
+
     def test_search_finds_hotkeys_by_their_keys(self):
         self.dialog.apply_filter('ctrl+n')
         shown = [entry.title for entry in

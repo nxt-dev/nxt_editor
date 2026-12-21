@@ -18,10 +18,12 @@ from Qt import QtCore
 # Internal
 import nxt_editor
 from nxt_editor import (connection_graphics_item, file_browser, theme,
-                        user_dir, wires)
+                        typed_keys, user_dir, wires)
 from nxt_editor.ai import providers as ai_providers
 from nxt.session import Session
 from nxt_editor.constants import EDITOR_VERSION, FONTS
+from nxt_editor.splash import StartupSplash
+from nxt_editor.run_progress import RunProgress
 from nxt_editor.stage_view import StageView
 from nxt_editor.stage_model import StageModel
 from nxt_editor.dockwidgets import (
@@ -37,11 +39,12 @@ from nxt_editor.dockwidgets import (
     AiAssistant,
     Outliner,
     InstanceView,
+    VariablesView,
 )
 from nxt_editor.dockwidgets.output_log import FileTailingThread, QtLogStreamHandler
 from nxt_editor.dockwidgets.code_editor import NxtCodeEditor
 from nxt_editor.dockwidgets.reference_editor import ReferenceEditor
-from nxt import nxt_log, nxt_io, nxt_layer
+from nxt import build_state, nxt_log, nxt_io, nxt_layer
 from nxt_editor.dialogs import (
     FileChangedMessage,
     MissingReferencesMessage,
@@ -65,6 +68,10 @@ import nxt.remote.contexts
 
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
+
+# How many times the start-up says where it has got to, which is what the
+# picture shown meanwhile measures full against.
+STARTUP_STAGES = 14
 
 
 class _NoNewerFileError(Exception):
@@ -136,18 +143,16 @@ class MainWindow(QtWidgets.QMainWindow):
         :type parent: QtWidgets.QtWidgets.QWidget
         """
         self.in_startup = True
+        # First of all, so there is something to look at from the start:
+        # dressing the application is a good part of the wait.
+        self.splash_screen = StartupSplash(stages=STARTUP_STAGES)
+        self.splash_screen.show()
+        self.splash_screen.advance("Starting nxt...")
         # A look a pipeline asks for since the last editor opened.
         theme.take_stored_look()
         make_room_for_node_pictures()
         app = QtWidgets.QApplication.instance()
         nxt_editor.dress_app()
-        pixmap = QtGui.QPixmap(":icons/icons/nxt.svg")
-        self.splash_screen = QtWidgets.QSplashScreen(pixmap)
-        self.splash_screen.show()
-        self.splash_screen.showMessage(
-            "Starting nxt...", QtCore.Qt.AlignCenter, QtCore.Qt.white
-        )
-        QtWidgets.QApplication.processEvents()
         super(MainWindow, self).__init__(parent=parent)
         self.new_log_signal.connect(self.handle_remote_log)
         old_cwd = os.getcwd()
@@ -212,7 +217,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # FIXME: Fix with MV signal
         self.last_focused_tab = -1  # Tab tracker for upating the comp layer
         # set app icon
-        self.app_icon = QtGui.QIcon(pixmap)
+        self.app_icon = QtGui.QIcon(":icons/icons/nxt.svg")
         self.setWindowIcon(self.app_icon)
 
         theme.style(self, '{EDITOR_SHEET}')
@@ -227,11 +232,13 @@ class MainWindow(QtWidgets.QMainWindow):
         # APPLICATION WIDE ACTIONS
         # TODO: All the actions should be connected to functions in nxt not
         #  view
-        self.splash_screen.showMessage(
-            "Setting up hotkeys...", QtCore.Qt.AlignCenter, QtCore.Qt.white
-        )
+        self.splash_screen.advance("Setting up hotkeys...")
         self.app_actions = actions.AppActions(self)
         self.addActions(self.app_actions.actions())
+        # Ctrl+Z undoes wherever the focus is, see typed_keys.UndoKeys.
+        self.undo_keys = typed_keys.UndoKeys(self,
+                                             self.app_actions.undo_action,
+                                             self.app_actions.redo_action)
         # NODE ACTIONS
         self.node_actions = actions.NodeActions(self)
         # PROPERTY ACTIONS
@@ -265,6 +272,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # TABS WIDGET
         self.open_files_tab_widget = OpenFilesTabWidget(parent=self)
         self.open_files = {}  # TODO: Doesn't this duplicate what Nxt does?
+        self.batch_builder = None
         self.previous_view = None
         # graph tabs
         self.open_files_tab_widget.currentChanged.connect(self.on_tab_change)
@@ -272,15 +280,15 @@ class MainWindow(QtWidgets.QMainWindow):
         if not user_dir.user_prefs.get(user_dir.USER_PREF.SHOW_STAGE_VIEW,
                                        True):
             self.open_files_tab_widget.hide()
-        self.splash_screen.showMessage(
-            "Setting up dockwidgets...", QtCore.Qt.AlignCenter, QtCore.Qt.white
-        )
+        self.splash_screen.advance("Setting up dockwidgets...")
         # Dock Widgets
 
+        self.splash_screen.advance("Property Editor...")
         # property editor
         self.property_editor = PropertyEditor(parent=self)
         self.addDockWidget(QtCore.Qt.RightDockWidgetArea, self.property_editor)
 
+        self.splash_screen.advance("Code Editor...")
         # code editor
         self.code_editor = CodeEditor(parent=self)
         self.code_editor.editor.viewport().installEventFilter(self)
@@ -290,37 +298,50 @@ class MainWindow(QtWidgets.QMainWindow):
         self.find_rep = FindRepDockWidget(parent=self)
         self.addDockWidget(QtCore.Qt.BottomDockWidgetArea, self.find_rep)
         self.find_rep.hide()
+        self.splash_screen.advance("Layer Manager...")
         # layer manager
         self.layer_manager = LayerManager(parent=self)
         self.addDockWidget(QtCore.Qt.LeftDockWidgetArea, self.layer_manager)
 
+        self.splash_screen.advance("History View...")
         # history view
         self.history_view = HistoryView(parent=self)
         self.addDockWidget(QtCore.Qt.LeftDockWidgetArea, self.history_view)
 
+        self.splash_screen.advance("Build View...")
         # build View
         self.build_view = BuildView(parent=self)
         self.addDockWidget(QtCore.Qt.LeftDockWidgetArea, self.build_view)
 
+        self.splash_screen.advance("Output Log...")
         # output log
         self.output_log = OutputLog(parent=self)
         self.output_log.hide()
         self.addDockWidget(QtCore.Qt.BottomDockWidgetArea, self.output_log)
 
+        self.splash_screen.advance("Workflow Tools...")
         # workflow tools
         self.workflow_tools = WidgetBuilder(parent=self)
         self.addDockWidget(QtCore.Qt.LeftDockWidgetArea, self.workflow_tools)
 
+        self.splash_screen.advance("Outliner...")
         # Outliner, opt in from the Window menu.
         self.outliner = Outliner(parent=self)
         self.addDockWidget(QtCore.Qt.LeftDockWidgetArea, self.outliner)
         self.outliner.hide()
 
+        self.splash_screen.advance("Instance View...")
         # Instance View, opt in from the Window menu.
         self.instance_view = InstanceView(parent=self)
         self.addDockWidget(QtCore.Qt.RightDockWidgetArea, self.instance_view)
         self.instance_view.hide()
 
+        # Variables, shown when code stops at a line breakpoint.
+        self.variables_view = VariablesView(parent=self)
+        self.addDockWidget(QtCore.Qt.RightDockWidgetArea, self.variables_view)
+        self.variables_view.hide()
+
+        self.splash_screen.advance("AI Assistant...")
         # AI assistant, opt in. Made either way so the saved layout has a
         # place for it, but hidden while the assistant is off.
         self.ai_assistant = AiAssistant(parent=self)
@@ -351,8 +372,16 @@ class MainWindow(QtWidgets.QMainWindow):
         self.status_bar.setContentsMargins(4, 4, 4, 4)
         theme.style(self.status_bar,
                     "QStatusBar { color: {TEXT_DIM}; background-color: {BASE};"
-                    " border: none; border-top: 1px solid {BORDER}; }")
+                    " border: none; border-top: 1px solid {BORDER}; }"
+                    # No frame round each thing in it, the run's progress
+                    # and Show Log.
+                    " QStatusBar::item { border: none; }")
         self.setStatusBar(self.status_bar)
+
+        # Permanent, so a message shown in the bar never hides it, and
+        # stretched, so it starts at the left.
+        self.run_progress = RunProgress(self, self.status_bar)
+        self.status_bar.addPermanentWidget(self.run_progress, 1)
 
         self.log_button = QtWidgets.QPushButton("Show Log")
         self.log_button.setMinimumWidth(75)
@@ -394,9 +423,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.rpc_log_tail = None
         if start_rpc:
             self.startup_rpc_server(join=False)
-        self.splash_screen.showMessage(
-            "Restoring \nfont \nsize...", QtCore.Qt.AlignCenter, QtCore.Qt.white
-        )
+        self.splash_screen.advance("Restoring font size...")
         self.restore_font_size()
         # Should this be a signal? Like Startup done, now you can refresh?
         self.splash_screen.finish(self)
@@ -418,6 +445,83 @@ class MainWindow(QtWidgets.QMainWindow):
         # update. Once a session at most.
         QtCore.QTimer.singleShot(1500, self.show_component_notice)
 
+    # Build states
+    def build_state_dir_and_name(self):
+        """Where a build state file is offered: beside the graph, named
+        after it."""
+        model = self.model
+        graph = model.top_layer.real_path if model else ''
+        if graph:
+            folder = os.path.dirname(graph)
+            name = os.path.splitext(os.path.basename(graph))[0]
+        else:
+            folder, name = os.getcwd(), 'build'
+        return folder, name + build_state.EXTENSION
+
+    def save_build_state(self):
+        """Save what the build has done so far to a file, to carry on
+        from later."""
+        model = self.model
+        if model is None or not model.has_build_state():
+            self.view.show_status('Nothing has been built yet to save.')
+            return
+        folder, name = self.build_state_dir_and_name()
+        file_filter = 'nxt build states (*{})'.format(build_state.EXTENSION)
+        file_path = QtWidgets.QFileDialog.getSaveFileName(
+            self, 'Save Build State', os.path.join(folder, name),
+            file_filter)[0]
+        if not file_path:
+            return
+        state = model.save_build_state(file_path)
+        if state is None:
+            return
+        if state.skipped:
+            names = ', '.join(where for where, _ in state.skipped[:8])
+            if len(state.skipped) > 8:
+                names += ' and {} more'.format(len(state.skipped) - 8)
+            details = '\n'.join('{}: {}'.format(where, why)
+                                for where, why in state.skipped)
+            NxtWarningDialog.show_message(
+                'Some values could not be saved',
+                'The build state is saved without {}. Python could not '
+                'save them, Show Details says why. Nodes that use them '
+                'may need to run again after loading it.'.format(names),
+                details=details)
+        else:
+            self.view.show_status('Build state saved')
+
+    def load_build_state(self):
+        """Restore a saved build state. The next build carries on from
+        it."""
+        model = self.model
+        if model is None:
+            return
+        folder, _ = self.build_state_dir_and_name()
+        file_filter = 'nxt build states (*{})'.format(build_state.EXTENSION)
+        file_path = QtWidgets.QFileDialog.getOpenFileName(
+            self, 'Load Build State', folder, file_filter)[0]
+        if not file_path:
+            return
+        loaded = model.load_build_state(file_path)
+        if loaded is None:
+            self.view.show_status('The build state could not be loaded, '
+                                  'see the Output Log')
+            return
+        state, report = loaded
+        problems = ([path + ' is no longer in the graph'
+                     for path in report.missing_nodes] +
+                    ['{} could not be read'.format(where)
+                     for where, _ in report.failed])
+        if problems:
+            NxtWarningDialog.show_message(
+                'Part of the build state was left out',
+                'Loaded, without: {}. The next build carries on from '
+                'it.'.format('; '.join(problems[:8])))
+        stopped = state.last_node or 'the start'
+        self.view.show_status('Build state loaded, stopped after {}. Run '
+                              'from where you want to carry on.'
+                              ''.format(stopped), msecs=10000)
+
     # RPC
     def startup_rpc_server(self, join=True):
         t = StartRPCThread(self)
@@ -430,9 +534,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.count = 0
 
             def tick():
-                self.splash_screen.showMessage(
-                    txt[: self.count % -txt_len], QtCore.Qt.AlignCenter, QtCore.Qt.white
-                )
+                self.splash_screen.say(txt[: self.count % -txt_len])
                 self.count += 1
 
             timer = QtCore.QTimer()
@@ -795,7 +897,7 @@ QCheckBox::indicator {
         model.layer_color_changed.connect(self.update_target_color)
         model.wires_changed.connect(self.update_curved_action)
         model.target_layer_changed.connect(self.update_target_color)
-        model.comp_layer_changed.connect(self.update_target_color)
+        model.comp_layer_changed.connect(self.comp_target_color)
         if update:
             self.open_files_tab_widget.setCurrentIndex(tab_index)
             self.layer_manager.set_stage_model(model)
@@ -1214,7 +1316,9 @@ QCheckBox::indicator {
             self.ai_assistant.set_stage_model(model)
             self.outliner.set_stage_model(model)
             self.instance_view.set_stage_model(model)
+            self.variables_view.set_stage_model(model)
             self.output_log.set_stage_model(model)
+            self.run_progress.set_stage_model(model)
             self.update_target_color()
             logger.debug("Successfully set up new tab.")
             self.last_focused_tab = tab_index
@@ -1281,11 +1385,22 @@ QCheckBox::indicator {
         self.view_actions.implicit_action.setChecked(state)
         self.view_actions.implicit_action.blockSignals(False)
 
+    def comp_target_color(self, *_args):
+        """The target color, after a change to the comp. Most leave the
+        color as it was, and styling the panels again is slow."""
+        if not self.model:
+            return
+        color = self.model.get_layer_color(self.model.display_layer)
+        if (self.model, color) == getattr(self, '_target_color_shown', None):
+            return
+        self.update_target_color()
+
     def update_target_color(self):
         if not self.model:
             return
         disp_layer = self.model.display_layer
         color = self.model.get_layer_color(disp_layer)
+        self._target_color_shown = (self.model, color)
 
         # update widgets
         # The target layer's color, as a line under the file tabs.
@@ -1476,6 +1591,22 @@ QCheckBox::indicator {
             return None
         self.open_preferences('Environment Variables')
         return self.env_files_page
+
+    def open_batch_builder(self):
+        """Execute > Batch Build. One dialog, brought forward if it is
+        already open.
+
+        :rtype: nxt_editor.batch_builder.BatchBuilder
+        """
+        from nxt_editor import batch_builder
+        dialog = self.batch_builder
+        if dialog is None:
+            dialog = self.batch_builder = batch_builder.BatchBuilder(
+                parent=self)
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+        return dialog
 
     def open_ai_settings(self):
         """Edit > Preferences > AI Assistant."""
@@ -2019,6 +2150,10 @@ class MenuBar(QtWidgets.QMenuBar):
         self.view_opt_menu.addAction(self.view_actions.tooltip_action)
         self.view_opt_menu.addAction(
             self.view_actions.neutral_property_text_action)
+        self.view_opt_menu.addAction(
+            self.view_actions.stacked_layer_chips_action)
+        self.view_opt_menu.addAction(
+            self.view_actions.values_by_type_action)
         self.view_opt_menu.addAction(self.layer_actions.lay_manger_table_action)
         self.view_opt_menu.addAction(self.ce_actions.overlay_message_action)
         self.view_opt_menu.addAction(self.ce_actions.show_data_state_action)
@@ -2050,10 +2185,23 @@ class MenuBar(QtWidgets.QMenuBar):
         self.execute_menu.addAction(self.exec_actions.execute_hierarchy_action)
         self.execute_menu.addAction(self.exec_actions.execute_graph_action)
         self.execute_menu.addSeparator()
+        self.execute_menu.addAction(self.exec_actions.step_build_action)
+        self.execute_menu.addAction(self.exec_actions.step_into_action)
+        self.execute_menu.addAction(self.exec_actions.step_out_action)
+        self.execute_menu.addSeparator()
         self.execute_menu.addAction(self.exec_actions.ignore_breaks_action)
+        self.execute_menu.addAction(self.exec_actions.clear_breaks_action)
+        self.execute_menu.addAction(self.exec_actions.clear_skips_action)
+        self.execute_menu.addSeparator()
+        self.execute_menu.addAction(
+            self.exec_actions.save_build_state_action)
+        self.execute_menu.addAction(
+            self.exec_actions.load_build_state_action)
         self.execute_menu.addSeparator()
         self.execute_menu.addAction(self.exec_actions.clear_cache_action)
         self.execute_menu.addAction(self.exec_actions.wt_recomp_action)
+        self.execute_menu.addSeparator()
+        self.execute_menu.addAction(self.exec_actions.batch_build_action)
         # Populate action data for window actions
         self.app_actions.layer_manager_action.setData(parent.layer_manager)
         self.app_actions.property_editor_action.setData(parent.property_editor)
@@ -2065,6 +2213,7 @@ class MenuBar(QtWidgets.QMenuBar):
             parent.open_files_tab_widget)
         self.app_actions.outliner_action.setData(parent.outliner)
         self.app_actions.instance_view_action.setData(parent.instance_view)
+        self.app_actions.variables_view_action.setData(parent.variables_view)
         self.app_actions.workflow_tools_action.setData(parent.workflow_tools)
         self.app_actions.ai_assistant_action.setData(parent.ai_assistant)
 
@@ -2076,6 +2225,7 @@ class MenuBar(QtWidgets.QMenuBar):
             self.app_actions.stage_view_action,
             self.app_actions.outliner_action,
             self.app_actions.instance_view_action,
+            self.app_actions.variables_view_action,
             self.app_actions.layer_manager_action,
             self.app_actions.property_editor_action,
             self.app_actions.code_editor_action,

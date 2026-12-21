@@ -34,6 +34,11 @@ MODIFIERS = ((QtCore.Qt.ControlModifier, 'Ctrl'),
 MODIFIER_KEYS = (QtCore.Qt.Key_Control, QtCore.Qt.Key_Shift,
                  QtCore.Qt.Key_Alt, QtCore.Qt.Key_Meta,
                  QtCore.Qt.Key_AltGr)
+#: The modifier each modifier key holds.
+KEY_MODIFIERS = {QtCore.Qt.Key_Control: QtCore.Qt.ControlModifier,
+                 QtCore.Qt.Key_Shift: QtCore.Qt.ShiftModifier,
+                 QtCore.Qt.Key_Alt: QtCore.Qt.AltModifier,
+                 QtCore.Qt.Key_Meta: QtCore.Qt.MetaModifier}
 _NAMES = [name for _modifier, name in MODIFIERS]
 
 HOW_TO = ('Click a hotkey and press a key, holding {} or {} with it if you '
@@ -130,7 +135,19 @@ class ShortcutField(QtWidgets.QLineEdit):
             self.setPlaceholderText('None')
         self.update()
 
-    def set_held(self, modifiers):
+    def set_held(self, event, pressed):
+        """Light the tags of the modifiers held once event's key is
+        pressed or let go.
+
+        The event's own modifiers can not say: for a modifier key, Qt 6
+        gives them from before the key, and Qt 5, as in Maya 2024 and
+        before, turns the key's own modifier around, so it is missing while
+        the key is down and there once it is up.
+        """
+        modifiers = event.modifiers()
+        own = KEY_MODIFIERS.get(event.key())
+        if own is not None:
+            modifiers = modifiers | own if pressed else modifiers & ~own
         self.held = modifiers
         self.update()
 
@@ -178,7 +195,7 @@ class ShortcutField(QtWidgets.QLineEdit):
             self.clearFocus()
             return
         if key in MODIFIER_KEYS or key == QtCore.Qt.Key_unknown:
-            self.set_held(event.modifiers())
+            self.set_held(event, pressed=True)
             return
         text = sequence_text(key, event.modifiers())
         self.set_recording(False)
@@ -190,7 +207,7 @@ class ShortcutField(QtWidgets.QLineEdit):
     def keyReleaseEvent(self, event):
         event.accept()
         if self.recording and event.key() in MODIFIER_KEYS:
-            self.set_held(event.modifiers())
+            self.set_held(event, pressed=False)
 
 
 class HotkeyEntry(object):

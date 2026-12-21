@@ -187,6 +187,9 @@ class Unreal(HostTest):
 
     def start(self):
         unreal = mock.MagicMock(name='unreal')
+        # A module has a name, and older PySide6, Maya 2025's, reads it of
+        # each one imported.
+        unreal.__name__ = 'unreal'
         with mock.patch.dict(sys.modules, {'unreal': unreal}):
             menu = load(UNREAL_MENU, 'nxt_unreal_menu_under_test')
         # The plugin carries nxt_editor beside this file. Here it is the

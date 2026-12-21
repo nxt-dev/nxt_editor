@@ -8,7 +8,8 @@ user's file includes.
 
 Nothing is written until OK or Apply. Then the changed files are saved and
 applied to this session, so a graph opened or reloaded afterwards resolves
-with the new values.
+with the new values. The one check box, whether graphs bring their own
+nxt_env.json, is saved and applied as it is clicked.
 """
 # Builtin
 import logging
@@ -40,6 +41,19 @@ PATH_LIST_NAMES = ('NXT_FILE_ROOTS',)
 def available():
     """Whether the nxt core in use knows about env files."""
     return env_files is not None and hasattr(env_files, 'is_applied')
+
+
+def has_graph_env_files():
+    """Whether the nxt core in use can read a graph's own nxt_env.json."""
+    return available() and hasattr(env_files, 'GRAPH_ENV_VAR')
+
+
+def set_flag(env_file, name, on):
+    """Set name to 1 in an env file, or take it out."""
+    if on:
+        env_file.variables[name] = '1'
+    else:
+        env_file.variables.pop(name, None)
 
 
 def holds_paths(name):
@@ -123,6 +137,12 @@ class EnvFilesDialog(QtWidgets.QDialog):
         theme.style(self.intro, 'color: {TEXT_DIM};')
         layout.addWidget(self.intro)
 
+        self.graph_files_box = QtWidgets.QCheckBox(
+            'Read the nxt_env.json beside a graph I open')
+        self.graph_files_box.setVisible(has_graph_env_files())
+        self.graph_files_box.toggled.connect(self.set_graph_env_files)
+        layout.addWidget(self.graph_files_box)
+
         file_row = QtWidgets.QHBoxLayout()
         file_row.addWidget(QtWidgets.QLabel('File'))
         self.file_box = QtWidgets.QComboBox()
@@ -198,6 +218,7 @@ class EnvFilesDialog(QtWidgets.QDialog):
         layout.addWidget(buttons)
 
         self.load_files()
+        self.update_graph_files_box()
 
     # Files ---------------------------------------------------------------
 
@@ -429,6 +450,58 @@ class EnvFilesDialog(QtWidgets.QDialog):
             self._filling = False
         item.setText(text + VALUE_SEP + ' ' + path if text else path)
 
+    # A graph's own env file -------------------------------------------
+
+    def update_graph_files_box(self):
+        """Show whether graphs bring their nxt_env.json in this session."""
+        if not has_graph_env_files():
+            return
+        name = env_files.GRAPH_ENV_VAR
+        box = self.graph_files_box
+        outside = name in os.environ and not env_files.is_applied(name)
+        box.blockSignals(True)
+        box.setChecked(env_files.graph_env_files_on())
+        box.blockSignals(False)
+        box.setEnabled(not outside)
+        if outside:
+            box.setToolTip('{} is set outside nxt, so it decides this.'
+                           ''.format(name))
+        else:
+            box.setToolTip(
+                'When a graph is opened, the first nxt_env.json in its '
+                'folder or a folder above it sets the variables nothing '
+                'else has set. Off, as a file beside a graph from anywhere '
+                'could set PYTHONPATH. Saved in your env file as {}.'
+                ''.format(name))
+
+    def set_graph_env_files(self, on):
+        """Saved in the user's env file and set in this session at once,
+        leaving the table's unapplied edits as they are."""
+        name = env_files.GRAPH_ENV_VAR
+        path = env_files.USER_ENV_FILE
+        showing_user = self.current == self.key(path)
+        if showing_user:
+            self.read_table()
+        try:
+            on_disk = (env_files.EnvFile.load(path) if os.path.isfile(path)
+                       else env_files.EnvFile(path))
+            set_flag(on_disk, name, on)
+            on_disk.save()
+        except (env_files.EnvFileError, OSError) as error:
+            QtWidgets.QMessageBox.warning(
+                self, 'Environment Variables',
+                'Could not save {}\n\n{}'.format(path, error))
+            self.update_graph_files_box()
+            return
+        set_flag(self.user_file(), name, on)
+        env_files.apply()
+        if showing_user:
+            self.fill_table()
+        else:
+            self.update_session_column()
+        self.update_graph_files_box()
+        self.applied.emit()
+
     # Saving --------------------------------------------------------------
 
     def apply(self):
@@ -455,6 +528,7 @@ class EnvFilesDialog(QtWidgets.QDialog):
             self.dirty.discard(key)
         env_files.apply()
         self.update_session_column()
+        self.update_graph_files_box()
         self.applied.emit()
         return True
 

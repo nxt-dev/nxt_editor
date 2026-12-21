@@ -45,6 +45,30 @@ def owns_qapp():
     return bool(app and app.property(OWN_APP_PROPERTY))
 
 
+def drop_point(event):
+    """Where a drag or drop event is, in the widget, as a QPoint. Qt 6
+    calls it position(), Qt 5, as in Maya 2024 and before, pos().
+
+    :param event: QDragMoveEvent or QDropEvent
+    :rtype: QtCore.QPoint
+    """
+    if hasattr(event, 'position'):
+        return event.position().toPoint()
+    return event.pos()
+
+
+def drop_modifiers(event):
+    """The keys held during a drag or drop event. Qt 6 calls it
+    modifiers(), Qt 5 keyboardModifiers().
+
+    :param event: QDragMoveEvent or QDropEvent
+    :rtype: QtCore.Qt.KeyboardModifiers
+    """
+    if hasattr(event, 'modifiers'):
+        return event.modifiers()
+    return event.keyboardModifiers()
+
+
 class DIRECTIONS:
     UP = 'up'
     DOWN = 'down'
@@ -219,7 +243,13 @@ def show_new_editor(paths=None, start_rpc=False):
         paths = []
     # Deferred import since main window relies on us
     from nxt_editor.main_window import MainWindow
-    instance = MainWindow(filepath=path, start_rpc=start_rpc)
+    from nxt_editor import splash
+    try:
+        instance = MainWindow(filepath=path, start_rpc=start_rpc)
+    except BaseException:
+        # Nothing will tell the start-up picture the editor is ready.
+        splash.abandon()
+        raise
     for other_path in paths:
         instance.load_file(other_path)
     instance.show()

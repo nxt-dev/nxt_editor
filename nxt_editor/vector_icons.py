@@ -74,6 +74,9 @@ class VectorIconEngine(QtGui.QIconEngine):
         painter.restore()
 
     def scaledPixmap(self, size, mode, state, scale):
+        if scale > 1 and _sizes_in_device_pixels():
+            size = QtCore.QSize(int(round(size.width() / scale)),
+                                int(round(size.height() / scale)))
         pixmap = QtGui.QPixmap(max(1, int(round(size.width() * scale))),
                                max(1, int(round(size.height() * scale))))
         pixmap.fill(QtCore.Qt.transparent)
@@ -88,6 +91,40 @@ class VectorIconEngine(QtGui.QIconEngine):
 
     def clone(self):
         return VectorIconEngine(self.draw, self.size)
+
+
+class _SizeProbe(QtGui.QIconEngine):
+    """Notes the size QIcon asks scaledPixmap for, see
+    _sizes_in_device_pixels."""
+
+    def __init__(self, asked):
+        super(_SizeProbe, self).__init__()
+        self.asked = asked
+
+    def scaledPixmap(self, size, mode, state, scale):
+        self.asked.append(size.width())
+        return QtGui.QPixmap(1, 1)
+
+    def pixmap(self, size, mode, state):
+        return self.scaledPixmap(size, mode, state, 1.0)
+
+    def clone(self):
+        return _SizeProbe(self.asked)
+
+
+_device_pixels = []
+
+
+def _sizes_in_device_pixels():
+    """Whether QIcon gives scaledPixmap its size in the screen's pixels,
+    already times the scale, rather than in the icon's own. Qt has done
+    both, by version and by platform, so it is asked, once.
+    """
+    if not _device_pixels:
+        asked = []
+        QtGui.QIcon(_SizeProbe(asked)).pixmap(QtCore.QSize(10, 10), 2.0)
+        _device_pixels.append(bool(asked) and asked[-1] >= 20)
+    return _device_pixels[0]
 
 
 def drawn(draw, size=SIZE):
@@ -203,6 +240,33 @@ STANDARD_MENU_ICONS = {'edit-cut': 'cut_node',
                        'edit-copy': 'copy_node',
                        'edit-paste': 'paste_node',
                        'edit-delete': 'delete'}
+_STANDARD_KEYS = {'edit-cut': QtGui.QKeySequence.Cut,
+                  'edit-copy': QtGui.QKeySequence.Copy,
+                  'edit-paste': QtGui.QKeySequence.Paste}
+
+
+def standard_action_name(action):
+    """The name Qt gives one of a text field's own right click actions.
+
+    Qt 5, as in Maya 2024 and before, leaves a line edit's unnamed, so
+    those are known by the shortcut Qt writes after their text, or, for
+    Delete, which has none, by the word.
+
+    :rtype: str
+    """
+    name = action.objectName()
+    if name:
+        return name
+    text = action.text()
+    shortcut = text.partition('\t')[2]
+    for name, key in _STANDARD_KEYS.items():
+        native = QtGui.QKeySequence(key).toString(
+            QtGui.QKeySequence.NativeText)
+        if shortcut and shortcut == native:
+            return name
+    if text == QtCore.QCoreApplication.translate('QLineEdit', 'Delete'):
+        return 'edit-delete'
+    return ''
 
 
 def dress_standard_menu(menu):
@@ -212,7 +276,7 @@ def dress_standard_menu(menu):
     :return: the menu
     """
     for action in menu.actions():
-        name = STANDARD_MENU_ICONS.get(action.objectName())
+        name = STANDARD_MENU_ICONS.get(standard_action_name(action))
         if name and action.icon().isNull():
             action.setIcon(svg(name))
     return menu

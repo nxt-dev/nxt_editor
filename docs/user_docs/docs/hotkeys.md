@@ -55,9 +55,9 @@ Preferences finds a hotkey by its name or its keys.
 ## Display
 |     Name      |               What's this                |       Tool tip       | Shortcut |
 | :------------ | :--------------------------------------: | :------------------- | :------: |
-| Raw View      | Displays raw editor values for this tab. | Toggle editor view   |    Q     |
-| Resolved View |  Displays resolved values for this tab.  | Toggle resolved view |    W     |
-| Cached View   |   Displays cached values for this tab.   | Toggle cached view   |    E     |
+| Raw View      | Displays raw editor values for this tab. | Raw View (Q): values as they are typed, tokens and all |    Q     |
+| Resolved View |  Displays resolved values for this tab.  | Resolved View (W): values with their tokens resolved |    W     |
+| Cached View   |   Displays cached values for this tab.   | Cached View (E): values as the last build left them |    E     |
 | Meta Data Mode | While on, moving nodes and collapsing or expanding them is written to the target layer's meta data, rather than the top layer's, and the Layer Manager underlines the layers with meta data for the selected nodes. Remove Meta Data from Target Layer, on the node menu, takes it off. Each tab has its own. | Move, collapse and expand nodes on the target layer | |
 | Remove Meta Data from Target Layer | Takes the selected nodes' positions and collapse states off the target layer, so the graph shows the next strongest layer's. | | |
 

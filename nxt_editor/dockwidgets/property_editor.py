@@ -16,22 +16,21 @@ except AttributeError:
     from PySide6 import QtCore
 
 # Internal
-from nxt_editor import sub_graphs, user_dir
+from nxt_editor import property_columns, sub_graphs, user_dir
 from nxt_editor.constants import FONTS
 from nxt_editor.dockwidgets.dock_widget_base import DockWidgetBase
-from nxt_editor.dockwidgets import code_completion
+from nxt_editor.dockwidgets import attr_editors, code_completion
 from nxt_editor.pixmap_button import PixmapButton
 from nxt_editor import vector_icons
 from nxt_editor.label_edit import LabelEdit
 from nxt_editor import colors, theme, typed_keys, LOGGER_NAME
 from nxt_editor.decorator_widgets import OpinionDots
 from nxt import DATA_STATE, NODE_ERRORS, nxt_path
-from nxt.nxt_node import INTERNAL_ATTRS, META_ATTRS
+from nxt.nxt_node import INTERNAL_ATTRS
 from nxt import tokens
 from nxt.stage import determine_nxt_type
 
 # Fixme: Should this be a pref?
-HISTORICAL_MAX_CHARS = 50
 # How much of a cached value is shown. A node can leave a value millions of
 # characters long, and laying that out in a cell, or wrapping it for the
 # tooltip, held up the editor for seconds after every build.
@@ -441,12 +440,14 @@ class PropertyEditor(DockWidgetBase):
         horizontal_header = self.table_view.horizontalHeader()
         horizontal_header.setSectionsMovable(True)
         horizontal_header.setStretchLastSection(True)
-        header_dict = {COLUMNS.name: 'Name',
-                       COLUMNS.value: 'Value',
-                       COLUMNS.nxt_type: 'Type',
-                       COLUMNS.source: 'Source',
-                       COLUMNS.locality: 'Locality',
-                       COLUMNS.comment: 'Comment'}
+        # Which columns show, see property_columns: a right click on the
+        # header, or the preference.
+        horizontal_header.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+        horizontal_header.customContextMenuRequested.connect(
+            self.header_context_menu)
+        user_dir.user_prefs.signals.changed.connect(self.pref_changed)
+        header_dict = dict((getattr(COLUMNS, key), label) for key, label in
+                           property_columns.COLUMNS)
         self.header_names = COLUMNS.column_dict_to_list(header_dict)
         self.model = PropertyModel(graph_model=self.stage_model,
                                    node_path=self.node_path,
@@ -1193,6 +1194,7 @@ class PropertyEditor(DockWidgetBase):
         index = self.table_view.indexAt(pos)
         if not index.isValid:
             return
+        proxy_index = QtCore.QPersistentModelIndex(index)
         index = self.proxy_model.mapToSource(index)
         name = index.sibling(index.row(), COLUMNS.name).data()
         if index.column() != COLUMNS.source:
@@ -1211,20 +1213,57 @@ class PropertyEditor(DockWidgetBase):
                 hist_func = self.stage_model.get_historical_opinions
                 if locality == LOCALITIES.local and hist_func(path, name):
                     menu.addAction(self.revert_attr_action)
+            # The attribute's history, as its source's menu has it and the
+            # instance field's menu has the instance's.
+            if index.row() != -1 and index.column() == COLUMNS.name:
+                menu.addMenu(opinions_menu(menu, self.stage_model,
+                                           self.node_path, name))
             menu.addSeparator()
             if index.row() != -1:
                 menu.addAction(self.copy_attrs_action)
             if self.stage_model.get_clipboard_attrs():
                 menu.addAction(self.paste_attrs_action)
             if index.column() == COLUMNS.value:
+                delegate = self.table_view.value_delegate
+                if (index.row() != -1 and not self.locked and
+                        delegate.has_own_editor(proxy_index)):
+                    menu.addSeparator()
+                    menu.addAction('Edit as Text',
+                                   partial(self.edit_value_as_text,
+                                           proxy_index))
                 menu.addSeparator()
                 menu.addAction(self.copy_raw_action)
                 menu.addAction(self.copy_resolved_action)
                 menu.addAction(self.copy_cached_action)
         else:
-            menu = HistoricalContextMenu(self, self.node_path, name,
-                                         self.stage_model)
+            menu = opinions_menu(self, self.stage_model, self.node_path,
+                                 name)
         menu.popup(QtGui.QCursor.pos())
+
+    def header_context_menu(self, pos):
+        """Show and hide columns, see property_columns.columns_menu."""
+        header = self.table_view.horizontalHeader()
+        menu = property_columns.columns_menu(self)
+        menu.aboutToHide.connect(menu.deleteLater)
+        menu.popup(header.mapToGlobal(pos))
+        return menu
+
+    def pref_changed(self, key):
+        if key == property_columns.PREF_KEY:
+            show_columns(self.table_view.horizontalHeader())
+
+    def edit_value_as_text(self, index):
+        """Edit the value at index, of the table's own model, in a field
+        to type in, whatever its type has for an editor. It is how a list
+        gets a token in it, or stops being a list."""
+        if self.locked or not index.isValid():
+            return
+        delegate = self.table_view.value_delegate
+        delegate.as_text = True
+        try:
+            self.table_view.edit(QtCore.QModelIndex(index))
+        finally:
+            delegate.as_text = False
 
     def reset_action_enabled(self, actions):
         if self.locked:
@@ -1241,13 +1280,8 @@ class PropertyEditor(DockWidgetBase):
         menu.addAction(self._actions.revert_inst_path_action)
         if not l_inst.text():
             self.localize_inst_path_action.setEnabled(False)
-        link_to = HistoricalContextMenu.LINKS.SOURCE
-        historical_menu = HistoricalContextMenu(self, self.node_path,
-                                                INTERNAL_ATTRS.INSTANCE_PATH,
-                                                self.stage_model,
-                                                truncate_left=True,
-                                                link_to=link_to)
-        menu.addMenu(historical_menu)
+        menu.addMenu(opinions_menu(menu, self.stage_model, self.node_path,
+                                   INTERNAL_ATTRS.INSTANCE_PATH))
 
         menu.popup(QtGui.QCursor.pos())
         menu.aboutToHide.connect(partial(self.reset_action_enabled,
@@ -1267,28 +1301,42 @@ class PropertyEditor(DockWidgetBase):
         exec_is_path_local = (src_path == self.node_path) and (layer == tgt_path)
         self.localize_exec_path_action.setEnabled(not exec_is_path_local and not self.locked)
         self.revert_exec_path_action.setEnabled(exec_is_path_local and not self.locked)
-        link_to = HistoricalContextMenu.LINKS.SOURCE
-        historical_menu = HistoricalContextMenu(self, self.node_path,
-                                                INTERNAL_ATTRS.EXECUTE_IN,
-                                                self.stage_model,
-                                                truncate_left=True,
-                                                link_to=link_to)
-        menu.addMenu(historical_menu)
+        menu.addMenu(opinions_menu(menu, self.stage_model, self.node_path,
+                                   INTERNAL_ATTRS.EXECUTE_IN))
         menu.popup(QtGui.QCursor.pos())
         menu.aboutToHide.connect(partial(self.reset_action_enabled,
                                          menu.actions()))
 
 
+def show_columns(header):
+    """Show the columns the preference does not hide, see
+    property_columns. A column hidden keeps its place and its width."""
+    hidden = property_columns.hidden_columns()
+    for key, _label in property_columns.COLUMNS:
+        column = getattr(COLUMNS, key)
+        if column < header.count():
+            header.setSectionHidden(column, key in hidden)
+
+
 def refresh_neutral_text(editor):
-    """Redraw editor's table and fields after neutral_text changed."""
+    """Redraw editor's table and fields after neutral_text, or how values
+    are edited, changed."""
     editor.update_styles()
     table = editor.table_view
     table.viewport().update()
-    table.verticalHeader().viewport().update()
+    header = table.verticalHeader()
+    if hasattr(header, 'refresh_colors'):
+        header.refresh_colors()
+    header.viewport().update()
 
 
 # The color of the layer a row's value comes from.
 LAYER_COLOR_ROLE = QtCore.Qt.UserRole + 10
+# The text a value is edited as by its type, see PropertyModel.typed_text.
+TYPED_ROLE = QtCore.Qt.UserRole + 11
+# Every node and layer that sets a row's attribute, see
+# StageModel.attr_opinions.
+OPINIONS_ROLE = QtCore.Qt.UserRole + 12
 
 
 class PropertyModel(QtCore.QAbstractTableModel):
@@ -1298,7 +1346,8 @@ class PropertyModel(QtCore.QAbstractTableModel):
     # The roles data answers.
     ROLES = (QtCore.Qt.DisplayRole, QtCore.Qt.EditRole,
              QtCore.Qt.ToolTipRole, QtCore.Qt.BackgroundRole,
-             QtCore.Qt.ForegroundRole, QtCore.Qt.FontRole, LAYER_COLOR_ROLE)
+             QtCore.Qt.ForegroundRole, QtCore.Qt.FontRole, LAYER_COLOR_ROLE,
+             QtCore.Qt.CheckStateRole, TYPED_ROLE, OPINIONS_ROLE)
     SELECT_FLAGS = QtCore.Qt.ItemIsEnabled | QtCore.Qt.ItemIsSelectable
     EDIT_FLAGS = SELECT_FLAGS | QtCore.Qt.ItemIsEditable
     NO_FLAGS = QtCore.Qt.NoItemFlags
@@ -1496,6 +1545,8 @@ class PropertyModel(QtCore.QAbstractTableModel):
                 except TypeError:
                     logger.error('Corrupted property editor pref!')
                     self.state = ''
+            # The saved state has the columns hidden when it was saved.
+            show_columns(self.horizontal_header)
             self.view.resizeColumnToContents(COLUMNS.nxt_type)
 
     def get_data(self):
@@ -1567,6 +1618,17 @@ class PropertyModel(QtCore.QAbstractTableModel):
             # Only its value can be given, as the node's own attr.
             if column != COLUMNS.value:
                 return False
+        if role == QtCore.Qt.CheckStateRole and column == COLUMNS.value:
+            # The check box of a True or False was clicked.
+            state = self.bool_state(row)
+            if state is None or self.parent.locked:
+                return False
+            self.stage_model.set_node_attr_value(
+                node_path=self.node_path,
+                attr_name=str(self._data[row][COLUMNS.name]),
+                value=str(not state),
+                layer=self.stage_model.target_layer)
+            return True
         if value == self.attr_data[row][column] and column != COLUMNS.source:
             return False
 
@@ -1614,6 +1676,15 @@ class PropertyModel(QtCore.QAbstractTableModel):
         resolved_state = DATA_STATE.RESOLVED
         if role is None:
             return self._data[row][column]
+        if role == TYPED_ROLE:
+            return self.typed_text(row) if column == COLUMNS.value else None
+        if role == QtCore.Qt.CheckStateRole:
+            state = None
+            if column == COLUMNS.value:
+                state = self.bool_state(row)
+            if state is None:
+                return None
+            return QtCore.Qt.Checked if state else QtCore.Qt.Unchecked
         if role == QtCore.Qt.BackgroundRole and column == COLUMNS.value:
             try:
                 unresolved_data = self._data[row][column]
@@ -1665,22 +1736,30 @@ class PropertyModel(QtCore.QAbstractTableModel):
                 if change:
                     return 'was {}, now {}'.format(*change)
             elif column == COLUMNS.source:
-                path = self.node_path
+                # The Layer Overrides, as the column's menu has them.
+                stage_model = self.stage_model
                 name = index.sibling(index.row(), COLUMNS.name).data()
-                historicals = self.stage_model.get_historical_opinions(path,
-                                                                       name)
                 lines = []
-                for historical in historicals:
-                    _, source = historical.get(META_ATTRS.SOURCE)
-                    val = historical.get(META_ATTRS.VALUE)
-                    if len(val) > 50:
-                        val = val[:50] + '...'
-                    text = source + '.' + name + '\t' + val
-                    lines += [text]
-                if not historicals:
-                    lines = ['No Historical Opinions']
-                return '\n'.join(lines)
+                for opinion in stage_model.attr_opinions(self.node_path,
+                                                         name):
+                    value = stage_model.opinion_text(opinion)
+                    if len(value) > OpinionRows.VALUE_CHARS:
+                        value = value[:OpinionRows.VALUE_CHARS] + '...'
+                    alias = (stage_model.get_layer_alias(opinion['layer'])
+                             or opinion['layer'])
+                    lines.append('{}  {}  {}'.format(alias, opinion['node'],
+                                                     value))
+                return '\n'.join(lines or [NO_OVERRIDES])
 
+        if role == OPINIONS_ROLE:
+            attr_name = self._data[row][COLUMNS.name]
+            try:
+                return self.stage_model.attr_opinions(self.node_path,
+                                                      attr_name)
+            except Exception:
+                logger.debug('No opinions of ' + str(attr_name),
+                             exc_info=True)
+                return []
         if role == LAYER_COLOR_ROLE:
             attr_name = self._data[row][COLUMNS.name]
             return QtGui.QColor(
@@ -1739,13 +1818,55 @@ class PropertyModel(QtCore.QAbstractTableModel):
             return None
         return self.attr_type_changes.get(attr_name)
 
+    def typed_text(self, row):
+        """The text the row's value is edited as by its type: its raw
+        text, or what that resolves to when it has tokens, so a value
+        taken from another attribute gets the check box, arrows or list
+        of what it stands for. A list or a dict with tokens in it, such
+        as [${a}, 1], is one as it is, and is edited with them kept.
+
+        :rtype: str or None
+        """
+        try:
+            raw = self._data[row][COLUMNS.value]
+        except IndexError:
+            return None
+        if (not isinstance(raw, str) or tokens.TOKEN_PREFIX not in raw or
+                attr_editors.items_value(raw) is not None):
+            return raw
+        try:
+            resolved = self.attr_data_resolved[row]
+        except IndexError:
+            return raw
+        return raw if resolved is None else str(resolved)
+
+    def bool_state(self, row):
+        """Whether the row's value is True or False, raw or resolved,
+        which gives it a check box to click while values are edited by
+        their type.
+
+        :return: the value, or None when it is not a bool or values are
+            typed, see attr_editors.by_type
+        :rtype: bool or None
+        """
+        if not attr_editors.by_type():
+            return None
+        value = self.typed_text(row)
+        if not isinstance(value, str):
+            return None
+        return {'True': True, 'False': False}.get(value.strip())
+
     def flags(self, index):
         column = index.column()
         if (column in (COLUMNS.name, COLUMNS.comment) and
                 self.is_sub_graph_row(index.row())):
             return self.SELECT_FLAGS
         if column in (COLUMNS.name, COLUMNS.value, COLUMNS.comment):
-            return self.EDIT_FLAGS
+            flags = self.EDIT_FLAGS
+            if (column == COLUMNS.value and not self.parent.locked and
+                    self.bool_state(index.row()) is not None):
+                flags |= QtCore.Qt.ItemIsUserCheckable
+            return flags
         if column in (COLUMNS.nxt_type, COLUMNS.source):
             return self.SELECT_FLAGS
         return self.NO_FLAGS
@@ -1873,6 +1994,9 @@ class AttrsTableView(QtWidgets.QTableView):
         self.setItemDelegateForColumn(COLUMNS.value, self.value_delegate)
         self.steady_delegate = SteadyHoverDelegate(self)
         self.setItemDelegate(self.steady_delegate)
+        # A comment, however long, is typed where all of it shows.
+        self.comment_delegate = GrowingTextDelegate(self)
+        self.setItemDelegateForColumn(COLUMNS.comment, self.comment_delegate)
         self.type_delegate = TypeDelegate(self)
         self.setItemDelegateForColumn(COLUMNS.nxt_type, self.type_delegate)
         # The layer each row's value comes from, as a color in the row
@@ -1953,6 +2077,9 @@ class LayerRowHeader(QtWidgets.QHeaderView):
         # the model while painting crashed: the header can paint while
         # the table's sorting proxy is part way through being reset.
         self.row_colors = []
+        # With stacked_chips, the opinions of each row's attribute, read
+        # with its color.
+        self.row_opinions = []
 
         self.table_model = None
 
@@ -1970,15 +2097,75 @@ class LayerRowHeader(QtWidgets.QHeaderView):
     def refresh_colors(self, *args):
         model = self.table_model
         colors_ = []
+        opinions = []
+        stacked = stacked_chips()
         if model is not None:
             for row in range(model.rowCount()):
                 index = model.index(row, COLUMNS.name)
                 # A table with no columns yet has rows but no indexes, and
                 # asking for an invalid index's data crashed.
+                valid = index.isValid()
                 colors_.append(model.data(index, LAYER_COLOR_ROLE)
-                               if index.isValid() else None)
+                               if valid else None)
+                if stacked:
+                    opinions.append((model.data(index, OPINIONS_ROLE)
+                                     if valid else None) or [])
         self.row_colors = colors_
+        self.row_opinions = opinions
         self.viewport().update()
+
+    def stage_model(self):
+        """The stage model of the table, through its sorting proxy."""
+        model = self.table_model
+        source = getattr(model, 'sourceModel', None)
+        source = source() if source is not None else model
+        return getattr(source, 'stage_model', None)
+
+    def show_opinions(self, row, pos):
+        """Show the layers that set row's attribute, at pos on the screen,
+        each to click to select and frame its node, see OpinionsPopup."""
+        stage_model = self.stage_model()
+        if stage_model is None:
+            return None
+        popup = getattr(self, 'opinions_popup', None)
+        if popup is None:
+            popup = self.opinions_popup = OpinionsPopup(self)
+        popup.show_opinions(stage_model, self.row_opinions[row], pos,
+                            self.row_rect(row))
+        return popup
+
+    def row_rect(self, row):
+        """Where a row's chip is, on the screen."""
+        top = self.sectionViewportPosition(row)
+        rect = QtCore.QRect(0, top, self.width(), self.sectionSize(row))
+        return QtCore.QRect(self.viewport().mapToGlobal(rect.topLeft()),
+                            rect.size())
+
+    def stack_colors(self, logical_index):
+        """The colors of the layers that set a row's attribute, the one
+        its value comes from first, each layer once.
+
+        :rtype: list
+        """
+        if not 0 <= logical_index < len(self.row_opinions):
+            return []
+        colors_ = []
+        layers = []
+        for opinion in self.row_opinions[logical_index]:
+            if opinion['layer'] in layers:
+                continue
+            layers.append(opinion['layer'])
+            colors_.append(QtGui.QColor(opinion['color']))
+        return colors_
+
+    def viewportEvent(self, event):
+        # A stacked chip lists its layers, to click to go to the node.
+        if event.type() == QtCore.QEvent.ToolTip and stacked_chips():
+            row = self.logicalIndexAt(event.pos())
+            if 0 <= row < len(self.row_opinions) and self.row_opinions[row]:
+                self.show_opinions(row, event.globalPos())
+                return True
+        return super(LayerRowHeader, self).viewportEvent(event)
 
     def sectionSizeFromContents(self, logical_index):
         size = super(LayerRowHeader, self).sectionSizeFromContents(
@@ -1991,6 +2178,13 @@ class LayerRowHeader(QtWidgets.QHeaderView):
         super(LayerRowHeader, self).paintSection(painter, rect,
                                                  logical_index)
         painter.restore()
+        chip = QtCore.QRectF(rect).adjusted(2, 1, -2, -1)
+        if stacked_chips():
+            # A band for each layer, top down, whatever the text is.
+            stack = self.stack_colors(logical_index)
+            if stack:
+                self.paint_stack(painter, chip, stack)
+            return
         if not neutral_text():
             return
         if not 0 <= logical_index < len(self.row_colors):
@@ -2000,11 +2194,300 @@ class LayerRowHeader(QtWidgets.QHeaderView):
             return
         painter.save()
         painter.setRenderHint(QtGui.QPainter.Antialiasing)
-        chip = QtCore.QRectF(rect).adjusted(2, 1, -2, -1)
         painter.setPen(QtCore.Qt.NoPen)
         painter.setBrush(color)
         painter.drawRoundedRect(chip, 2, 2)
         painter.restore()
+
+    #: How much of a stacked chip each layer under the one a value comes
+    #: from takes, a sliver each as a node's title bar has, and the most
+    #: they take together. The layer the value comes from has the rest.
+    SLIVER_SHARE = 0.15
+    SLIVERS_MOST = 0.5
+    #: The corners of a stacked chip: small, so a sliver at its bottom is
+    #: as wide as the rest.
+    STACK_RADIUS = 1.0
+
+    @classmethod
+    def band_edges(cls, top, bottom, count, ratio=1.0):
+        """Where each band of a stacked chip starts and ends, top down, on
+        whole pixels of a screen of device pixel ratio, so the bands meet
+        with no gap or overlap however the screen is scaled: the first,
+        the layer a value comes from, all but a sliver for each layer
+        under it, see SLIVER_SHARE.
+
+        :return: [(top, bottom)], one for each band
+        :rtype: list
+        """
+        def snap(value):
+            return round(value * ratio) / ratio
+        if count < 2:
+            return [(top, bottom)]
+        height = bottom - top
+        sliver = height * min(cls.SLIVER_SHARE,
+                              cls.SLIVERS_MOST / (count - 1))
+        # At least a pixel of the screen each, to be seen.
+        sliver = max(sliver, 1.0 / ratio)
+        cuts = [top] + [bottom - sliver * (count - i)
+                        for i in range(1, count)] + [bottom]
+        cuts = [snap(cut) for cut in cuts]
+        return list(zip(cuts[:-1], cuts[1:]))
+
+    @classmethod
+    def paint_stack(cls, painter, chip, colors_):
+        """The chip as one smooth pill of bands of colors_, the first at
+        the top and the biggest, the rest a sliver each, meeting with no
+        gaps. Its sides are on whole pixels of the screen too, so every
+        row's chip lines up with the others."""
+        device = painter.device()
+        ratio = device.devicePixelRatioF() if device is not None else 1.0
+
+        def snap(value):
+            return round(value * ratio) / ratio
+        chip = QtCore.QRectF(QtCore.QPointF(snap(chip.left()),
+                                            snap(chip.top())),
+                             QtCore.QPointF(snap(chip.right()),
+                                            snap(chip.bottom())))
+        pill = QtGui.QPainterPath()
+        pill.addRoundedRect(chip, cls.STACK_RADIUS, cls.STACK_RADIUS)
+        painter.save()
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        painter.setPen(QtCore.Qt.NoPen)
+        edges = cls.band_edges(chip.top(), chip.bottom(), len(colors_),
+                               ratio)
+        for color, (top, bottom) in zip(colors_, edges):
+            band = QtGui.QPainterPath()
+            band.addRect(QtCore.QRectF(chip.left(), top, chip.width(),
+                                       bottom - top))
+            painter.setBrush(color)
+            # Only the pill's outline is smoothed: where two bands meet is
+            # on a pixel's edge, so neither shows through the other.
+            painter.drawPath(pill.intersected(band))
+        painter.restore()
+
+
+class OpinionRows(QtWidgets.QWidget):
+    """The layers that set an attribute: a row for each, top down, in the
+    layer's color, with its layer, node and value in columns as wide as
+    their widest entry, so they line up. Clicking a row selects and frames
+    its node. The stacked chip's hover list, see OpinionsPopup, and the
+    name menu's Layer Overrides, see opinions_menu, are both these rows."""
+    ROW_HEIGHT = 24
+    PAD_X = 10
+    COLUMN_GAP = 18
+    #: Characters of a value shown, the rest left out.
+    VALUE_CHARS = 60
+    #: Whether it draws a border of its own, as a window of its own does;
+    #: in a menu the menu's is enough.
+    FRAMED = False
+
+    #: A row was clicked: its node, after it was selected and framed.
+    chosen = QtCore.Signal(str)
+
+    def __init__(self, parent=None, flags=QtCore.Qt.Widget):
+        super(OpinionRows, self).__init__(parent, flags)
+        self.setMouseTracking(True)
+        self.setFont(theme.font())
+        self.rows = []
+        self.widths = []
+        self.stage_model = None
+        self.hover_row = -1
+        self.pressed_row = -1
+
+    def set_opinions(self, stage_model, opinions):
+        """Fill it with opinions, see StageModel.attr_opinions, and size
+        it to them."""
+        self.stage_model = stage_model
+        rows = []
+        for opinion in opinions:
+            alias = stage_model.get_layer_alias(opinion['layer']) or ''
+            # Raw or resolved, as the editor shows values.
+            value = stage_model.opinion_text(opinion)
+            if len(value) > self.VALUE_CHARS:
+                value = value[:self.VALUE_CHARS] + '...'
+            rows.append({'cells': [alias or opinion['layer'],
+                                   opinion['node'], value],
+                         'node': opinion['node'],
+                         'color': QtGui.QColor(opinion['color'])})
+        self.rows = rows
+        # In the font it is drawn in, which its stylesheet gives it.
+        self.ensurePolished()
+        metrics = QtGui.QFontMetrics(self.font())
+        self.widths = [max([metrics.horizontalAdvance(row['cells'][i])
+                            for row in rows] or [0]) + 2 for i in range(3)]
+        width = (sum(self.widths) + self.COLUMN_GAP * 2 + self.PAD_X * 2)
+        self.setFixedSize(width, self.ROW_HEIGHT * len(rows) + 2)
+        self.hover_row = self.pressed_row = -1
+        self.update()
+
+    def sizeHint(self):
+        return self.size()
+
+    def row_at(self, pos):
+        row = (pos.y() - 1) // self.ROW_HEIGHT
+        return row if 0 <= row < len(self.rows) else -1
+
+    def mouseMoveEvent(self, event):
+        row = self.row_at(event.pos())
+        if row != self.hover_row:
+            self.hover_row = row
+            self.update()
+        self.setCursor(QtCore.Qt.PointingHandCursor if row >= 0
+                       else QtCore.Qt.ArrowCursor)
+
+    def leaveEvent(self, event):
+        self.hover_row = -1
+        self.update()
+        super(OpinionRows, self).leaveEvent(event)
+
+    def mousePressEvent(self, event):
+        if event.button() == QtCore.Qt.LeftButton:
+            self.pressed_row = self.row_at(event.pos())
+            self.update()
+
+    def mouseReleaseEvent(self, event):
+        row = self.row_at(event.pos())
+        pressed, self.pressed_row = self.pressed_row, -1
+        if (event.button() == QtCore.Qt.LeftButton and row >= 0 and
+                row == pressed):
+            self.go_to(row)
+        self.update()
+
+    def go_to(self, row):
+        """Select and frame a row's node."""
+        node = self.rows[row]['node']
+        self.chosen.emit(node)
+        if self.stage_model is not None:
+            self.stage_model.select_and_frame(node)
+
+    def paintEvent(self, event):
+        painter = QtGui.QPainter(self)
+        painter.setFont(self.font())
+        painter.fillRect(self.rect(), theme.color(theme.MENU))
+        metrics = painter.fontMetrics()
+        for i, row in enumerate(self.rows):
+            rect = QtCore.QRect(1, 1 + i * self.ROW_HEIGHT,
+                                self.width() - 2, self.ROW_HEIGHT)
+            color = QtGui.QColor(row['color'])
+            # As the Layer Overrides menu's rows: brighter under the mouse.
+            if i == self.pressed_row:
+                color.setAlpha(110)
+            elif i == self.hover_row:
+                color.setAlpha(80)
+            else:
+                color.setAlpha(50)
+            painter.fillRect(rect, color)
+            x = rect.left() + self.PAD_X
+            for column, text in enumerate(row['cells']):
+                painter.setPen(theme.color(theme.TEXT) if column else
+                               theme.color(theme.TEXT_DIM))
+                painter.drawText(
+                    QtCore.QRect(x, rect.top(), self.widths[column],
+                                 rect.height()),
+                    QtCore.Qt.AlignVCenter | QtCore.Qt.AlignLeft,
+                    metrics.elidedText(text, QtCore.Qt.ElideRight,
+                                       self.widths[column]))
+                x += self.widths[column] + self.COLUMN_GAP
+        if self.FRAMED:
+            painter.setPen(theme.color(theme.BORDER_STRONG))
+            painter.setBrush(QtCore.Qt.NoBrush)
+            painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
+        painter.end()
+
+
+class OpinionsPopup(OpinionRows):
+    """The layers that set an attribute, shown as its stacked chip is
+    hovered, see OpinionRows. It stays while the mouse is on it or on the
+    chip, goes a moment after it leaves both or a row is clicked, and
+    never takes the keyboard."""
+    #: How long after the mouse leaves it goes, in milliseconds.
+    LINGER = 350
+    FRAMED = True
+
+    def __init__(self, parent=None):
+        super(OpinionsPopup, self).__init__(
+            parent, QtCore.Qt.ToolTip | QtCore.Qt.FramelessWindowHint)
+        self.setAttribute(QtCore.Qt.WA_ShowWithoutActivating)
+        # The chip it was shown for, which keeps it open too.
+        self.anchor = QtCore.QRect()
+        self.watch = QtCore.QTimer(self)
+        self.watch.setInterval(100)
+        self.watch.timeout.connect(self.check_mouse)
+        self.away = QtCore.QElapsedTimer()
+        self.chosen.connect(self.hide)
+
+    def show_opinions(self, stage_model, opinions, pos, anchor):
+        """Fill it with opinions and show it beside pos, for the chip at
+        anchor, on the screen."""
+        self.set_opinions(stage_model, opinions)
+        self.anchor = QtCore.QRect(anchor)
+        # Beside the chip, on the screen it is on.
+        point = QtCore.QPoint(pos.x() + 12, pos.y() - self.ROW_HEIGHT // 2)
+        screen = QtWidgets.QApplication.screenAt(pos)
+        if screen is not None:
+            area = screen.availableGeometry()
+            point.setX(min(point.x(), area.right() - self.width()))
+            point.setY(max(area.top(),
+                           min(point.y(), area.bottom() - self.height())))
+        self.move(point)
+        self.away.invalidate()
+        self.show()
+        self.raise_()
+        self.update()
+        self.watch.start()
+
+    def check_mouse(self):
+        """Go once the mouse has been off it and its chip a moment."""
+        pos = QtGui.QCursor.pos()
+        if self.geometry().contains(pos) or self.anchor.contains(pos):
+            self.away.invalidate()
+            return
+        if not self.away.isValid():
+            self.away.start()
+        elif self.away.elapsed() >= self.LINGER:
+            self.hide()
+
+    def hideEvent(self, event):
+        self.watch.stop()
+        super(OpinionsPopup, self).hideEvent(event)
+
+
+#: A Layer Overrides menu with nothing in it.
+NO_OVERRIDES = 'No Layer Overrides'
+
+
+def opinions_menu(parent, stage_model, node_path, attr_name=None,
+                  opinions=None):
+    """Layer Overrides: the layers that set an attribute as the stacked
+    chip's hover list shows them, see OpinionRows, every layer and value
+    with this node's own, raw or resolved as values are shown. The name
+    and Source menus have it for an attribute, the instance and execute
+    fields' menus for theirs. Clicking a row closes the menus.
+
+    :param opinions: the rows, see StageModel.attr_opinions, rather than
+        attr_name's
+    :rtype: QtWidgets.QMenu
+    """
+    menu = QtWidgets.QMenu('Layer Overrides', parent)
+    menu.setIcon(vector_icons.svg('layer_overrides'))
+    if opinions is None:
+        opinions = stage_model.attr_opinions(node_path, attr_name)
+    if not opinions:
+        menu.addAction(NO_OVERRIDES).setEnabled(False)
+        return menu
+    rows = OpinionRows(menu)
+    rows.set_opinions(stage_model, opinions)
+    action = QtWidgets.QWidgetAction(menu)
+    action.setDefaultWidget(rows)
+    menu.addAction(action)
+
+    def close_menus(*args):
+        popup = QtWidgets.QApplication.activePopupWidget()
+        while popup is not None:
+            popup.close()
+            popup = QtWidgets.QApplication.activePopupWidget()
+    rows.chosen.connect(close_menus)
+    return menu
 
 
 class NodePathBtnDelegate(QtWidgets.QStyledItemDelegate):
@@ -2091,19 +2574,20 @@ def node_path_completer(model, parent=None):
     return completer
 
 
-class TokenLineEdit(QtWidgets.QLineEdit):
-    """An attribute value being typed, completing ${ tokens the way the
-    code editor does: ${ offers the node's attributes and the token
+class TokenCompletion(object):
+    """Completes ${ tokens in a field with a QLineEdit's text, setText,
+    cursorPosition, setCursorPosition, cursorRect and textEdited, the way
+    the code editor does: ${ offers the node's attributes and the token
     prefixes, ${/ every node path, and ${/some/node. that node's
     attributes as whole tokens. Choosing one swaps it in for what was
-    typed of it, wherever it is in the value.
+    typed of it, wherever it is in the value. See TokenLineEdit and
+    TokenTextEdit.
     """
 
     # The token being typed, up to the cursor.
     PREFIX_RE = re.compile(r'\$\{[^{}\s]*$')
 
-    def __init__(self, stage_model, node_path, parent=None):
-        super(TokenLineEdit, self).__init__(parent)
+    def setup_completion(self, stage_model, node_path):
         self.stage_model = stage_model
         self.node_path = node_path
         self.completer = QtWidgets.QCompleter(self)
@@ -2173,6 +2657,36 @@ class TokenLineEdit(QtWidgets.QLineEdit):
             after = after[len(tokens.TOKEN_SUFFIX):]
         self.setText(text[:start] + completion + after)
         self.setCursorPosition(start + len(completion))
+        # Chosen, so the keys are the field's again.
+        self.completer.popup().hide()
+
+
+class TokenLineEdit(TokenCompletion, QtWidgets.QLineEdit):
+    """An attribute value typed on one line, completing tokens, see
+    TokenCompletion."""
+
+    def __init__(self, stage_model, node_path, parent=None):
+        QtWidgets.QLineEdit.__init__(self, parent)
+        self.setup_completion(stage_model, node_path)
+
+
+class TokenTextEdit(TokenCompletion, attr_editors.GrowingTextEdit):
+    """An attribute value typed in a field that grows to show all of it,
+    see GrowingTextEdit, completing tokens, see TokenCompletion."""
+
+    def __init__(self, stage_model, node_path, parent=None):
+        attr_editors.GrowingTextEdit.__init__(self, parent)
+        self.setup_completion(stage_model, node_path)
+
+    def keyPressEvent(self, event):
+        # What picks a completion is the completer's while it shows them.
+        if (self.completer.popup().isVisible() and event.key() in (
+                QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter,
+                QtCore.Qt.Key_Escape, QtCore.Qt.Key_Tab,
+                QtCore.Qt.Key_Backtab)):
+            event.ignore()
+            return
+        attr_editors.GrowingTextEdit.keyPressEvent(self, event)
 
 
 class SteadyHoverDelegate(QtWidgets.QStyledItemDelegate):
@@ -2188,6 +2702,43 @@ class SteadyHoverDelegate(QtWidgets.QStyledItemDelegate):
             option = QtWidgets.QStyleOptionViewItem(option)
             option.state &= ~QtWidgets.QStyle.State_MouseOver
         super(SteadyHoverDelegate, self).paint(painter, option, index)
+
+
+class GrowingTextDelegate(SteadyHoverDelegate):
+    """Text is typed in a field that grows to show all of it, see
+    attr_editors.GrowingTextEdit, which Return sets."""
+
+    def createEditor(self, parent, option, index):
+        return self.growing(attr_editors.GrowingTextEdit(parent))
+
+    def growing(self, editor):
+        """Set editor, a GrowingTextEdit, as Return is pressed in it."""
+        def finished():
+            self.commitData.emit(editor)
+            self.closeEditor.emit(
+                editor, QtWidgets.QAbstractItemDelegate.SubmitModelCache)
+        editor.returnPressed.connect(finished)
+        return editor
+
+    def updateEditorGeometry(self, editor, option, index):
+        if isinstance(editor, attr_editors.GrowingTextEdit):
+            editor.place(option.rect)
+            return
+        super(GrowingTextDelegate, self).updateEditorGeometry(
+            editor, option, index)
+
+    def setEditorData(self, editor, index):
+        if isinstance(editor, attr_editors.GrowingTextEdit):
+            editor.setText(index.data(QtCore.Qt.EditRole) or '')
+            editor.selectAll()
+            return
+        super(GrowingTextDelegate, self).setEditorData(editor, index)
+
+    def setModelData(self, editor, model, index):
+        if isinstance(editor, attr_editors.GrowingTextEdit):
+            model.setData(index, editor.text(), QtCore.Qt.EditRole)
+            return
+        super(GrowingTextDelegate, self).setModelData(editor, model, index)
 
 
 class TypeDelegate(SteadyHoverDelegate):
@@ -2239,146 +2790,379 @@ class TypeDelegate(SteadyHoverDelegate):
         return QtCore.QSize(max(size.width(), width), size.height())
 
 
-class AttrValueDelegate(SteadyHoverDelegate):
-    """Edits attribute values in a TokenLineEdit, so tokens and node paths
-    complete as they are typed."""
+class AttrValueDelegate(GrowingTextDelegate):
+    """Edits attribute values by their type, see attr_editors: a number
+    in a field with arrows to step it and a list or a tuple in a dialog of
+    its items. Anything else is typed in a TokenLineEdit, which the number
+    field types in too, so tokens and node paths complete in both.
+
+    A number has arrows before it that step it with a click, where a
+    True or False has its check box to click, with the same room between
+    them and the value's text, so the two line up. With
+    attr_editors.by_type off, every value is typed as text.
+    """
+    #: Between a check box or a number's arrows and the value's text.
+    CHECK_GAP = 12
+    #: The width of the arrows a number is stepped with.
+    ARROWS_WIDTH = 16
 
     def __init__(self, property_editor, parent=None):
         super(AttrValueDelegate, self).__init__(parent)
         self.property_editor = property_editor
+        # Edit the next value as text whatever its type, see
+        # PropertyEditor.edit_value_as_text
+        self.as_text = False
+        self.list_editor = None
+        # The arrows' icons, made when first drawn.
+        self.arrow_icons = {}
+        # Set while Tab or Shift+Tab takes the editing to the next cell.
+        self.tabbing = False
+        self.closeEditor.connect(self.editor_closing)
+
+    #: Focus leaving a value's field only because its window stopped being
+    #: the active one, as a completion list showing or closing does on
+    #: macOS, which does not mean the editing is done.
+    WINDOW_FOCUS_REASONS = (QtCore.Qt.ActiveWindowFocusReason,
+                            QtCore.Qt.PopupFocusReason)
+
+    def eventFilter(self, editor, event):
+        completer = getattr(editor, 'completer', None)
+        if (completer is not None and
+                event.type() == QtCore.QEvent.FocusOut and
+                (completer.popup().isVisible() or
+                 (event.reason() in self.WINDOW_FOCUS_REASONS and
+                  QtWidgets.QApplication.focusWidget() is editor))):
+            return False
+        return super(AttrValueDelegate, self).eventFilter(editor, event)
+
+    @staticmethod
+    def value_type(index):
+        """The type the value at index is edited as, raw or resolved,
+        see PropertyModel.typed_text, as the Type column names them.
+
+        :rtype: str
+        """
+        return attr_editors.value_type(index.data(TYPED_ROLE))
+
+    def steps(self, index):
+        """Whether the value at index is a number its arrows can step.
+
+        :rtype: bool
+        """
+        return (attr_editors.by_type() and
+                not self.property_editor.locked and
+                self.value_type(index) in attr_editors.NUMBER_TYPES and
+                attr_editors.text_number(
+                    index.data(TYPED_ROLE) or '') is not None)
+
+    @staticmethod
+    def check_rect(option):
+        """Where a check box is drawn in a cell, whether it has one."""
+        opt = QtWidgets.QStyleOptionViewItem(option)
+        opt.features |= QtWidgets.QStyleOptionViewItem.HasCheckIndicator
+        widget = opt.widget
+        style = widget.style() if widget else QtWidgets.QApplication.style()
+        return style.subElementRect(
+            QtWidgets.QStyle.SE_ItemViewItemCheckIndicator, opt, widget)
+
+    def arrows_rect(self, option):
+        """Where a number's arrows are: in the cell's whole height, at
+        the left, centered where a check box is."""
+        check = self.check_rect(option)
+        width = max(check.width(), self.ARROWS_WIDTH)
+        return QtCore.QRect(check.center().x() - width // 2 + 1,
+                            option.rect.top(), width, option.rect.height())
+
+    def initStyleOption(self, option, index):
+        super(AttrValueDelegate, self).initStyleOption(option, index)
+        # The text after a check box or a number's arrows is drawn in
+        # paint, further from them, and the check box too: a host's style
+        # drew its own, Maya's with a shadow beside it.
+        checks = QtWidgets.QStyleOptionViewItem.HasCheckIndicator
+        if option.features & checks:
+            option.text = ''
+            option.features &= ~checks
+        elif self.steps(index):
+            option.text = ''
+
+    def paint(self, painter, option, index):
+        hovered = bool(option.state & QtWidgets.QStyle.State_MouseOver)
+        super(AttrValueDelegate, self).paint(painter, option, index)
+        state = index.data(QtCore.Qt.CheckStateRole)
+        if state is not None:
+            check = self.check_rect(option)
+            enabled = bool(index.flags() & QtCore.Qt.ItemIsUserCheckable)
+            self.paint_check(painter, check, state == QtCore.Qt.Checked,
+                             hovered and enabled, enabled)
+            self.paint_text_after(painter, option, index, check.right())
+        elif self.steps(index):
+            arrows = self.arrows_rect(option)
+            self.paint_arrows(painter, option, arrows, hovered)
+            self.paint_text_after(painter, option, index, arrows.right())
+
+    #: The check box's side, and its corners.
+    CHECK_SIZE = 14
+    CHECK_RADIUS = 3
+
+    @classmethod
+    def paint_check(cls, painter, rect, checked, hovered=False,
+                    enabled=True):
+        """A check box centered in rect, drawn the same in every host: a
+        field's ground and border, filled with the accent and a check mark
+        when checked."""
+        size = min(cls.CHECK_SIZE, rect.width(), rect.height())
+        box = QtCore.QRectF(0, 0, size, size)
+        box.moveCenter(QtCore.QRectF(rect).center())
+        # On whole pixels, so its border is one crisp line.
+        box.moveTopLeft(QtCore.QPointF(round(box.left()) + 0.5,
+                                       round(box.top()) + 0.5))
+        box.setSize(QtCore.QSizeF(size - 1, size - 1))
+        painter.save()
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        if not enabled:
+            painter.setOpacity(0.45)
+        if checked:
+            fill = theme.color(theme.ACCENT)
+            border = fill
+        else:
+            fill = theme.color(theme.INPUT)
+            border = theme.color(theme.TEXT_FAINT if hovered
+                                 else theme.BORDER_STRONG)
+        painter.setPen(QtGui.QPen(border, 1))
+        painter.setBrush(fill)
+        painter.drawRoundedRect(box, cls.CHECK_RADIUS, cls.CHECK_RADIUS)
+        if checked:
+            mark = QtGui.QPainterPath()
+            mark.moveTo(box.left() + size * 0.24, box.top() + size * 0.52)
+            mark.lineTo(box.left() + size * 0.42, box.top() + size * 0.70)
+            mark.lineTo(box.left() + size * 0.76, box.top() + size * 0.32)
+            pen = QtGui.QPen(theme.color(theme.BASE), max(1.6, size / 8.0))
+            pen.setCapStyle(QtCore.Qt.RoundCap)
+            pen.setJoinStyle(QtCore.Qt.RoundJoin)
+            painter.setPen(pen)
+            painter.setBrush(QtCore.Qt.NoBrush)
+            painter.drawPath(mark)
+        painter.restore()
+
+    def toggle(self, model, index):
+        """Click a row's check box, as the style's would have."""
+        state = index.data(QtCore.Qt.CheckStateRole)
+        new = (QtCore.Qt.Unchecked if state == QtCore.Qt.Checked
+               else QtCore.Qt.Checked)
+        return model.setData(index, new, QtCore.Qt.CheckStateRole)
+
+    def paint_text_after(self, painter, option, index, right):
+        """Draw the value's text after what is at the cell's left up to
+        right, a check box or a number's arrows."""
+        opt = QtWidgets.QStyleOptionViewItem(option)
+        QtWidgets.QStyledItemDelegate.initStyleOption(self, opt, index)
+        rect = QtCore.QRect(opt.rect)
+        rect.setLeft(right + 1 + self.CHECK_GAP)
+        rect.setRight(rect.right() - 3)
+        if opt.state & QtWidgets.QStyle.State_Selected:
+            color = opt.palette.color(QtGui.QPalette.HighlightedText)
+        else:
+            color = opt.palette.color(QtGui.QPalette.Text)
+        painter.save()
+        painter.setFont(opt.font)
+        painter.setPen(color)
+        painter.drawText(
+            rect, QtCore.Qt.AlignVCenter | QtCore.Qt.AlignLeft,
+            QtGui.QFontMetrics(opt.font).elidedText(
+                opt.text, QtCore.Qt.ElideRight, rect.width()))
+        painter.restore()
+
+    def paint_arrows(self, painter, option, rect, hovered):
+        """Up and down arrows in rect, the one under the mouse lit, on a
+        ground of their own while the row is."""
+        painter.save()
+        if hovered:
+            ground = QtCore.QRect(rect.left(), rect.top() + 2, rect.width(),
+                                  rect.height() - 4)
+            painter.setRenderHint(QtGui.QPainter.Antialiasing)
+            painter.setPen(QtCore.Qt.NoPen)
+            painter.setBrush(theme.color(theme.RAISED))
+            painter.drawRoundedRect(ground, 3, 3)
+        mouse = option.widget.mapFromGlobal(QtGui.QCursor.pos()) if (
+            option.widget) else QtCore.QPoint(-1, -1)
+        half = rect.height() // 2
+        for icon_name, top in (('chevron_up', rect.top()),
+                               ('chevron_down', rect.top() + half)):
+            part = QtCore.QRect(rect.left(), top, rect.width(), half)
+            mode = (QtGui.QIcon.Active if part.contains(mouse)
+                    else QtGui.QIcon.Normal)
+            size = min(10, half)
+            icon_rect = QtCore.QRect(0, 0, size, size)
+            icon_rect.moveCenter(part.center())
+            self.arrow_icon(icon_name).paint(painter, icon_rect,
+                                             QtCore.Qt.AlignCenter, mode)
+        painter.restore()
+
+    def arrow_icon(self, name):
+        if name not in self.arrow_icons:
+            self.arrow_icons[name] = vector_icons.svg(
+                name, hover=vector_icons.LIGHT)
+        return self.arrow_icons[name]
+
+    def editorEvent(self, event, model, option, index):
+        mouse_types = (QtCore.QEvent.MouseButtonPress,
+                       QtCore.QEvent.MouseButtonDblClick,
+                       QtCore.QEvent.MouseButtonRelease)
+        if (event.type() in mouse_types and self.steps(index) and
+                self.arrows_rect(option).contains(event.pos())):
+            if (event.type() == QtCore.QEvent.MouseButtonPress and
+                    event.button() == QtCore.Qt.LeftButton):
+                rect = self.arrows_rect(option)
+                up = event.pos().y() < rect.top() + rect.height() // 2
+                self.step(model, index, 1 if up else -1)
+            # Taken here, so the cell is not edited or selected too.
+            return True
+        # The check box drawn here, which the style no longer knows of.
+        if (index.data(QtCore.Qt.CheckStateRole) is not None and
+                index.flags() & QtCore.Qt.ItemIsUserCheckable and
+                index.flags() & QtCore.Qt.ItemIsEnabled):
+            if (event.type() in mouse_types and
+                    self.check_rect(option).contains(event.pos())):
+                if (event.type() == QtCore.QEvent.MouseButtonRelease and
+                        event.button() == QtCore.Qt.LeftButton):
+                    self.toggle(model, index)
+                return True
+            if (event.type() == QtCore.QEvent.KeyPress and
+                    event.key() in (QtCore.Qt.Key_Space,
+                                    QtCore.Qt.Key_Select)):
+                self.toggle(model, index)
+                return True
+        return super(AttrValueDelegate, self).editorEvent(
+            event, model, option, index)
+
+    def step(self, model, index, steps):
+        """Step the number at index, as one undo.
+
+        :return: whether it was set
+        :rtype: bool
+        """
+        text = index.data(TYPED_ROLE) or ''
+        stepped = attr_editors.stepped_text(text, steps)
+        if stepped is None:
+            return False
+        return model.setData(index, stepped, QtCore.Qt.EditRole)
+
+    def editor_closing(self, editor, hint):
+        tabbed = (QtWidgets.QAbstractItemDelegate.EditNextItem,
+                  QtWidgets.QAbstractItemDelegate.EditPreviousItem)
+        if hint in tabbed:
+            # The table opens the next cell's editor as this returns.
+            self.tabbing = True
+            QtCore.QTimer.singleShot(0, self.tabbed)
+
+    def tabbed(self):
+        self.tabbing = False
+
+    def has_own_editor(self, index):
+        """Whether the value at index is edited in something other than a
+        field to type in.
+
+        :rtype: bool
+        """
+        return (attr_editors.by_type() and
+                self.value_type(index) in attr_editors.ITEMS_TYPES)
 
     def createEditor(self, parent, option, index):
         editor = self.property_editor
-        return TokenLineEdit(editor.stage_model, editor.node_path, parent)
+        as_text, self.as_text = self.as_text, False
+        # Reached with Tab from the cell before, a list is typed too: a
+        # dialog opening while tabbing through cells is nobody's wish.
+        as_text = as_text or self.tabbing or not attr_editors.by_type()
+        nxt_type = 'raw' if as_text else self.value_type(index)
+        # A list or a dict from a token is edited as what it resolves to.
+        value = index.data(TYPED_ROLE)
+        if (nxt_type in attr_editors.ITEMS_TYPES and
+                attr_editors.items_value(value) is None):
+            nxt_type = 'raw'
+        if nxt_type in attr_editors.ITEMS_TYPES:
+            attr_name = index.sibling(index.row(), COLUMNS.name).data(
+                QtCore.Qt.EditRole)
+            # Once the table is done with the double click.
+            # A value that is only a token is linked to what it gives.
+            raw = index.data(QtCore.Qt.EditRole) or ''
+            link = raw.strip() if (attr_editors.is_token(raw) and
+                                   raw.strip() != value.strip()) else None
+            QtCore.QTimer.singleShot(0, partial(self.edit_list, attr_name,
+                                                value, link))
+            return None
+        # A number from a token is typed as its token, which its arrows
+        # in the cell step past. Text, however long, is typed in a field
+        # that grows to show all of it.
+        raw_type = determine_nxt_type(index.data(QtCore.Qt.EditRole))
+        if as_text or raw_type not in attr_editors.NUMBER_TYPES:
+            return self.growing(TokenTextEdit(
+                editor.stage_model, editor.node_path, parent))
+        line_edit = TokenLineEdit(editor.stage_model, editor.node_path,
+                                  parent)
+        number_edit = attr_editors.NumberEdit(parent)
+        number_edit.setLineEdit(line_edit)
+        return number_edit
 
+    def setEditorData(self, editor, index):
+        if isinstance(editor, attr_editors.NumberEdit):
+            editor.set_text(index.data(QtCore.Qt.EditRole) or '')
+            editor.selectAll()
+            return
+        super(AttrValueDelegate, self).setEditorData(editor, index)
 
-class HistoricalContextMenu(QtWidgets.QMenu):
-    class LINKS(object):
-        SOURCE = 'source'
-        VALUE = 'value'
+    def setModelData(self, editor, model, index):
+        if isinstance(editor, attr_editors.NumberEdit):
+            model.setData(index, editor.text(), QtCore.Qt.EditRole)
+            return
+        super(AttrValueDelegate, self).setModelData(editor, model, index)
 
-    def __init__(self, parent, node_path, attr_name, stage_model,
-                 title='Historical Values', label_fmt=None,
-                 link_to=LINKS.SOURCE, truncate_left=False):
-        self.colors = []
-        self.mouse_pos = QtCore.QPoint(0, 0)
-        self.mouse_pressed = False
-        super(HistoricalContextMenu, self).__init__(title=title, parent=parent)
-        self.add_historcal_value_actions(node_path, attr_name, stage_model,
-                                         truncate_left, link_to, label_fmt)
+    def view_actions(self):
+        """The editor's actions that show values raw, resolved or
+        cached, for the list editor to switch the view with too.
 
-    def mouseMoveEvent(self, event):
-        super(HistoricalContextMenu, self).mouseMoveEvent(event)
-        self.mouse_pos = event.pos()
-
-    def mousePressEvent(self, event):
-        super(HistoricalContextMenu, self).mousePressEvent(event)
-        self.mouse_pressed = True
-
-    def mouseReleaseEvent(self, event):
-        super(HistoricalContextMenu, self).mouseReleaseEvent(event)
-        self.mouse_pressed = False
-
-    def paintEvent(self, event):
-        painter = QtGui.QPainter()
-        fm = QtGui.QFontMetrics(self.font())
-        painter.begin(self)
-        y = 0
-        y_txt = fm.height() * .5
-
-        self.rect().setHeight(self.rect().height() + y)
-        step = self.rect().height() / len(self.actions())
-        painter.setRenderHint(QtGui.QPainter.Antialiasing)
-        data = []
-        x_offset = self.rect().width()
-        option = QtWidgets.QStyleOptionButton()
-        option.initFrom(self)
-        for action in self.actions():
-            color = getattr(action, 'color', theme.BASE)
-            rect = QtCore.QRect(0, y, self.rect().width(), step)
-            x = fm.boundingRect(action.text()).width()
-            x_pos = (rect.width() - x) * .5
-            if x_pos < x_offset:
-                x_offset = x_pos
-            item_data = {'rect': rect, 'color': color, 'text': action.text(),
-                         'y': y}
-            data += [item_data]
-            y += step
-
-        for item_data in data:
-            color = QtGui.QColor(item_data['color'])
-            rect = item_data['rect']
-            if rect.contains(self.mouse_pos):
-                if self.mouse_pressed:
-                    mult = 110
-                else:
-                    mult = 80
-                color.setAlpha(mult)
-            else:
-                color.setAlpha(50)
-            painter.fillRect(rect, color)
-            color = QtCore.Qt.white
-            painter.setPen(color)
-            painter.drawText(x_offset, rect.height() - y_txt +
-                             item_data['y'], item_data['text'])
-
-        painter.end()
-
-    def add_historcal_value_actions(self, node_path, attr_name,
-                                    stage_model, truncate_left=False,
-                                    link_to=LINKS.SOURCE, label_fmt=None):
-        """Adds menu actions representing each historical value for the given
-        node_path and attr_name. If truncate_left is True the any characters
-        over the HISTORICAL_MAX_CHARS limit will be removed from the left of the
-        string. Otherwise they will be removed from the right.
-        Default text_mode will result in: "/node.attr  123"
-        :param node_path: String of node path
-        :param attr_name: String of attr name
-        :param stage_model: StageModel
-        :param link_to: LINKS.SOURCE or LINKS.VALUE tells the stage model
-        what data to try and select and focus to
-        :param label_fmt: String ready for formatting
-            i.e.: '{source}.{attr_name}  {value}'
-        Valid format keys are:
-                source
-                attr_name
-                value
-        :param truncate_left: bool
-        :return: None
+        :rtype: list
         """
-        if attr_name != INTERNAL_ATTRS.INSTANCE_PATH:
-            historicals = stage_model.get_historical_opinions(node_path,
-                                                              attr_name)
-        else:
-            historicals = stage_model.get_instance_trace(node_path)
-        if not historicals:
-            action = self.addAction('No Historical Opinions')
-            action.setEnabled(False)
-        if attr_name in INTERNAL_ATTRS.SAVED:
-            attr_name = INTERNAL_ATTRS.as_save_key(attr_name)
-        for historical in historicals:
-            layer, source = historical.get(META_ATTRS.SOURCE)
-            color = stage_model.get_layer_color(layer)
-            val = historical.get(META_ATTRS.VALUE) or ''
-            char_count = len(val)
-            if link_to == self.LINKS.SOURCE:
-                link = source
-            else:
-                link = val
-            if char_count > HISTORICAL_MAX_CHARS:
-                if truncate_left:
-                    val = '...' + val[char_count - HISTORICAL_MAX_CHARS:]
-                else:
-                    val = val[:HISTORICAL_MAX_CHARS] + '...'
-            if label_fmt is None:
-                pref_key = user_dir.USER_PREF.HISTORICAL_LABEL_FORMAT
-                default_fmt = '{source}.{attr_name}  {value}'
-                label_fmt = user_dir.user_prefs.get(pref_key, default_fmt)
-            text = label_fmt.format(source=source, attr_name=attr_name,
-                                    value=val)
-            func = partial(stage_model.select_and_frame, link)
-            action = self.addAction(text, func)
-            action.color = color
+        display = getattr(self.property_editor.main_window,
+                          'display_actions', None)
+        if display is None:
+            return []
+        return [display.raw_action, display.resolve_action,
+                display.cached_action]
+
+    def edit_list(self, attr_name, value, link=None):
+        """Open the list editor on one of the node's attributes, a list,
+        tuple or dict, in place
+        of the one that was open, unless that one has changes, which is
+        brought to the front instead, for its OK or Cancel.
+
+        :param attr_name: the attribute's name
+        :param value: its value, as raw text, or what its token resolves
+            to when it is only one
+        :param link: that token, see ListEditor
+        :rtype: attr_editors.ListEditor
+        """
+        editor = self.property_editor
+        if self.list_editor is not None:
+            if self.list_editor.isVisible() and self.list_editor.changed():
+                # Its changes are not thrown away unseen.
+                self.list_editor.raise_()
+                self.list_editor.activateWindow()
+                return self.list_editor
+            if self.list_editor.isVisible():
+                self.list_editor.reject()
+            self.list_editor.deleteLater()
+        self.list_editor = attr_editors.ListEditor(
+            editor.stage_model, editor.node_path, attr_name, value,
+            parent=editor,
+            line_edit=partial(TokenLineEdit, editor.stage_model,
+                              editor.node_path),
+            text_edit=partial(TokenTextEdit, editor.stage_model,
+                              editor.node_path),
+            view_actions=self.view_actions(), link=link)
+        self.list_editor.show()
+        self.list_editor.raise_()
+        self.list_editor.activateWindow()
+        return self.list_editor
 
 
 class NodePositionSpinbox(QtWidgets.QSpinBox):
@@ -2517,6 +3301,29 @@ def neutral_text():
         _neutral_text.append(bool(user_dir.user_prefs.get(
             user_dir.USER_PREF.NEUTRAL_PROPERTY_TEXT, False)))
     return _neutral_text[0]
+
+
+_stacked_chips = []
+
+
+def stacked_chips():
+    """Whether each row has a chip with a band for every layer that sets
+    its attribute, the one its value comes from at the top, in the row
+    header, with the text as neutral_text has it. Off by default, see View
+    > Options > Stacked Layer Chips, or Preferences > Panels.
+    """
+    if not _stacked_chips:
+        _stacked_chips.append(bool(user_dir.user_prefs.get(
+            user_dir.USER_PREF.STACKED_LAYER_CHIPS, False)))
+    return _stacked_chips[0]
+
+
+def set_stacked_chips(state):
+    """Turn stacked_chips on or off, and remember it."""
+    state = bool(state)
+    del _stacked_chips[:]
+    _stacked_chips.append(state)
+    user_dir.user_prefs[user_dir.USER_PREF.STACKED_LAYER_CHIPS] = state
 
 
 def set_neutral_text(state):

@@ -14,6 +14,40 @@ from nxt_editor import theme, user_dir, vector_icons
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
 
 
+#: The size of the icon of a list's own small buttons, see tool_button.
+TOOL_ICON = 14
+
+
+def tool_button(parent, icon, tip, slot=None):
+    """A small icon button for what a list's items can have done to them,
+    as add, remove and move: flat until the mouse is over it.
+
+    :rtype: QtWidgets.QToolButton
+    """
+    button = QtWidgets.QToolButton(parent)
+    button.setIcon(icon)
+    button.setIconSize(QtCore.QSize(TOOL_ICON, TOOL_ICON))
+    button.setAutoRaise(True)
+    button.setFocusPolicy(QtCore.Qt.NoFocus)
+    button.setToolTip(tip)
+    if slot is not None:
+        button.clicked.connect(slot)
+    return button
+
+
+def push_button(parent, text, tip, slot):
+    """A dialog's own button, beside its OK and Cancel. Return in the
+    dialog never presses it, as it is not the dialog's default.
+
+    :rtype: QtWidgets.QPushButton
+    """
+    button = QtWidgets.QPushButton(text, parent)
+    button.setToolTip(tip)
+    button.setAutoDefault(False)
+    button.clicked.connect(slot)
+    return button
+
+
 class FilePathPrefEditor(QtWidgets.QDialog):
     """A dialog that defaults to existing value for a given preference key,
     provides a interface to pick a new file, and holds a value until

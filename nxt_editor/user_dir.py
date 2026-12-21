@@ -35,9 +35,12 @@ USER_PREFS_PATH = os.path.join(PREF_DIR, 'prefs.json')
 EDITOR_CACHE_PATH = os.path.join(PREF_DIR, 'editor_cache')
 BREAKPOINT_FILE = os.path.join(PREF_DIR, 'breakpoints')
 SKIPPOINT_FILE = os.path.join(PREF_DIR, 'skippoints')
+LINE_SKIPPOINT_FILE = os.path.join(PREF_DIR, 'line_skippoints')
+LINE_BREAKPOINT_FILE = os.path.join(PREF_DIR, 'line_breakpoints')
 HOTKEYS_PREF = os.path.join(PREF_DIR, 'hotkeys.json')
 MAX_RECENT_FILES = 10
-JSON_PREFS = [USER_PREFS_PATH, BREAKPOINT_FILE, SKIPPOINT_FILE, HOTKEYS_PREF]
+JSON_PREFS = [USER_PREFS_PATH, BREAKPOINT_FILE, SKIPPOINT_FILE,
+              LINE_SKIPPOINT_FILE, LINE_BREAKPOINT_FILE, HOTKEYS_PREF]
 broken_files = {}
 # Errors a half written or damaged pickle can raise while loading.
 PICKLE_LOAD_ERRORS = (pickle.UnpicklingError, EOFError, ValueError,
@@ -174,7 +177,8 @@ class USER_PREF():
     SKIP_INITIAL_BREAK = 'skip_initial_breakpoint'
     # Runs go straight through every breakpoint, which are kept as they are.
     IGNORE_BREAKS = 'ignore_breakpoints'
-    HISTORICAL_LABEL_FORMAT = 'historical_label_format'
+    # The Property Editor's columns hidden, see property_columns.
+    PROPERTY_HIDDEN_COLUMNS = 'property_editor_hidden_columns'
     NODE_TOOLTIPS = 'node_tooltips'
     GRID_SNAP = 'snap_to_grid'
     RECOMP_PREF = 'recomp_wt_exec'
@@ -197,6 +201,8 @@ class USER_PREF():
     CE_COMPLETE_HOST = 'code_editor_complete_host'
     CE_COMPLETE_JEDI = 'code_editor_complete_jedi'
     DING = 'ding'
+    # How far a run has got, at the bottom of the window, see run_progress.
+    RUN_PROGRESS = 'show_run_progress'
     # Offer to reload layer files changed on disk when the editor comes
     # back to the front.
     CHECK_DISK_CHANGES = 'check_files_changed_on_disk'
@@ -209,6 +215,12 @@ class USER_PREF():
     # Property Editor rows in neutral text, the layer as a color beside
     # them, rather than in their layer's color.
     NEUTRAL_PROPERTY_TEXT = 'neutral_property_text'
+    # Values edited by their type in the Property Editor: check boxes,
+    # number fields and the list editor. Off, every value is typed.
+    EDIT_VALUES_BY_TYPE = 'edit_values_by_type'
+    # A layer chip at each Property Editor row, a band for every layer
+    # that sets the attribute, stacked top down. Off by default.
+    STACKED_LAYER_CHIPS = 'stacked_layer_chips'
     # The Instance View's toggles.
     INSTANCE_VIEW_FOLLOW = 'instance_view_follow'
     INSTANCE_VIEW_SYNC = 'instance_view_sync'
@@ -578,6 +590,10 @@ user_prefs = JsonPref(USER_PREFS_PATH)
 hotkeys = JsonPref(HOTKEYS_PREF)
 breakpoints = JsonPref(BREAKPOINT_FILE)
 skippoints = JsonPref(SKIPPOINT_FILE)
+# {graph file: {node path: [line, ...]}}, see nxt.line_skips and
+# nxt.debugger.
+line_skippoints = JsonPref(LINE_SKIPPOINT_FILE)
+line_breakpoints = JsonPref(LINE_BREAKPOINT_FILE)
 editor_cache = PicklePref(EDITOR_CACHE_PATH)
 editor_cache.set_handler(USER_PREF.LAST_OPEN, LastOpenedHandler)
 # TODO as a session starts(or ends?), let's create a symlink to

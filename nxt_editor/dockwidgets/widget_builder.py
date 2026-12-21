@@ -371,9 +371,15 @@ class WidgetBuilder(DockWidgetBase):
         model = self.stage_model
         comp = model.comp_layer
         generation = model.comp_generation
+        # A comp changed in place, not built again, is still the one
+        # looked through, so the nodes the edit changed are all to check.
+        builds = model.comp_stamp()[0]
         cached = self._window_scans.get(model.uid)
-        if cached is not None and cached[0] == generation and changed_paths:
+        if (cached is not None and changed_paths and
+                (cached[0] == generation or cached[2] == builds)):
             window_nodes = cached[1]
+            self._window_scans[model.uid] = (generation, window_nodes,
+                                             builds)
             for path in changed_paths:
                 node_path, _ = nxt_path.path_attr_partition(path)
                 has_window = (comp.lookup(node_path) is not None and
@@ -389,7 +395,7 @@ class WidgetBuilder(DockWidgetBase):
             local_attrs = model.get_node_local_attr_names(node_path, comp)
             if WINDOW_ATTR in local_attrs:
                 window_nodes.append(node_path)
-        self._window_scans[model.uid] = (generation, window_nodes)
+        self._window_scans[model.uid] = (generation, window_nodes, builds)
         return window_nodes
 
     def get_window_node_path(self, changed_paths=None):

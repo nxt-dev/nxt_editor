@@ -17,6 +17,7 @@ from . import colors, theme
 from nxt.stage import INTERNAL_ATTRS
 from .label_edit import NameEditDialog
 from .user_dir import USER_PREF, user_prefs
+from .stage_model import LINE_BREAKS, LINE_POINT_KINDS, LINE_SKIPS
 
 
 logger = logging.getLogger(nxt_editor.LOGGER_NAME)
@@ -40,6 +41,8 @@ _PLUG_BOUNDS = {}
 
 
 class NodeGraphicsItem(QtWidgets.QGraphicsObject):
+    # How far apart the line point marks on the title bar are.
+    CODE_POINT_STEP = 13
     """The graphics item used to represent nodes in the graph. Contains
     instances of NodeGraphicsPlug for each attribute on the associated node.
     Contains functionality for arranging children into stacks.
@@ -98,6 +101,9 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
         self.is_real = True
         self.attr_dots = [False, False, False]
         self.error_list = []
+        # {kind: [line, ...]} for the kinds of line point the node's code
+        # has, see refresh_code_points.
+        self.code_points = {}
         self.error_item = None
         self.is_build_focus = False
         self.header_text = theme.color(theme.NODE_TEXT)
@@ -537,6 +543,12 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
         width = self.max_width - 40 - self.chips_width()
         if self.error_list:
             width -= 20
+        width -= self.code_points_width()
+        if self.code_points and lod > MIN_LOD:
+            right = self.max_width - 22 - self.chips_width()
+            if self.error_list:
+                right -= 26
+            self.draw_code_points(painter, right)
         # Light or dark, whichever reads on this layer's color.
         text_color = QtGui.QColor(self.header_text)
         if not self.node_enabled:
@@ -601,6 +613,7 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
         :type painter: QtGui.QPainter
         """
         card = self.card_path()
+        self.calculate_attribute_looks()
         for attr_name in self.user_attr_names:
             # draw bg rect, inside the card's rounded corners
             attr_details = self._attribute_draw_details[attr_name]
@@ -673,58 +686,16 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
         """Calculate position of all known attr names. Details stored in
         self._attribute_draw_details. Public interface to get details is split
         into two functions, get_attr_in_pos and get_attr_out_pos.
+
+        An attribute's plugs are where its row is, see attr_row_y, and how
+        it looks is worked out when the node is next painted, see
+        calculate_attribute_looks: a big graph shown with its attributes
+        has hundreds of thousands of them.
         """
         self._attribute_draw_details = OrderedDict()
-        index = -1
-        comp_layer = self.model.comp_layer
-        for attr_name in self.user_attr_names:
-            index += 1
-            draw_details = {}
-            # sizes
-            rect_y = self.title_rect_height + index * self.attr_rect_height
-            rect_midpoint = rect_y + (self.attr_rect_height / 2)
-            draw_details['text_height'] = rect_y
-            draw_details['bg_rect'] = QtCore.QRectF(0, rect_y, self.max_width,
-                                                    self.attr_rect_height)
-            # positions
-            draw_details['in_pos'] = QtCore.QPointF(self.attr_plug_side_margin,
-                                                    rect_midpoint)
-            out_x = self.max_width - self.attr_plug_side_margin
-            draw_details['out_pos'] = QtCore.QPointF(out_x, rect_midpoint)
-            # background color
-            color = self.model.get_node_attr_color(self.node_path, attr_name,
-                                                   comp_layer)
-            # The body, with a hint of the attribute's color, alternating
-            # so rows are easy to follow across.
-            body = theme.NODE_BODY
-            if index % 2:
-                body = theme.mix(body, '#ffffff', 0.025)
-            bg_color = theme.mix(body, QtGui.QColor(color), 0.18)
-            bg_color = bg_color.darker(self.dim_factor)
-            if not self.is_real:
-                bg_color.setAlphaF(self.color_alpha)
-            draw_details['bg_color'] = bg_color
-            # plug color
-            type_ = self.model.get_node_attr_type(self.node_path, attr_name,
-                                                  comp_layer)
-            draw_details['plug_color'] = colors.ATTR_COLORS.get(type_,
-                                                                QtCore.Qt.gray)
-            # title color
-            attr_is_instance = self.model.node_attr_is_instance(self.node_path,
-                                                                attr_name,
-                                                                comp_layer)
-            if attr_is_instance:
-                title_color = theme.color(theme.TEXT_FAINT)
-            else:
-                title_color = theme.color(theme.TEXT_DIM).darker(
-                    self.dim_factor)
-            draw_details['title_color'] = title_color
-            # font
-            font = theme.font(theme.NODE_ATTR_PX, italic=attr_is_instance,
-                              mono=theme.NODE_MONO)
-            draw_details['title_font'] = font
-
-            self._attribute_draw_details[attr_name] = draw_details
+        self._attr_rows = {name: index
+                           for index, name in enumerate(self.user_attr_names)}
+        self._attr_looks_due = True
         # Internal Attrs
         # Exec
         draw_details = {}
@@ -746,6 +717,64 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
         draw_details['plug_color'] = QtGui.QColor(QtCore.Qt.gray)
         inst_attr = nxt_node.INTERNAL_ATTRS.INSTANCE_PATH
         self._attribute_draw_details[inst_attr] = draw_details
+
+    def calculate_attribute_looks(self):
+        """Work out how each attribute looks: its row's color, its plug's,
+        and its name's color and font, if not done since its attributes
+        were last worked out.
+
+        Only when the node is painted, as a node out of view never needs
+        them: they take its type, its layer's color and whether it is
+        instanced, for each attribute, and showing the attributes of a big
+        graph worked them out for every node in it.
+        """
+        if not getattr(self, '_attr_looks_due', False):
+            return
+        self._attr_looks_due = False
+        comp_layer = self.model.comp_layer
+        # Once for the node, not for each attribute: working them out goes
+        # up the node's whole instance chain.
+        instanced = set()
+        if self.user_attr_names:
+            instanced = set(self.model.get_node_instanced_attr_names(
+                self.node_path, comp_layer))
+        for index, attr_name in enumerate(self.user_attr_names):
+            rect_y = self.title_rect_height + index * self.attr_rect_height
+            draw_details = {
+                'text_height': rect_y,
+                'bg_rect': QtCore.QRectF(0, rect_y, self.max_width,
+                                         self.attr_rect_height)}
+            self._attribute_draw_details[attr_name] = draw_details
+            # background color
+            color = self.model.get_node_attr_color(self.node_path, attr_name,
+                                                   comp_layer)
+            # The body, with a hint of the attribute's color, alternating
+            # so rows are easy to follow across.
+            body = theme.NODE_BODY
+            if index % 2:
+                body = theme.mix(body, '#ffffff', 0.025)
+            bg_color = theme.mix(body, QtGui.QColor(color), 0.18)
+            bg_color = bg_color.darker(self.dim_factor)
+            if not self.is_real:
+                bg_color.setAlphaF(self.color_alpha)
+            draw_details['bg_color'] = bg_color
+            # plug color
+            type_ = self.model.get_node_attr_type(self.node_path, attr_name,
+                                                  comp_layer)
+            draw_details['plug_color'] = colors.ATTR_COLORS.get(type_,
+                                                                QtCore.Qt.gray)
+            # title color
+            attr_is_instance = attr_name in instanced
+            if attr_is_instance:
+                title_color = theme.color(theme.TEXT_FAINT)
+            else:
+                title_color = theme.color(theme.TEXT_DIM).darker(
+                    self.dim_factor)
+            draw_details['title_color'] = title_color
+            # font
+            draw_details['title_font'] = theme.font(
+                theme.NODE_ATTR_PX, italic=attr_is_instance,
+                mono=theme.NODE_MONO)
 
     def get_selection_rect(self):
         """used by boundingRect and draw_border."""
@@ -823,6 +852,7 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
         self.exec_out_plug._refresh_from_model()
         self._update_collapse()
         self.error_list = self.model.get_node_error(node_path, comp)
+        self.refresh_code_points(update=False)
         self.update_fonts()
         # update exec plugs
         # update attributes
@@ -845,6 +875,10 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
         else:
             attr_names = []
         removed_attr_names = set(self.user_attr_names).difference(attr_names)
+        if len(attr_names) != len(self.user_attr_names):
+            # The node's size follows its rows, see boundingRect. Told
+            # first, Qt repaints all of it, not only where it was before.
+            self.prepareGeometryChange()
         self.user_attr_names = sorted(attr_names)
 
         for removed_name in removed_attr_names:
@@ -887,6 +921,45 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
 
         self.update()
 
+    def refresh_code_points(self, update=True):
+        """Read the node's line breakpoints and line skip points, shown on
+        its title bar, see draw_code_points."""
+        self.code_points = {}
+        for kind in LINE_POINT_KINDS:
+            lines = self.model.get_code_points(kind, self.node_path)
+            if lines:
+                self.code_points[kind] = lines
+        if update:
+            self.update()
+
+    def code_points_width(self):
+        """How much of the title bar the line point marks take."""
+        if not self.code_points:
+            return 0
+        return len(self.code_points) * self.CODE_POINT_STEP + 4
+
+    def draw_code_points(self, painter, right):
+        """A red dot when the node's code has line breakpoints and an
+        orange bar when it has line skip points, as in the Code Editor's
+        line numbers, ending at right."""
+        y = self.title_rect_height / 2.0
+        x = right - self.CODE_POINT_STEP / 2.0
+        painter.save()
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        painter.setPen(QtGui.QPen(QtGui.QColor(0, 0, 0, 120), 1))
+        for kind in (LINE_SKIPS, LINE_BREAKS):
+            if kind not in self.code_points:
+                continue
+            if kind == LINE_BREAKS:
+                painter.setBrush(colors.BREAK_COLOR)
+                painter.drawEllipse(QtCore.QPointF(x, y), 4, 4)
+            else:
+                painter.setBrush(colors.SKIP_COLOR)
+                painter.drawRoundedRect(QtCore.QRectF(x - 5, y - 2, 10, 4),
+                                        2, 2)
+            x -= self.CODE_POINT_STEP
+        painter.restore()
+
     def update_plugs(self):
         self.calculate_attribute_draw_details()
         self.update()
@@ -914,7 +987,17 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
         title = self.elided_text(getattr(node, INTERNAL_ATTRS.NAME),
                                  column_1_width + column_2_width).upper()
         table = self.table_format(node_data, column_1_width, column_2_width)
-        return title + '\n' + table
+        return title + '\n' + table + self.code_points_tip()
+
+    def code_points_tip(self):
+        """The lines of the node's code with line points, for its tooltip."""
+        lines = []
+        for kind, numbers in sorted(self.code_points.items()):
+            name = ('Line breakpoints' if kind == LINE_BREAKS
+                    else 'Line skip points')
+            lines.append('{} on line(s) {}'.format(
+                name, ', '.join(str(n) for n in numbers)))
+        return ''.join('\n' + line for line in lines)
 
     @staticmethod
     def table_format(data, col_1_width, col_2_width):
@@ -1023,6 +1106,15 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
         if prev_child:
             self.stack_height = y + prev_child.stack_height
 
+    def attr_row_y(self, attr_name):
+        """The middle of a shown attribute's row, where its plugs are, or
+        None when it is not shown."""
+        index = getattr(self, '_attr_rows', {}).get(attr_name)
+        if index is None:
+            return None
+        return (self.title_rect_height + index * self.attr_rect_height +
+                self.attr_rect_height / 2.0)
+
     def get_attr_in_pos(self, attr_name, scene=True):
         """Get the position of given attr's input graphic, optionally in
         screen coordinates.
@@ -1033,10 +1125,14 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
         :type scene: bool, defautls to True
         :return: Position of the attr in pin.
         """
-        details = self._attribute_draw_details.get(attr_name)
-        if not details:
-            return
-        pos = self._attribute_draw_details[attr_name]['in_pos']
+        y = self.attr_row_y(attr_name)
+        if y is not None:
+            pos = QtCore.QPointF(self.attr_plug_side_margin, y)
+        else:
+            details = self._attribute_draw_details.get(attr_name)
+            if not details or 'in_pos' not in details:
+                return
+            pos = details['in_pos']
         if not scene:
             return pos
         return self.mapToScene(pos)
@@ -1052,10 +1148,15 @@ class NodeGraphicsItem(QtWidgets.QGraphicsObject):
 
         :return: Position of the attr out pin.
         """
-        details = self._attribute_draw_details.get(attr_name)
-        if not details:
-            return
-        pos = self._attribute_draw_details[attr_name]['out_pos']
+        y = self.attr_row_y(attr_name)
+        if y is not None:
+            pos = QtCore.QPointF(self.max_width - self.attr_plug_side_margin,
+                                 y)
+        else:
+            details = self._attribute_draw_details.get(attr_name)
+            if not details or 'out_pos' not in details:
+                return
+            pos = details['out_pos']
         if not scene:
             return pos
         return self.mapToScene(pos)

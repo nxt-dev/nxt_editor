@@ -418,6 +418,14 @@ class AppActions(NxtActionContainer):
             'instances from and those that instance it.')
         self.available_without_model.append(self.instance_view_action)
 
+        self.variables_view_action = NxtAction(text='Variables', parent=self)
+        self.variables_view_action.setCheckable(True)
+        self.variables_view_action.setShortcutContext(context)
+        self.variables_view_action.setWhatsThis(
+            "Toggle Variables, the values a node's code can see where it "
+            "is stopped at a line breakpoint.")
+        self.available_without_model.append(self.variables_view_action)
+
         # Hotkeys, a section of Preferences.
         self.hotkey_editor_action = NxtAction(text='Hotkey Editor',
                                               parent=self)
@@ -648,6 +656,7 @@ class AppActions(NxtActionContainer):
                                      self.stage_view_action,
                                      self.outliner_action,
                                      self.instance_view_action,
+                                     self.variables_view_action,
                                      self.hotkey_editor_action,
                                      self.workflow_tools_action,
                                      self.ai_assistant_action,
@@ -1530,7 +1539,8 @@ class DisplayActions(NxtActionContainer):
         self.raw_action = NxtAction(text='Raw View', parent=self)
         self.raw_action.setShortcut('Q')
         self.raw_action.setShortcutContext(QtCore.Qt.WindowShortcut)
-        self.raw_action.setToolTip('Toggle editor view')
+        self.raw_action.setToolTip(
+            'Raw View (Q): values as they are typed, tokens and all')
         self.raw_action.setWhatsThis('Displays raw editor values for this tab.')
         self.raw_action.setCheckable(True)
         self.ag_data_state.addAction(self.raw_action)
@@ -1545,7 +1555,8 @@ class DisplayActions(NxtActionContainer):
                                         parent=self)
         self.resolve_action.setShortcut('W')
         self.resolve_action.setShortcutContext(QtCore.Qt.WindowShortcut)
-        self.resolve_action.setToolTip('Toggle resolved view')
+        self.resolve_action.setToolTip(
+            'Resolved View (W): values with their tokens resolved')
         self.resolve_action.setWhatsThis('Displays resolved values for this '
                                          'tab.')
         self.resolve_action.setCheckable(True)
@@ -1561,7 +1572,8 @@ class DisplayActions(NxtActionContainer):
                                        parent=self)
         self.cached_action.setShortcut('E')
         self.cached_action.setShortcutContext(QtCore.Qt.WindowShortcut)
-        self.cached_action.setToolTip('Toggle cached view')
+        self.cached_action.setToolTip(
+            'Cached View (E): values as the last build left them')
         self.cached_action.setWhatsThis('Displays cached values for this '
                                         'tab.')
         self.cached_action.setCheckable(True)
@@ -1969,8 +1981,50 @@ class StageViewActions(NxtActionContainer):
                 user_dir.USER_PREF.NEUTRAL_PROPERTY_TEXT, False)))
         self.neutral_property_text_action.toggled.connect(
             toggle_neutral_property_text)
+
+        def toggle_values_by_type(state):
+            from nxt_editor.dockwidgets import attr_editors, property_editor
+            attr_editors.set_by_type(state)
+            editor = getattr(self.main_window, 'property_editor', None)
+            if editor is not None:
+                property_editor.refresh_neutral_text(editor)
+        self.values_by_type_action = NxtAction(
+            text='Edit Values by Type', parent=self)
+        self.values_by_type_action.setWhatsThis(
+            "Edit the Property Editor's values by their type: True and "
+            'False with a check box, numbers with arrows to step them, '
+            'and lists in a list of their items. Off, every value is '
+            'typed as text.')
+        self.values_by_type_action.setCheckable(True)
+        self.values_by_type_action.setChecked(bool(
+            user_dir.user_prefs.get(
+                user_dir.USER_PREF.EDIT_VALUES_BY_TYPE, True)))
+        self.values_by_type_action.toggled.connect(toggle_values_by_type)
+
+        def toggle_stacked_layer_chips(state):
+            from nxt_editor.dockwidgets import property_editor
+            property_editor.set_stacked_chips(state)
+            editor = getattr(self.main_window, 'property_editor', None)
+            if editor is not None:
+                property_editor.refresh_neutral_text(editor)
+        self.stacked_layer_chips_action = NxtAction(
+            text='Stacked Layer Chips', parent=self)
+        self.stacked_layer_chips_action.setWhatsThis(
+            "Show a chip at each of the Property Editor's attributes with "
+            'a band of color for every layer that sets or overrides it, '
+            'the layer its value comes from at the top. Hover it for the '
+            'layers and their values. Off, the chip and the text are as '
+            'Neutral Property Text has them.')
+        self.stacked_layer_chips_action.setCheckable(True)
+        self.stacked_layer_chips_action.setChecked(bool(
+            user_dir.user_prefs.get(
+                user_dir.USER_PREF.STACKED_LAYER_CHIPS, False)))
+        self.stacked_layer_chips_action.toggled.connect(
+            toggle_stacked_layer_chips)
         self.action_display_order = [self.tooltip_action,
                                      self.neutral_property_text_action,
+                                     self.stacked_layer_chips_action,
+                                     self.values_by_type_action,
                                      self.frame_all_action,
                                      self.frame_selection_action,
                                      self.isolate_action,
@@ -2210,6 +2264,36 @@ class ExecuteActions(NxtActionContainer):
         self.clear_breaks_action.triggered.connect(clear_breaks)
         self.clear_breaks_action.setIcon(
             vector_icons.svg('clear_breakpoints', hover=vector_icons.BLUE))
+        self.clear_breaks_action.setWhatsThis(
+            'Take every breakpoint off, those on nodes and those on lines of '
+            'their code.')
+        # clear skip points
+        self.clear_skips_action = NxtAction(text='Clear All Skip Points',
+                                            parent=self)
+        self.clear_skips_action.setWhatsThis(
+            'Take every skip point off, those on nodes and those on lines of '
+            'their code.')
+        self.clear_skips_action.setAutoRepeat(False)
+        self.clear_skips_action.triggered.connect(
+            lambda: self.main_window.model.clear_skippoints())
+        # Everything that stops or skips the selected nodes: their own
+        # break and skip points and those on lines of their code.
+        self.clear_points_action = NxtAction(
+            text='Clear Break and Skip Points', parent=self)
+        self.clear_points_action.setWhatsThis(
+            'Take the breakpoints and skip points off the selected node(s), '
+            'and off the lines of their code.')
+        self.clear_points_action.setAutoRepeat(False)
+
+        def clear_points():
+            model = self.main_window.model
+            paths = model.get_selected_nodes()
+            if not paths:
+                logger.info('Select the nodes to clear break and skip points '
+                            'from.')
+                return
+            model.clear_points(paths)
+        self.clear_points_action.triggered.connect(clear_points)
         # Ignore breakpoints, without taking them off. Read as a run goes,
         # so it can be flipped while a build is paused at one.
         self.ignore_breaks_action = BoolUserPrefAction(
@@ -2334,6 +2418,28 @@ class ExecuteActions(NxtActionContainer):
         self.step_build_action.triggered.connect(step)
         self.step_build_action.setIcon(vector_icons.svg(
             'step_forward', hover=vector_icons.BLUE))
+        self.step_build_action.setWhatsThis(
+            'Run the next node. Stopped at a line of code, run that line '
+            'and stop at the next.')
+        # Through code stopped at a line, see nxt.debugger.
+        self.step_into_action = NxtAction(text='Step Into', parent=self)
+        self.step_into_action.setWhatsThis(
+            'Stopped at a line of code, step into the function it calls. '
+            'Waiting before a node, stop at its first line.')
+        self.step_into_action.setAutoRepeat(False)
+        self.step_into_action.triggered.connect(
+            lambda: self.main_window.model.step_into())
+        self.step_into_action.setIcon(vector_icons.svg(
+            'step_into', hover=vector_icons.BLUE))
+        self.step_out_action = NxtAction(text='Step Out', parent=self)
+        self.step_out_action.setWhatsThis(
+            'Stopped at a line of code, run the rest of the function, or '
+            'node, it is in and stop at the next line after.')
+        self.step_out_action.setAutoRepeat(False)
+        self.step_out_action.triggered.connect(
+            lambda: self.main_window.model.step_out())
+        self.step_out_action.setIcon(vector_icons.svg(
+            'step_out', hover=vector_icons.BLUE))
 
         def clear_cache():
             self.main_window.model.clear_cache()
@@ -2344,6 +2450,29 @@ class ExecuteActions(NxtActionContainer):
         self.clear_cache_action.setToolTip('Clear Cache Now')
         self.clear_cache_action.triggered.connect(clear_cache)
         self.clear_cache_action.setShortcutContext(QtCore.Qt.WindowShortcut)
+        # Build states: what a build has done, saved to carry on from.
+        self.save_build_state_action = NxtAction('Save Build State...',
+                                                 parent=self)
+        self.save_build_state_action.setToolTip(
+            'Save what the build has done so far to a file')
+        self.save_build_state_action.setWhatsThis(
+            'Saves what the build has done so far: the values its code set '
+            'on nodes and STAGE, its global variables and the cached '
+            'values. Load it later to carry on from there, even after '
+            'closing nxt. What the build did in the host, a Maya scene '
+            'for instance, is not in it: save the scene as well.')
+        self.save_build_state_action.triggered.connect(
+            lambda: self.main_window.save_build_state())
+        self.load_build_state_action = NxtAction('Load Build State...',
+                                                 parent=self)
+        self.load_build_state_action.setToolTip(
+            'Load a saved build state, to carry on from it')
+        self.load_build_state_action.setWhatsThis(
+            'Loads a build state saved with Save Build State. The next '
+            'build, from whichever start point or node you choose, carries '
+            'on from it, with the graph as it is now.')
+        self.load_build_state_action.triggered.connect(
+            lambda: self.main_window.load_build_state())
         # Toggle workflow tools recomping
         self.wt_recomp_action = NxtAction(text='Workflow Tools Always Recomp',
                                           parent=self)
@@ -2357,6 +2486,19 @@ class ExecuteActions(NxtActionContainer):
             recomp_checked = self.wt_recomp_action.isChecked()
             user_dir.user_prefs[pref_key] = recomp_checked
         self.wt_recomp_action.toggled.connect(toggle_wt_recomp)
+        # Build a list of graphs, each in a new scene of the host
+        self.batch_build_action = NxtAction(text='Batch Build...',
+                                            parent=self)
+        self.batch_build_action.setWhatsThis(
+            'Build a list of graphs one after another in this session, '
+            'each in a new scene of the host, and save every scene to one '
+            'folder.')
+        self.batch_build_action.setToolTip(
+            'Batch Build: build several graphs, each in a new scene')
+        self.batch_build_action.triggered.connect(
+            lambda _=False: self.main_window.open_batch_builder())
+        self.batch_build_action.setShortcutContext(QtCore.Qt.WindowShortcut)
+        self.available_without_model.append(self.batch_build_action)
         # RPC
         self.startup_rpc_action = NxtAction('Startup RPC server', parent=self)
         self.startup_rpc_action.setWhatsThis('Starts RPC (if none is running)')
@@ -2408,6 +2550,8 @@ class ExecuteActions(NxtActionContainer):
                                      self.ignore_breaks_action,
                                      self.wt_recomp_action,
                                      self.clear_cache_action,
+                                     self.save_build_state_action,
+                                     self.load_build_state_action,
                                      self.enable_cmd_port_action,
                                      self.startup_rpc_action,
                                      self.shutdown_rpc_action]
@@ -2483,6 +2627,22 @@ class CodeEditorActions(NxtActionContainer):
                                            'under the cursor, to the line, to '
                                            'everything.')
         self.expand_selection.setShortcut('Ctrl+D')
+        # line breakpoints, see nxt.debugger, and line skip points, see
+        # nxt.line_skips
+        self.toggle_line_break_action = NxtAction('Toggle Line Breakpoint',
+                                                  parent=self)
+        self.toggle_line_break_action.setWhatsThis(
+            'Stop at the selected line(s) when the node runs, or not. '
+            'Clicking a line number does the same.')
+        self.toggle_line_break_action.setAutoRepeat(False)
+        self.toggle_line_break_action.setShortcut('F9')
+        self.toggle_line_skip_action = NxtAction('Toggle Line Skip Point',
+                                                 parent=self)
+        self.toggle_line_skip_action.setWhatsThis(
+            'Skip the selected line(s) when the node runs, or run them '
+            'again. Shift+click a line number does the same.')
+        self.toggle_line_skip_action.setAutoRepeat(False)
+        self.toggle_line_skip_action.setShortcut('Ctrl+Shift+X')
         # folding, which only changes what is on show, never the code
         self.fold_block_action = NxtAction('Fold Block', parent=self)
         self.fold_block_action.setWhatsThis('Fold away the indented block '

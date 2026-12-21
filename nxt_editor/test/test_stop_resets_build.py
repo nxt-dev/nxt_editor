@@ -87,12 +87,22 @@ class StopResetsTheBuild(unittest.TestCase):
         return list(self.view.build_model.nodes or [])
 
     def stop_soon(self):
-        """Press Stop while the first node is running."""
+        """Press Stop while the first node is running.
+
+        The wait starts once the build does, so a slow machine taking a
+        while to start it does not press Stop before anything runs.
+        """
         def stop():
             self.at_stop = (self.model.executing,
                             self.view.starts_combo.currentText())
             self.view.stop_button.pressed.emit()
-        QtCore.QTimer.singleShot(150, stop)
+
+        def started(executing):
+            if executing and self.at_stop is None and not self.waiting:
+                self.waiting = True
+                QtCore.QTimer.singleShot(150, stop)
+        self.waiting = False
+        self.model.executing_changed.connect(started)
 
     def settle(self):
         for _ in range(20):

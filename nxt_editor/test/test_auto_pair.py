@@ -55,7 +55,11 @@ class AutoPair(unittest.TestCase):
 
     def type(self, text, modifiers=QtCore.Qt.NoModifier):
         for char in text:
-            key = KEYS.get(char) or QtGui.QKeySequence(char)[0].key()
+            key = KEYS.get(char)
+            if not key:
+                first = QtGui.QKeySequence(char)[0]
+                # Qt 5 gives the key as an int.
+                key = getattr(first, 'key', lambda: first)()
             event = QtGui.QKeyEvent(QtCore.QEvent.KeyPress, key, modifiers,
                                     char)
             self.editor.keyPressEvent(event)

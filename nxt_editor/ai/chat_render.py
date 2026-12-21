@@ -11,6 +11,7 @@ attribute paths of the open graph, and files and folders that are there.
 """
 # Builtin
 import datetime
+import functools
 import html
 import io
 import keyword
@@ -84,6 +85,79 @@ def _string_html(text, css):
     for i, piece in enumerate(_NXT_TOKEN.split(text)):
         parts.append(_span(piece, _style('${}') if i % 2 else css))
     return ''.join(parts)
+
+
+# Boxes
+# A colored box with room around what is in it, as each message and each
+# block of code is. In HTML it is a table of one cell, so it shows the
+# same anywhere. The chat lays a table out several times over, so it puts
+# a box in as a frame instead, which is laid out once, see boxes.
+_BOX = ('<table width="100%" cellpadding="{padding}" cellspacing="0" '
+        'style="background-color:{background}; margin-top:{top}px; '
+        'margin-bottom:{bottom}px"><tr><td>')
+_BOX_OPEN = re.compile(
+    r'<table width="100%" cellpadding="(\d+)" cellspacing="0" '
+    r'style="background-color:([^;"]+); margin-top:(\d+)px; '
+    r'margin-bottom:(\d+)px"><tr><td>')
+_BOX_END = '</td></tr></table>'
+_TABLE_TAG = re.compile(r'<table\b|</table>')
+
+
+def box(inner, background, top=0, bottom=8, padding=8):
+    """inner, as HTML, in a box of the background color."""
+    return _BOX.format(padding=padding, background=background, top=top,
+                       bottom=bottom) + inner + _BOX_END
+
+
+class Box(object):
+    """A box, as found by boxes."""
+    __slots__ = ('background', 'padding', 'top', 'bottom', 'parts')
+
+    def __init__(self, background, padding, top, bottom):
+        self.background = background
+        self.padding = padding
+        self.top = top
+        self.bottom = bottom
+        #: What is in it, as given by boxes.
+        self.parts = []
+
+
+def boxes(text):
+    """The boxes in HTML, see box, and the HTML around them: a list of
+    HTML and Boxes, each Box with its own. Any other table stays in the
+    HTML it is in."""
+    found = []
+    # The box being read into, with how many other tables are open in it.
+    stack = [[found, 0]]
+    last = 0
+    for match in _TABLE_TAG.finditer(text):
+        parts, other_tables = stack[-1]
+        if match.group(0) == '</table>':
+            if other_tables:
+                stack[-1][1] -= 1
+                continue
+            end = match.end() - len(_BOX_END)
+            if len(stack) == 1 or text[end:match.end()] != _BOX_END:
+                continue
+            if end > last:
+                parts.append(text[last:end])
+            stack.pop()
+            last = match.end()
+            continue
+        opened = _BOX_OPEN.match(text, match.start())
+        if opened is None:
+            stack[-1][1] += 1
+            continue
+        if match.start() > last:
+            parts.append(text[last:match.start()])
+        padding, background, top, bottom = opened.groups()
+        new = Box(background, int(padding), int(top), int(bottom))
+        parts.append(new)
+        stack.append([new.parts, 0])
+        last = opened.end()
+    if last < len(text):
+        stack[-1][0].append(text[last:])
+    return found
 
 
 def highlight_python(code):
@@ -166,6 +240,9 @@ def highlight_json(code):
     return ''.join(out)
 
 
+# Coloring code is most of the time a chat takes to show, and the same
+# blocks are shown again and again, as a reply comes in or a chat opens.
+@functools.lru_cache(maxsize=512)
 def code_block(code, language=''):
     language = (language or '').strip().lower()
     if language in ('python', 'py', ''):
@@ -181,11 +258,9 @@ def code_block(code, language=''):
     if label:
         head = ('<div style="color:{}; font-size:small">{}</div>'.format(
             COLORS['code_label'], html.escape(label)))
-    return ('<table width="100%" cellpadding="8" cellspacing="0" '
-            'style="background-color:{bg}; margin-top:4px; '
-            'margin-bottom:4px"><tr><td>{head}<pre style="font-family:{mono};'
-            ' margin:0">{body}</pre></td></tr></table>').format(
-                bg=COLORS['code_bg'], head=head, mono=MONO, body=body)
+    return box('{head}<pre style="font-family:{mono}; margin:0">{body}</pre>'
+               .format(head=head, mono=MONO, body=body),
+               COLORS['code_bg'], top=4, bottom=4)
 
 
 # Links to places
@@ -473,12 +548,9 @@ def _block(name, name_color, background, body, when=None):
     if when:
         stamp = ('&nbsp;&nbsp;<span style="color:{}; font-weight:normal">'
                  '{}</span>').format(COLORS['time'], clock(when))
-    return ('<table width="100%" cellpadding="8" cellspacing="0" '
-            'style="background-color:{}; margin-bottom:8px"><tr><td>'
-            '<div style="color:{}; font-weight:bold; font-size:small">{}{}'
-            '</div>{}</td></tr></table>').format(background, name_color,
-                                                 html.escape(name), stamp,
-                                                 body)
+    return box('<div style="color:{}; font-weight:bold; font-size:small">{}{}'
+               '</div>{}'.format(name_color, html.escape(name), stamp, body),
+               background)
 
 
 def changes_html(message, links=None):

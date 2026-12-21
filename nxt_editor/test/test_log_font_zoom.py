@@ -18,11 +18,12 @@ app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 from nxt_editor import stage_model  # noqa: E402
 from nxt_editor.constants import FONTS, points_to_px  # noqa: E402
 from nxt_editor.main_window import MainWindow  # noqa: E402
+from nxt_editor.test import to_screen  # noqa: E402
 
 
 def wheel(widget, turned, modifiers=QtCore.Qt.ControlModifier):
     at = QtCore.QPointF(5, 5)
-    event = QtGui.QWheelEvent(at, widget.mapToGlobal(at),
+    event = QtGui.QWheelEvent(at, to_screen(widget, at),
                               QtCore.QPoint(), QtCore.QPoint(0, turned),
                               QtCore.Qt.NoButton, modifiers,
                               QtCore.Qt.NoScrollPhase, False)
