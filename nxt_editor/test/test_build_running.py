@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 # External
-from Qt import QtCore, QtWidgets
+from Qt import QtCore, QtGui, QtWidgets
 
 # Internal
 from nxt_editor import run_progress, stage_model, user_dir
@@ -218,7 +218,7 @@ class TestRunProgress(unittest.TestCase):
             self.model.run(index)
         self.model.finish()
         self.assertEqual(self.bar.state, run_progress.DONE)
-        self.assertTrue(self.bar.note.startswith('Done in '))
+        self.assertTrue(self.bar.note.startswith('Done'))
         self.assertTrue(self.bar.hold.isActive())
         self.bar.fade.finished.emit()
         self.assertEqual(self.bar.state, run_progress.IDLE)
@@ -285,6 +285,118 @@ class TestRunProgress(unittest.TestCase):
                       run_progress.DONE, run_progress.STOPPED,
                       run_progress.FAILED):
             self.bar.state = state
+            self.bar.grab()
+
+
+class TestRunTime(unittest.TestCase):
+    """How long a run's nodes have taken, after the bar."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QtWidgets.QApplication.instance() or             QtWidgets.QApplication([])
+
+    def setUp(self):
+        self.model = FakeBuild()
+        self.bar = run_progress.RunProgress()
+        self.bar.resize(700, 24)
+        self.bar.set_stage_model(self.model)
+        self.now = [100.0]
+        patcher = mock.patch.object(run_progress.time, 'time',
+                                    lambda: self.now[0])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def pref(self, value):
+        pref = user_dir.USER_PREF.RUN_TIME
+        before = user_dir.user_prefs.get(pref, None)
+        if before is None:
+            self.addCleanup(user_dir.user_prefs.pop, pref)
+        else:
+            self.addCleanup(user_dir.user_prefs.__setitem__, pref, before)
+        user_dir.user_prefs[pref] = value
+
+    def test_it_adds_up_each_node_as_it_ends(self):
+        self.model.start()
+        self.model.run(0)
+        self.now[0] += 2
+        self.model.run(1)
+        self.assertAlmostEqual(self.bar.node_seconds, 2)
+        self.now[0] += 3
+        self.model.done()
+        self.assertAlmostEqual(self.bar.run_seconds(), 5)
+
+    def test_the_node_running_counts_as_it_goes(self):
+        self.model.start()
+        self.model.run(0)
+        self.now[0] += 1.5
+        self.assertAlmostEqual(self.bar.run_seconds(), 1.5)
+
+    def test_time_paused_is_not_counted(self):
+        self.model.start()
+        self.model.run(0)
+        self.now[0] += 1
+        self.model.line_paused.emit('/first', 3)
+        self.now[0] += 60
+        self.assertAlmostEqual(self.bar.run_seconds(), 1)
+        self.model.line_paused.emit('', 0)
+        self.now[0] += 2
+        self.model.done()
+        # Between nodes, as when stepping
+        self.now[0] += 60
+        self.assertAlmostEqual(self.bar.run_seconds(), 3)
+
+    def test_a_new_run_starts_from_nothing(self):
+        self.model.start()
+        self.model.run(0)
+        self.now[0] += 4
+        self.model.finish()
+        self.assertAlmostEqual(self.bar.run_seconds(), 4)
+        self.model.start()
+        self.assertEqual(self.bar.run_seconds(), 0)
+
+    def test_the_time_reads_as_a_clock_past_a_minute(self):
+        self.assertEqual(run_progress.clock_text(4.24), '4.2 s')
+        self.assertEqual(run_progress.clock_text(42), '42 s')
+        self.assertEqual(run_progress.clock_text(65), '1:05')
+        self.assertEqual(run_progress.clock_text(3725), '1:02:05')
+
+    def test_it_keeps_its_room_as_it_counts(self):
+        self.pref(True)
+        self.model.start()
+        self.model.run(0)
+        lefts = set()
+        for seconds in (0.1, 9.9, 42, 59, 600, 3599):
+            self.bar.node_seconds = seconds
+            metrics = QtGui.QFontMetrics(run_progress.theme.font())
+            lefts.add(self.bar.after_count(metrics))
+        self.assertEqual(len(lefts), 1)
+
+    def test_it_can_be_turned_off_live(self):
+        self.pref(True)
+        with_time = self.bar.minimumSizeHint().width()
+        metrics = QtGui.QFontMetrics(run_progress.theme.font())
+        after = self.bar.after_count(metrics)
+        self.pref(False)
+        self.assertLess(self.bar.minimumSizeHint().width(), with_time)
+        self.assertLess(self.bar.after_count(metrics), after)
+        self.bar.show()
+        self.model.start()
+        self.model.run(0)
+        self.bar.grab()
+        self.model.finish()
+        self.assertEqual(self.bar.state, run_progress.STOPPED)
+
+    def test_done_says_how_long_only_when_the_time_is_off(self):
+        for shown, note in ((True, 'Done'), (False, 'Done in ')):
+            self.pref(shown)
+            self.model.start()
+            for index in range(3):
+                self.model.run(index)
+            self.model.finish()
+            self.assertTrue(self.bar.note.startswith(note))
+            if shown:
+                self.assertEqual(self.bar.note, 'Done')
+            self.bar.show()
             self.bar.grab()
 
 

@@ -101,6 +101,10 @@ PREFERENCES = (
                'Show how far through a run it is and the node it is on, '
                'at the bottom left of the window. Click the node to select '
                'and frame it.'),
+    preference(PREF.RUN_TIME, 'Running', 'Show Run Time', BOOL, True,
+               'Show how long the nodes of a run have taken so far, after '
+               'its progress bar. Time paused between nodes or at a '
+               'breakpoint is not counted.'),
     preference(PREF.DING, 'Running', 'Error Sound', BOOL, True,
                'Play a sound when a build fails or nxt warns you, and flash '
                'nxt when it is behind other windows.',
