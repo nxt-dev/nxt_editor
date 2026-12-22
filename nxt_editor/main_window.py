@@ -2,7 +2,6 @@
 import os
 import sys
 import logging
-import subprocess
 import traceback
 from collections import OrderedDict
 import webbrowser
@@ -128,6 +127,36 @@ def make_room_for_node_pictures():
         QtGui.QPixmapCache.setCacheLimit(NODE_PICTURE_CACHE_KB)
 
 
+def checkout_branch(root=None):
+    """The branch of the git checkout the editor runs from, or '' for an
+    installed editor or a detached checkout.
+
+    :param root: the checkout's folder, the one above this package when
+        not given
+
+    Read from the checkout's HEAD file rather than by running git: in Maya
+    the editor opens on the thread that draws, and git branch waited on
+    there for output that never ended froze Maya for good.
+    """
+    if root is None:
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    git = os.path.join(root, '.git')
+    try:
+        if os.path.isfile(git):
+            # A worktree: .git names the folder its HEAD is in.
+            with open(git, encoding='utf-8') as fp:
+                line = fp.read().strip()
+            if not line.startswith('gitdir:'):
+                return ''
+            git = os.path.join(root, line[len('gitdir:'):].strip())
+        with open(os.path.join(git, 'HEAD'), encoding='utf-8') as fp:
+            head = fp.read().strip()
+    except (IOError, OSError, UnicodeDecodeError):
+        return ''
+    prefix = 'ref: refs/heads/'
+    return head[len(prefix):] if head.startswith(prefix) else ''
+
+
 class MainWindow(QtWidgets.QMainWindow):
     """The main window of the nxt UI. Includes the menu bar, tool bar, and dock widgets."""
 
@@ -155,32 +184,8 @@ class MainWindow(QtWidgets.QMainWindow):
         nxt_editor.dress_app()
         super(MainWindow, self).__init__(parent=parent)
         self.new_log_signal.connect(self.handle_remote_log)
-        old_cwd = os.getcwd()
-        ui_dir = os.path.dirname(__file__)
-        os.chdir(ui_dir)
-        # Test to see if we're launching from a git branch, if so the title
-        # bar will be updated for easy reference.
-
-        # Used to hide the stderr from the user as it doesn't matter
-        f = open(nxt_io.generate_temp_file("NxtGitErr"))
-        try:
-            git_out = subprocess.check_output(["git", "branch"], stderr=f).decode(
-                "utf8"
-            )
-            cur = next(line for line in git_out.split("\n") if line.startswith("*"))
-            current_branch = cur.strip("*").strip()
-        except:  # Broad because Maya
-            # Failed to run git branch, attempting fallback method
-            try:
-                with open("../../.git/HEAD", encoding='utf-8') as f:
-                    head = f.read()
-                _, __, current_branch = head.rpartition("/")
-            except:
-                # Could not determine git branch, must be pip package.
-                current_branch = ""
-        finally:
-            f.close()
-        os.chdir(old_cwd)
+        # The branch of a git checkout the editor runs from, for the title.
+        current_branch = checkout_branch()
         if is_standalone():
             context = "standalone"
         else:
