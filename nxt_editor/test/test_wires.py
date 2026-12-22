@@ -227,6 +227,81 @@ class InstanceArrow(unittest.TestCase):
         self.assertAlmostEqual(arrow[0].x() - arrow[1].x(),
                                connection_graphics_item.ARROW_LENGTH * 2)
 
+class InstanceLineDrawing(unittest.TestCase):
+    """An instance line's dashes are cut once and only the ones in the part
+    being drawn are filled, which kept many instance lines from dropping
+    the graph to a few frames a second."""
+
+    def drawing(self, anchors):
+        path, arrow = connection_graphics_item.arrow_line(anchors, True)
+        pen = connection_graphics_item.instance_pen()
+        return (path, arrow, pen,
+                connection_graphics_item.ArrowLineDrawing(path, arrow, pen))
+
+    def test_only_the_dashes_being_drawn_are_filled(self):
+        _, _, _, drawing = self.drawing([QtCore.QPointF(0, 0),
+                                         QtCore.QPointF(3000, 0)])
+        self.assertGreater(len(drawing.runs), 10)
+        painter = mock.Mock()
+        painter.worldTransform.return_value = QtGui.QTransform()
+        drawing.paint(painter, QtCore.QRectF(0, -50, 100, 100))
+        self.assertEqual(1, painter.drawPath.call_count)
+        painter.drawPolygon.assert_called_once_with(drawing.arrow)
+        painter = mock.Mock()
+        painter.worldTransform.return_value = QtGui.QTransform()
+        drawing.paint(painter)
+        self.assertEqual(len(drawing.runs), painter.drawPath.call_count)
+
+    def test_thinner_than_a_pixel_it_is_a_pixel_wide_dashed_line(self):
+        _, _, pen, drawing = self.drawing([QtCore.QPointF(0, 0),
+                                           QtCore.QPointF(3000, 0)])
+        painter = mock.MagicMock()
+        painter.worldTransform.return_value = QtGui.QTransform.fromScale(
+            0.2, 0.2)
+        drawing.paint(painter)
+        painter.drawPath.assert_called_once()
+        thin = painter.setPen.call_args_list[0][0][0]
+        self.assertEqual(0, thin.widthF())
+        self.assertEqual(pen.dashPattern(), thin.dashPattern())
+        painter.drawPolygon.assert_called_once_with(drawing.arrow)
+
+    def test_it_looks_as_the_dashed_pen_did(self):
+        anchors = [QtCore.QPointF(20, 30), QtCore.QPointF(380, 160)]
+        # Near, and zoomed out while it is still a pixel or more wide.
+        for scale in (1.0, 0.4):
+            path, arrow, pen, drawing = self.drawing(anchors)
+            dashes, width = pen.dashPattern(), pen.widthF()
+            pen.setDashOffset(((dashes[0] * width - path.length()) %
+                               ((dashes[0] + dashes[1]) * width)) / width)
+            pictures = []
+            for draw in ('pen', 'drawing'):
+                image = QtGui.QImage(400, 200,
+                                     QtGui.QImage.Format_ARGB32_Premultiplied)
+                image.fill(QtGui.QColor(40, 40, 40))
+                painter = QtGui.QPainter(image)
+                painter.setRenderHint(QtGui.QPainter.Antialiasing)
+                painter.scale(scale, scale)
+                if draw == 'pen':
+                    painter.setPen(pen)
+                    painter.drawPath(path)
+                    painter.setPen(QtCore.Qt.NoPen)
+                    painter.setBrush(pen.color())
+                    painter.drawPolygon(arrow)
+                else:
+                    drawing.paint(painter)
+                painter.end()
+                pictures.append(image)
+            worst = 0
+            for y in range(0, 200, 2):
+                for x in range(400):
+                    old = QtGui.QColor(pictures[0].pixel(x, y))
+                    new = QtGui.QColor(pictures[1].pixel(x, y))
+                    worst = max(worst, abs(old.red() - new.red()),
+                                abs(old.green() - new.green()),
+                                abs(old.blue() - new.blue()))
+            self.assertLess(worst, 40, scale)
+
+
 class PointDirection(unittest.TestCase):
     """A curved line passes through a point the way it goes from the
     anchor before it to the one after."""
@@ -258,13 +333,15 @@ class PointDirection(unittest.TestCase):
 
 
 class ViewCase(unittest.TestCase):
+    # The top layer the case opens.
+    top = TOP
 
     def setUp(self):
         without_style_preference(self)
         self.tmp = tempfile.mkdtemp(prefix='nxt_wires_')
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         base = dict(BASE, meta_data={})
-        self.path = write_graph(self.tmp, base=base)
+        self.path = write_graph(self.tmp, base=base, top=self.top)
         self.win = MainWindow(filepath=self.path)
         self.win.resize(1400, 900)
         self.win.show()
@@ -586,3 +663,77 @@ class LinesInTheView(ViewCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+INSTANCE_TOP = dict(TOP, nodes=dict(TOP['nodes'], **{
+    '/copy': {'instance': '/first'}}), meta_data={'positions': dict(
+        TOP['meta_data']['positions'], **{'/copy': [600.0, 0.0]})})
+
+
+class InstanceLineInTheView(ViewCase):
+    top = INSTANCE_TOP
+
+    def render(self):
+        image = QtGui.QImage(self.view.viewport().size(),
+                             QtGui.QImage.Format_ARGB32_Premultiplied)
+        painter = QtGui.QPainter(image)
+        self.view.render(painter)
+        painter.end()
+
+    def test_the_dashes_are_cut_once_until_the_line_moves(self):
+        connection_graphics_item.show_lines(
+            connection_graphics_item.INSTANCE_LINES, True)
+        self.view.update_lines_shown()
+        made = []
+        real = connection_graphics_item.ArrowLineDrawing
+
+        def count(*args):
+            made.append(args)
+            return real(*args)
+        line = [g for g in self.view.get_node_connection_graphics('/copy')
+                if g.is_instance][0]
+        with mock.patch.object(connection_graphics_item, 'ArrowLineDrawing',
+                               side_effect=count):
+            # Moved, as from a node being dragged, it is cut again on its
+            # next paint, and only then.
+            for _ in range(2):
+                line.rebuild_line()
+                self.render()
+                self.render()
+            self.assertEqual(2, len(made))
+
+    def instance_line(self):
+        return [g for g in self.view.get_node_connection_graphics('/copy')
+                if g.is_instance][0]
+
+    def paint_at(self, line, scale):
+        painter = mock.MagicMock()
+        painter.worldTransform.return_value = QtGui.QTransform.fromScale(
+            scale, scale)
+        line.paint(painter, QtWidgets.QStyleOptionGraphicsItem(), None)
+        return painter
+
+    def test_zoomed_out_lines_stay_smooth_and_thin(self):
+        min_lod = connection_graphics_item.node_graphics_item.MIN_LOD
+        for scale in (1.0, min_lod / 3.0):
+            for line in (self.line, self.instance_line()):
+                hints = self.paint_at(line, scale).setRenderHints.call_args[0]
+                self.assertTrue(hints[0] & QtGui.QPainter.Antialiasing)
+                self.assertEqual(1, len(hints), 'smoothing turned off')
+            pen = self.paint_at(self.line, scale).setPen.call_args[0][0]
+            self.assertEqual(self.line.thickness, pen.widthF())
+
+    def test_one_cut_for_every_zoom(self):
+        line = self.instance_line()
+        line.rebuild_line()
+        made = []
+        real = connection_graphics_item.ArrowLineDrawing
+
+        def count(*args):
+            made.append(args)
+            return real(*args)
+        with mock.patch.object(connection_graphics_item, 'ArrowLineDrawing',
+                               side_effect=count):
+            for scale in (1.0, 0.3, 0.1, 0.05, 1.0):
+                self.paint_at(line, scale)
+        self.assertEqual(1, len(made))

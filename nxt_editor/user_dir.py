@@ -203,6 +203,8 @@ class USER_PREF():
     DING = 'ding'
     # How far a run has got, at the bottom of the window, see run_progress.
     RUN_PROGRESS = 'show_run_progress'
+    # How long the nodes of a run have taken, beside its progress.
+    RUN_TIME = 'show_run_time'
     # Offer to reload layer files changed on disk when the editor comes
     # back to the front.
     CHECK_DISK_CHANGES = 'check_files_changed_on_disk'

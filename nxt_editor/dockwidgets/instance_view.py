@@ -253,6 +253,7 @@ class InstanceLinkItem(QtWidgets.QGraphicsPathItem):
         self.source_item = source_item
         self.instance_item = instance_item
         self.arrow = QtGui.QPolygonF()
+        self.drawing = None
         self.setPen(connection_graphics_item.instance_pen())
         self.setZValue(-1)
         self.update_path()
@@ -276,6 +277,8 @@ class InstanceLinkItem(QtWidgets.QGraphicsPathItem):
         end = self.instance_item.pos() + QtCore.QPointF(0, NODE_HEIGHT / 2.0)
         path, self.arrow = connection_graphics_item.arrow_line(
             [start, end], curved=True)
+        self.drawing = connection_graphics_item.ArrowLineDrawing(
+            path, self.arrow, connection_graphics_item.instance_pen())
         self.setPath(path)
 
     def boundingRect(self):
@@ -284,9 +287,7 @@ class InstanceLinkItem(QtWidgets.QGraphicsPathItem):
 
     def paint(self, painter, option, widget=None):
         painter.setRenderHint(QtGui.QPainter.Antialiasing)
-        connection_graphics_item.paint_arrow_line(
-            painter, self.path(), self.arrow,
-            connection_graphics_item.instance_pen())
+        self.drawing.paint(painter)
 
 
 class InstanceGraphicsView(QtWidgets.QGraphicsView):

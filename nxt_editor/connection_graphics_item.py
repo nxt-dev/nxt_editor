@@ -125,24 +125,18 @@ INHERITED_DOTS = [0.1, 2.5]
 # widths, the arrow in pixels.
 INSTANCE_THICKNESS = 3.0
 INSTANCE_DASHES = [3.0, 3.0]
-INSTANCE_FAR_DASHES = [2.0, 1.5]
 ARROW_LENGTH = 11.0
 ARROW_WIDTH = 10.0
 # How far short of the plug's middle the arrow's tip stops.
 ARROW_GAP = 7.0
 
 
-def instance_pen(scale=1.0, far=False):
-    """The pen instance lines are drawn with.
-
-    :param scale: how many times thicker than usual
-    :param far: True when zoomed out, where the dashes are longer and
-        square ended
-    """
-    pen = QtGui.QPen(colors.INSTANCE_LINE, INSTANCE_THICKNESS * scale)
+def instance_pen():
+    """The pen instance lines are drawn with."""
+    pen = QtGui.QPen(colors.INSTANCE_LINE, INSTANCE_THICKNESS)
     pen.setStyle(QtCore.Qt.CustomDashLine)
-    pen.setDashPattern(INSTANCE_FAR_DASHES if far else INSTANCE_DASHES)
-    pen.setCapStyle(QtCore.Qt.FlatCap if far else QtCore.Qt.RoundCap)
+    pen.setDashPattern(INSTANCE_DASHES)
+    pen.setCapStyle(QtCore.Qt.RoundCap)
     pen.setJoinStyle(QtCore.Qt.RoundJoin)
     return pen
 
@@ -185,20 +179,94 @@ def arrow_line(anchors, curved, directions=None, scale=1.0):
     return line_path(list(anchors[:-1]) + [base], curved, directions), arrow
 
 
-def paint_arrow_line(painter, path, arrow, pen):
-    """Draw an instance line and its arrow, the dashes timed to end on a
-    whole dash where the line meets the arrow."""
-    dashes = pen.dashPattern()
+def arrow_line_outline(path, pen):
+    """The outline of an instance line's dashes, to fill, the dashes timed
+    to end on a whole dash where the line meets the arrow.
+
+    :param path: QPainterPath, the line from arrow_line
+    :param pen: QPen, one from instance_pen
+    :return: QPainterPath
+    """
+    stroker = QtGui.QPainterPathStroker()
     width = pen.widthF()
-    if len(dashes) == 2 and width:
-        dash, period = dashes[0] * width, (dashes[0] + dashes[1]) * width
-        pen.setDashOffset(((dash - path.length()) % period) / width)
-    painter.setPen(pen)
-    painter.setBrush(QtCore.Qt.NoBrush)
-    painter.drawPath(path)
-    painter.setPen(QtCore.Qt.NoPen)
-    painter.setBrush(pen.color())
-    painter.drawPolygon(arrow)
+    stroker.setWidth(width)
+    stroker.setCapStyle(pen.capStyle())
+    stroker.setJoinStyle(pen.joinStyle())
+    dashes = pen.dashPattern()
+    if dashes:
+        stroker.setDashPattern(dashes)
+        stroker.setDashOffset(dash_offset(path, pen))
+    return stroker.createStroke(path)
+
+
+def dash_offset(path, pen):
+    """How far into its dash pattern, in pen widths, an instance line
+    starts, for it to end on a whole dash where it meets the arrow."""
+    dashes, width = pen.dashPattern(), pen.widthF()
+    if len(dashes) != 2 or not width:
+        return 0.0
+    dash, period = dashes[0] * width, (dashes[0] + dashes[1]) * width
+    return ((dash - path.length()) % period) / width
+
+
+class ArrowLineDrawing(object):
+    """An instance line and its arrow, worked out once to be drawn often.
+
+    Cutting a long thick line into round ended dashes, and filling the
+    curves that leaves, on every paint dropped a graph with many instance
+    lines to a few frames a second. The dashes are cut once and kept as
+    flat shapes, in runs of DASHES_PER_RUN, and a paint fills only the runs
+    in the part being drawn.
+
+    Zoomed out to where a line is thinner than a pixel, filled dashes blur
+    into a faint solid line. There it is drawn with a pen a pixel wide,
+    whose dashes are measured in pixels and stay apart, and which Qt draws
+    quickly without cutting anything.
+    """
+    DASHES_PER_RUN = 12
+
+    def __init__(self, path, arrow, pen):
+        """
+        :param path: QPainterPath, the line from arrow_line
+        :param arrow: QPolygonF, its arrow from arrow_line
+        :param pen: QPen, one from instance_pen
+        """
+        self.arrow = arrow
+        self.color = pen.color()
+        self.width = pen.widthF()
+        self._path = path
+        self._thin_pen = QtGui.QPen(pen)
+        self._thin_pen.setWidthF(0)
+        self._thin_pen.setDashOffset(dash_offset(path, pen))
+        self.runs = []
+        dashes = arrow_line_outline(path, pen).toSubpathPolygons()
+        for start in range(0, len(dashes), self.DASHES_PER_RUN):
+            run = QtGui.QPainterPath()
+            run.setFillRule(QtCore.Qt.WindingFill)
+            for dash in dashes[start:start + self.DASHES_PER_RUN]:
+                run.addPolygon(dash)
+            self.runs.append((run.boundingRect(), run))
+
+    def paint(self, painter, exposed=None):
+        """Fill the dashes and the arrow.
+
+        :param exposed: QRectF, the part being drawn, all of it if None
+        """
+        scale = QtWidgets.QStyleOptionGraphicsItem.levelOfDetailFromTransform(
+            painter.worldTransform())
+        if self.width * scale < 1.0:
+            painter.setPen(self._thin_pen)
+            painter.setBrush(QtCore.Qt.NoBrush)
+            painter.drawPath(self._path)
+        else:
+            painter.setPen(QtCore.Qt.NoPen)
+            painter.setBrush(self.color)
+            for rect, run in self.runs:
+                if exposed is None or rect.intersects(exposed):
+                    painter.drawPath(run)
+        painter.setPen(QtCore.Qt.NoPen)
+        painter.setBrush(self.color)
+        painter.drawPolygon(self.arrow)
 
 
 def line_path(anchors, curved, directions=None):
@@ -263,6 +331,11 @@ class AttrConnectionGraphic(QtWidgets.QGraphicsPathItem):
         self.tgt_pos = QtCore.QPointF()
         self.point_graphics = []
         self._anchors, self._directions, self._curved = [], None, False
+        # An instance line's ArrowLineDrawing, kept until the line moves.
+        # Paint is told the part being drawn, so an instance line fills
+        # only the dashes there.
+        self._instance_drawing = None
+        self.setFlag(QtWidgets.QGraphicsItem.ItemUsesExtendedStyleOption)
         self.dashes = None
         # Set once the view draws it as one of the graph's lines, rather
         # than one being dragged out.
@@ -386,6 +459,7 @@ class AttrConnectionGraphic(QtWidgets.QGraphicsPathItem):
             [RIGHT]
         self._anchors, self._directions = anchors, directions
         self._curved = curved
+        self._instance_drawing = None
         self.setPath(line_path(anchors, curved, directions))
         if self.drawn:
             self.setVisible(self.view.line_shown(self))
@@ -409,50 +483,43 @@ class AttrConnectionGraphic(QtWidgets.QGraphicsPathItem):
         return stroker.createStroke(self.path())
 
     def boundingRect(self):
-        rect = super(AttrConnectionGraphic, self).boundingRect()
+        # Room for the line's width, and an instance line's arrow.
+        room = self.thickness / 2.0
         if self.is_instance:
-            # Room for the arrow, which is twice as big zoomed out.
-            room = ARROW_WIDTH + INSTANCE_THICKNESS * 3
-            rect = rect.adjusted(-room, -room, room, room)
-        return rect
+            room += ARROW_WIDTH / 2.0
+        return self.path().boundingRect().adjusted(-room, -room,
+                                                       room, room)
 
     def paint(self, painter, option, widget):
+        # Lines are smooth at every zoom, and zoomed out get thinner with
+        # the graph. They used to jump to three times as thick, with
+        # rough edges, past the level of detail.
+        painter.setRenderHints(QtGui.QPainter.Antialiasing |
+                               QtGui.QPainter.SmoothPixmapTransform)
+        if self.is_instance and len(self._anchors) > 1:
+            self.paint_instance(painter, option.exposedRect)
+            return
+        pen = QtGui.QPen(self.color, self.thickness, self.pen_style)
+        # Dots stop at the level of detail, where they would only be
+        # specks, and are the slow part of drawing a line.
         lod = QtWidgets.QStyleOptionGraphicsItem.levelOfDetailFromTransform(
             painter.worldTransform())
-        if self.is_instance and len(self._anchors) > 1:
-            self.paint_instance(painter, lod > node_graphics_item.MIN_LOD)
-            return
-        if lod > node_graphics_item.MIN_LOD:
-            painter.setRenderHints(QtGui.QPainter.Antialiasing |
-                                   QtGui.QPainter.SmoothPixmapTransform)
-            thick_mult = 1
-            pen_style = self.pen_style
-        else:
-            painter.setRenderHints(QtGui.QPainter.Antialiasing |
-                                   QtGui.QPainter.SmoothPixmapTransform, False)
-            thick_mult = 3
-            pen_style = QtCore.Qt.PenStyle.SolidLine
-        pen = QtGui.QPen(self.color, self.thickness * thick_mult, pen_style)
         if self.dashes and lod > node_graphics_item.MIN_LOD:
             pen.setDashPattern(self.dashes)
             pen.setCapStyle(QtCore.Qt.RoundCap)
-        # if self.tgt_path in self.model.selection:
-        #    pen.setColor(colors.SELECTED)
-        # elif self.is_hovered:
-        #    pen.setWidthF(self.INFLATE_MULT * self.thickness)
-        self.setPen(pen)
-        self.setBrush(QtCore.Qt.NoBrush)
-        super(AttrConnectionGraphic, self).paint(painter, option, widget)
+        painter.setPen(pen)
+        painter.setBrush(QtCore.Qt.NoBrush)
+        painter.drawPath(self.path())
 
-    def paint_instance(self, painter, near):
-        """Long round dashes and an arrow, which stay when zoomed out so
-        an instance line never looks like the others."""
-        scale = 1.0 if near else 2.0
-        painter.setRenderHint(QtGui.QPainter.Antialiasing, near)
-        path, arrow = arrow_line(self._anchors, self._curved,
-                                 self._directions, scale)
-        paint_arrow_line(painter, path, arrow,
-                         instance_pen(1.0 if near else 3.0, far=not near))
+    def paint_instance(self, painter, exposed=None):
+        """Long round dashes and an arrow, so an instance line never looks
+        like the others."""
+        if self._instance_drawing is None:
+            path, arrow = arrow_line(self._anchors, self._curved,
+                                     self._directions)
+            self._instance_drawing = ArrowLineDrawing(path, arrow,
+                                                      instance_pen())
+        self._instance_drawing.paint(painter, exposed)
 
     # def hoverEnterEvent(self, event):
     #    self.is_hovered = True

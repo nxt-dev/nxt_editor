@@ -4,6 +4,22 @@ This page summarises what is new in recent releases of **nxt_editor**, and
 in **nxt_core 0.24**.
 Each item links to the part of the docs that explains it in full.
 
+## nxt_editor 4.16.1
+
+- **Run time.** The run progress at the bottom left shows how long the
+  run's nodes have taken so far, after its bar. Time paused between nodes
+  or at a breakpoint is not counted. **Show Run Time** in **Edit >
+  Preferences > Running** turns it off. See
+  [Running nodes](reference.md#running-nodes).
+- **Instance lines draw quickly** however many a graph has. Many of them
+  slowed panning and zooming to a few frames a second.
+- **Lines stay smooth when zoomed out**, and keep getting thinner with the
+  graph. Past the level of detail they jumped to three times as thick,
+  with rough edges.
+- **Opening nxt in Maya can no longer freeze it.** The editor waited for
+  git, to show a checkout's branch in its title, on the thread that draws
+  Maya's window, and git could leave it waiting for good.
+
 ## nxt_editor 4.16.0
 
 - **Line breakpoints and a debugger.** Click beside a line number in the

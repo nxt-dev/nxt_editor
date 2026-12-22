@@ -159,6 +159,11 @@ the host's window.
 
 ![Run progress: the second of two nodes, arm_L, stopped at a line](images/run_progress.png)
 
+After the bar is how long the run's nodes have taken so far, counted as
+each node runs. Time paused between nodes or at a breakpoint is not
+counted, and once the run is done it stays there beside **Done**. **Show
+Run Time** in **Edit > Preferences > Running** turns it off.
+
 None of this slows a build: the node's code is never traced, only looked
 at from outside it about ten times a second. **Show Run Progress** in
 **Edit > Preferences > Running** turns it off, and then none of it
