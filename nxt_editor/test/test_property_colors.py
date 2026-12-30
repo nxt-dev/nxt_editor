@@ -23,7 +23,7 @@ from unittest import mock
 from Qt import QtGui, QtWidgets
 
 # Internal
-from nxt_editor import stage_model, theme, user_dir
+from nxt_editor import color_range, stage_model, theme, user_dir
 from nxt_editor.dockwidgets import property_editor
 from nxt_editor.dockwidgets.property_editor import (COLUMNS, LAYER_COLOR_ROLE,
                                                     PropertyEditor)
@@ -132,11 +132,14 @@ class Rows(unittest.TestCase):
             self.win.model.top_layer))
         local = self.data('name', COLUMNS.value, QtCore.Qt.ForegroundRole)
         inherited = self.data('side', COLUMNS.value, QtCore.Qt.ForegroundRole)
-        # Exactly the layer's color, as the graph shows it, set here or
-        # not.
-        self.assertEqual(layer.name(), local.name())
+        # This dark layer's own color, as the graph shows it, for a value
+        # from elsewhere, and lighter and bold where the node sets it.
         self.assertEqual(layer.name(), inherited.name())
-        self.assertIsNone(self.data('name', COLUMNS.name,
+        self.assertGreater(theme.contrast(local, theme.BASE),
+                           1.5 * theme.contrast(inherited, theme.BASE))
+        font = self.data('name', COLUMNS.name, QtCore.Qt.FontRole)
+        self.assertGreater(font.weight(), QtGui.QFont.Normal)
+        self.assertIsNone(self.data('side', COLUMNS.name,
                                     QtCore.Qt.FontRole))
         action.setChecked(True)
         self.assertIs(True, user_dir.user_prefs.get(
@@ -197,6 +200,40 @@ class TheRowHeader(unittest.TestCase):
         source.setData(source.index(1, COLUMNS.name),
                        QtGui.QColor('#991c24'), LAYER_COLOR_ROLE)
         self.assertEqual('#991c24', header.row_colors[1].name())
+
+
+class AnyLayerColor(unittest.TestCase):
+    """A value set here is told from one that is not on every layer color,
+    in every look and Layer Color View."""
+
+    def check(self, value):
+        here = theme.color_text(value, stands_out=True)
+        elsewhere = theme.color_text(value, stands_out=False)
+        shown = [theme.contrast(c, theme.BASE) for c in (here, elsewhere)]
+        said = '%s: %s %s' % (theme.LOOK, QtGui.QColor(value).name(), shown)
+        self.assertGreater(shown[0], 1.3 * shown[1], said)
+        # Fading never makes a color that read well one that does not.
+        self.assertGreaterEqual(
+            shown[1], min(2.0, theme.contrast(value, theme.BASE)), said)
+
+    def test_every_look_and_view(self):
+        steps = range(0, 256, 51)
+        values = [QtGui.QColor(r, g, b)
+                  for r in steps for g in steps for b in steps]
+        views = [(color_range.RAW, 0.65, 0.15), (color_range.SAFE, 0.65, 0.15)]
+        views += [(color_range.EVEN, lightness, chroma)
+                  for lightness in (0.4, 0.65, 0.8) for chroma in (0.0, 0.2)]
+        grounds = {theme.BASE, theme.CLASSIC['BASE']}
+        grounds.update(look['BASE'] for look in theme.HOST_LOOKS.values())
+        view = color_range.settings()
+        self.addCleanup(color_range.set_settings, *view, save=False)
+        for view in views:
+            color_range.set_settings(*view, save=False)
+            shown = {color_range.shown(value).name() for value in values}
+            for ground in grounds:
+                with mock.patch.object(theme, 'BASE', ground):
+                    for value in shown:
+                        self.check(value)
 
 
 class Default(unittest.TestCase):

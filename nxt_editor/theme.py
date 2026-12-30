@@ -383,6 +383,30 @@ def mix(a, b, amount):
                         int(a.alpha() * keep + b.alpha() * amount))
 
 
+# A color reading on the panel at least this well is bright: there is room
+# to fade it, and little to lighten it.
+BRIGHT_ON_PANEL = 4.0
+STAND_OUT_STEP = 0.4
+
+
+def color_text(value, stands_out):
+    """A layer's color as text on the panel, for a row that stands out or
+    one that does not, told apart whatever the color.
+
+    One of the two is the color as it is. A dark color is lightened where
+    the text stands out, as fading it could not be read, and a bright one is
+    faded where it does not, as it can hardly be lighter.
+
+    :rtype: QtGui.QColor
+    """
+    bright = contrast(value, BASE) >= BRIGHT_ON_PANEL
+    if stands_out and not bright:
+        return mix(value, '#ffffff', STAND_OUT_STEP)
+    if bright and not stands_out:
+        return mix(value, BASE, STAND_OUT_STEP)
+    return QtGui.QColor(value)
+
+
 # The colors the original dark stylesheet, and the styles written
 # against it, were built from, and which of the theme's colors each one is
 # now. The old sheet used one grey for both raised backgrounds and borders,

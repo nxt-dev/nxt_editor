@@ -78,16 +78,22 @@ class SteadyUnderTheMouse(unittest.TestCase):
         return image
 
     @staticmethod
-    def ink(image):
-        """Where the layer colored text is: the box around the pixels far
-        redder than the ground under them, hovered or not. Only the
+    def redness(color):
+        return color.red() - max(color.green(), color.blue())
+
+    def ink(self, image):
+        """Where the layer colored text is: the box around the pixels about
+        as red as the text's own color, a shade of its layer's. Only the
         letters' cores count: their soft edges are part ground, so are
         redder on one ground than on another."""
+        index = QtWidgets.QTableView.model(self.view).index(0, COLUMNS.name)
+        least = 0.65 * self.redness(index.data(QtCore.Qt.ForegroundRole))
+        self.assertGreater(least, 50)
         xs, ys = [], []
         for x in range(image.width()):
             for y in range(image.height()):
                 color = QtGui.QColor(image.pixel(x, y))
-                if color.red() - max(color.green(), color.blue()) > 100:
+                if self.redness(color) > least:
                     xs.append(x)
                     ys.append(y)
         return min(xs), min(ys), max(xs), max(ys)

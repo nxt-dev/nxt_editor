@@ -1974,7 +1974,8 @@ class StageViewActions(NxtActionContainer):
             'Show the Property Editor\'s attributes in neutral text, bright '
             'where the node sets the value and softer where it inherits '
             'it, with the color of the layer each comes from in the row '
-            'header. Off, rows are in their layer\'s color.')
+            'header. Off, rows are in their layer\'s color, brighter '
+            'and bold where the node sets the value.')
         self.neutral_property_text_action.setCheckable(True)
         self.neutral_property_text_action.setChecked(bool(
             user_dir.user_prefs.get(
