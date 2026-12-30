@@ -1195,8 +1195,8 @@ applies to both the Rich Output and Raw Output tabs and is remembered
 with your preferences.
 
 In the Property Editor's attribute table, each row is in the color of the
-layer its value comes from, lighter where the selected node sets the value
-itself and darker where it inherits it. Instanced values are in italics.
+layer its value comes from, brighter and in bold where the selected node sets
+the value itself. Instanced values are in italics.
 
 Darker layer colors can be hard to read as text, so **View > Options >
 Neutral Property Text** (or **Neutral Property Text** in **Edit >

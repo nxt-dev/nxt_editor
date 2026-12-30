@@ -1775,13 +1775,12 @@ class PropertyModel(QtCore.QAbstractTableModel):
         neutral = neutral_text()
         if role == QtCore.Qt.ForegroundRole:
             if not neutral:
-                # The color of the layer the value comes from, exactly as
-                # the graph and the Layer Manager show it. Where it comes
-                # from is in the Locality column, and instanced values
-                # are in italics.
+                # The color of the layer the value comes from, brighter
+                # where this node sets the value than where it does not.
                 attr_name = self._data[row][COLUMNS.name]
-                return QtGui.QColor(
-                    self.node_attr_draw_details[attr_name]['color'])
+                return theme.color_text(
+                    self.node_attr_draw_details[attr_name]['color'],
+                    stands_out=is_local)
             # Bright where this node sets the value, softer where it comes
             # from elsewhere, and both read on the dark panel whatever the
             # layer's color. The type's word is always the softer one.
@@ -1793,11 +1792,10 @@ class PropertyModel(QtCore.QAbstractTableModel):
             instanced = locality_idx in (LOCALITIES.instanced,
                                          LOCALITIES.sub_graph)
             # A value the node sets itself is bold across its row.
-            bold_name = neutral and is_local
-            if instanced or bold_name:
+            if instanced or is_local:
                 font = FONTS.default_font()
                 font.setItalic(instanced)
-                if bold_name:
+                if is_local:
                     font.setWeight(QtGui.QFont.DemiBold)
                 return font
 
@@ -2516,6 +2514,7 @@ class NodePathBtnDelegate(QtWidgets.QStyledItemDelegate):
             color.setAlpha(50)
         painter.fillRect(inner_rect, color)
         color.setAlpha(255)
+        painter.setFont(option.font)
         painter.drawText(inner_rect, QtCore.Qt.AlignCenter, index.data())
 
     def paint_plain(self, painter, option, index):
